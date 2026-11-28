@@ -287,6 +287,15 @@ export const ENGINE_CONFIG = {
     minChampionGames: 100,
   },
 
+  experience: {
+    /**
+     * Upper bounds (exclusive) of buckets 0–5 in games on the champion in the window; bucket 6
+     * is the rest (0 = no game, 1 = one, 2 = 2–3, 3 = 4–7, 4 = 8–15, 5 = 16–31, 6 = 32+).
+     * Mirrors the `width_bucket` of 0040_experience_curve.sql: keep them in sync.
+     */
+    bucketEdges: [1, 2, 4, 8, 16, 32],
+  },
+
   /**
    * Lane phase (`lane_phase` reasons, tier list matchups): average gold / XP / CS differences vs
    * the lane opponent at 10 and 15 min (bot lane 2v2), from stats_champion_lane_phase. They

@@ -353,6 +353,11 @@ export const MAX_REQUEST_BODY_BYTES = 64 * 1024;
 export const MAX_AVAILABLE_CHAMPION_IDS = 1000;
 /** Max `masteries` of a picks request (one per champion the user has played). */
 export const MAX_MASTERIES = 400;
+/**
+ * The experience term counts the user's ranked games on each champion over this many days
+ * before champion select (the desktop counts them, the API's curve counts the same window).
+ */
+export const EXPERIENCE_WINDOW_DAYS = 21;
 
 export const positionSchema = z.enum(POSITIONS);
 export const championIdSchema = z.number().int().positive();
