@@ -591,18 +591,22 @@ participants` (exclusive lock while it rewrites the table) or until their patch 
 ## Stats layer (owned by apps/api)
 
 Computed from the tables above by the API's refresh, in the order of `STATS_REFRESH_ORDER`
-(`apps/api/src/stats/refresh.ts`). Everything is keyed by patch and excludes remakes. Two kinds of
+(`apps/api/src/stats/refresh.ts`). Everything is keyed by patch and excludes remakes. Three kinds of
 objects:
 
 - **Incremental tables** (`0030_incremental_stats.sql`): what is derived from one match alone, one
   row per participant, lane or swap. A stored match never changes, so its rows are computed once, by
   the first refresh that sees it: this part of a refresh costs the matches stored since the last
   one, whatever the database holds.
-- **Materialized views**: the aggregates the API serves (the `GROUP BY`s) and the few intermediates
-  that depend on a whole patch. Recomputed by every refresh from the incremental tables (and from
-  `participants` / `matches` for the simplest ones): served views have a unique index and are
-  refreshed `CONCURRENTLY`, intermediate ones plainly. This part still grows with the number of
-  matches kept.
+- **Incremental aggregate tables** (`0037_incremental_aggregates.sql`): the seven served aggregates
+  that are plain sums of what each match brings (matchups, allies, choices, choice matchups and
+  duos, lane phase, bans). The refresh adds the new matches' share to them; a patch that lost
+  matches is recomputed whole.
+- **Materialized views**: the other aggregates the API serves (the `GROUP BY`s) and the few
+  intermediates that depend on a whole patch. Recomputed by every refresh from the incremental
+  tables (and from `participants` / `matches` for the simplest ones): served views have a unique
+  index and are refreshed `CONCURRENTLY`, intermediate ones plainly. This part still grows with the
+  number of matches kept.
 
 Each statement of a refresh has a `statement_timeout` (2 h): a step that runs past it fails the
 refresh, tried again at the next tick.
@@ -784,6 +788,72 @@ above, replaces the functions, and then either
 
 Changing only an aggregate (a materialized view) needs neither: the tables stay.
 
+### Incremental aggregate tables (`0037_incremental_aggregates.sql`)
+
+Seven aggregates are sums over the matches of something that depends on each match alone, so the
+total over all matches is the total over the matches already counted plus the total over the new
+ones. They were 47 % of a refresh recomputed whole (473 of 1,011 s at 833k matches, 2026-11-28;
+`stats_choice_matchups` alone 206 s). They are ordinary tables now, with the names, columns and
+keys of the materialized views they were (definitions in "Materialized views" below):
+
+- `stats_champion_vs`, `stats_champion_with`, `stats_choice_matchups`, `stats_choice_duos`,
+  `stats_champion_bans`: same name, columns and rows;
+- `stats_choice_sums (patch, champion_id, position, kind, choice, games, wins, pos_sum, pos_count)`
+  under the plain view `stats_choices` (`avg_pos = pos_sum::numeric / pos_count`, NULL when 0), and
+  `stats_champion_lane_phase_sums (…, games, gold_10_sum, xp_10_sum, cs_10_sum, games_15,
+  gold_15_sum, xp_15_sum, cs_15_sum)` under the plain view `stats_champion_lane_phase` (each average
+  is its sum divided by `games`, or by `games_15` for minute 15). An average cannot be added to;
+  Postgres computes `avg()` of an integer as the exact sum divided by the count in `numeric`, so
+  dividing in `numeric` before the `float8` cast gives the same values, bit for bit.
+
+Each has a primary key on the columns of the old unique index, the old secondary index
+(`*_champion` on vs, with, lane phase sums), `patch REFERENCES patches ON DELETE CASCADE` (deleting a
+patch deletes its rows) and `fillfactor = 80` (the hourly `games = games + …` updates stay on their
+page, without touching the indexes).
+
+```sql
+-- Which computed matches are counted in the aggregate tables. A match that leaves stats_matches
+-- (deleted, or its patch's items imported again) leaves this table too.
+CREATE TABLE stats_aggregated_matches (
+  match_id text PRIMARY KEY REFERENCES stats_matches ON DELETE CASCADE,
+  patch    text NOT NULL                     -- index (patch)
+);
+
+-- How many matches of each patch the aggregate tables have counted, by additions only.
+CREATE TABLE stats_aggregate_patches (
+  patch   text PRIMARY KEY REFERENCES patches ON DELETE CASCADE,
+  matches integer NOT NULL
+);
+```
+
+**How a refresh fills them.** Right after `pl_stats_fill`, the refresh calls
+`pl_stats_aggregate(max_matches)` (`aggregateBatchMatches`, 100,000 per call), one transaction per
+call. A patch is **dirty** when it has no `stats_aggregate_patches` row, or when its `matches`
+differs from its number of `stats_aggregated_matches` rows: additions raise both by the same amount
+in the same transaction, and any deletion (the disk guard, items imported again, a manual delete)
+lowers only the second. A call takes one dirty patch if there is one, deletes its rows from the
+seven tables and from `stats_aggregated_matches`, and adds all its computed matches again (its
+count becomes their number); otherwise it adds up to `max_matches` computed matches not counted
+yet (remakes included, so that they are not "new" forever; only the bans read them, and skip
+them), with one `INSERT … ON CONFLICT DO UPDATE SET games = games + EXCLUDED.games, …` per table,
+and raises the counts of their patches. The refresh stops at the first call that adds fewer new
+matches than it may take, then analyzes the seven tables. The listed matches are locked
+`FOR KEY SHARE` like in `pl_stats_fill` (one being deleted is skipped; a deletion waits for the
+call and then makes the patch dirty). So the tables always equal a full recomputation, without
+triggers. The bookkeeping starts empty after 0037 and after a forced rebuild (`TRUNCATE
+stats_matches CASCADE` empties `stats_aggregated_matches`): every patch is then recomputed by the
+next refresh, while requests keep reading the rows already there.
+
+The `stats refreshed` log line has one duration per table (`stats_aggregated_matches`: listing and
+counting the matches), plus `matchesAggregated` (new matches added) and `patchesReaggregated`
+(patches recomputed whole). While the disk guard trims the previous patch, that patch is dirty at
+every refresh and is recomputed hourly.
+
+A migration that changes what one of the seven counts replaces its statement in
+`pl_stats_aggregate` and empties `stats_aggregate_patches` in the same transaction: every patch is
+recomputed by the next refresh. Only an aggregate where each match's share depends on that match
+alone belongs here (not the composition traits, not the tier list by current rank).
+
 ### Materialized views
 
 `stats_participant_traits` is the plain view that gives a participant the columns it had as a
@@ -799,7 +869,7 @@ Definitions: `packages/db/migrations/0002_stats_views.sql` (traits, compositions
 baselines, pairwise vs/with, build choices), `0003_stats_bans.sql` (tier list ban rates),
 `0006_tierlist_filters.sql` (tier list server/rank filters), `0007_support_quest_items.sql`,
 `0008_deterministic_comp_traits.sql`, `0010_lane_phase.sql`, `0012_choice_ally_contexts.sql` and
-`0015_items_done.sql`, `0016_side_wins.sql` (per platform since `0034_side_wins_per_platform.sql`), `0018_mastery_curve.sql` (pre-game masteries only since `0035_mastery_pre_game.sql`), `0019_game_length.sql`, `0022_item_swaps.sql` (all ten below), `0026_stats_on_participant_events.sql` (the per-participant queries on `participant_events`), `0029_tierlist_master_filter.sql` (the tier list views as they are now) and `0030_incremental_stats.sql`, which holds the current definition of the incremental tables, of the functions that fill them and of every view built on them (`stats_champion_roles`, `_vs`, `_with`, `_comp_traits`, the five `stats_choice*` views, `stats_champion_lane_phase`, `stats_item_swaps`: same names, columns, indexes and rows as before).
+`0015_items_done.sql`, `0016_side_wins.sql` (per platform since `0034_side_wins_per_platform.sql`), `0018_mastery_curve.sql` (pre-game masteries only since `0035_mastery_pre_game.sql`), `0019_game_length.sql`, `0022_item_swaps.sql` (all ten below), `0026_stats_on_participant_events.sql` (the per-participant queries on `participant_events`), `0029_tierlist_master_filter.sql` (the tier list views as they are now) and `0030_incremental_stats.sql`, which holds the current definition of the incremental tables, of the functions that fill them and of every view built on them (`stats_champion_roles`, `_comp_traits`, `stats_choice_traits`, `stats_choice_ally_traits`, `stats_item_swaps`: same names, columns, indexes and rows as before). The seven additive aggregates described in this section (`stats_champion_vs`, `_with`, `stats_choices`, `stats_choice_matchups`, `stats_choice_duos`, `stats_champion_lane_phase`, `stats_champion_bans`) are no longer materialized views since `0037_incremental_aggregates.sql` (see "Incremental aggregate tables" above): their rows are the same, and `pl_stats_aggregate` holds the queries that compute them.
 
 **Builds from the participant's own row** (`0026_stats_on_participant_events.sql`). `stats_participants` (one row per participant of a non-remake match with a position: loadout, starter, early items, completed items in order, boots and their rank among the completed items, skill order; an incremental table since 0030, a materialized view recomputed by every refresh before) used to be 31 of the 43 minutes of a refresh at 442k matches: it joined, sorted and hashed the 105 million item events as sets (14 GB of temporary files), and the planner's estimate of those sets was wrong by eight orders of magnitude (one day it chose a nested loop between two of them: 33 hours). It now reads one `participant_events` row per participant and computes the build from that row alone, in two passes over its item arrays:
 
