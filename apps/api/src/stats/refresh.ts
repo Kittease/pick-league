@@ -123,6 +123,9 @@ export const STATS_REFRESH_ORDER: readonly StatsRefreshStep[] = [
   { view: 'stats_tierlist_participants', concurrent: false, analyze: true },
   // Results by game length, for the early / late profile (0019_game_length.sql).
   { view: 'stats_champion_game_length', concurrent: true },
+  // Win rate by the player's recent games on the champion, for the picks' experience term
+  // (0040_experience_curve.sql): listed players only, a window over each player's games.
+  { view: 'stats_champion_experience', concurrent: true, noNestedLoops: true },
   // Late-game item swaps of the build (0022_item_swaps.sql), counted from stats_participant_swaps.
   { view: 'stats_item_swaps', concurrent: true },
   { view: 'stats_tierlist_roles', concurrent: true },

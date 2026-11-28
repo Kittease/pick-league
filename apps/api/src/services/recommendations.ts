@@ -77,6 +77,7 @@ export async function picks(q: Queryable, req: PicksRequest): Promise<PicksRespo
     lanePhase,
     names,
     mastery,
+    experience,
   ] = await Promise.all([
     repo.loadRoleStats(q, ctx.patches),
     repo.loadVsByEnemies(q, ctx.patches, req.role, enemyIds),
@@ -88,6 +89,8 @@ export async function picks(q: Queryable, req: PicksRequest): Promise<PicksRespo
     repo.loadNames(q, ctx.patches),
     // Only champion select on the desktop sends masteries: nobody else reads the view.
     req.masteries ? repo.loadMasteryRows(q, ctx.patches) : undefined,
+    // Same for the recent games: only the desktop's champion select sends them.
+    req.experience ? repo.loadExperienceRows(q, ctx.patches) : undefined,
   ]);
   if (!roleStats.some((r) => r.position === req.role)) {
     throw new ApiError('NO_DATA', `No stats for role ${req.role} yet`);
@@ -104,6 +107,7 @@ export async function picks(q: Queryable, req: PicksRequest): Promise<PicksRespo
     thresholds,
     lanePhase,
     mastery,
+    experience,
     names,
   });
 }

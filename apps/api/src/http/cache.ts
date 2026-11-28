@@ -1,3 +1,4 @@
+import { experienceBucket, experienceGames } from '../engine/experience.ts';
 import { masteryBucket, masteryPoints } from '../engine/mastery.ts';
 
 /**
@@ -88,6 +89,18 @@ function masteryKey(masteries: readonly { championId: number; points: number }[]
     .map(([championId, bucket]) => `${championId}:${bucket}`);
 }
 
+/**
+ * The experience profile of a picks request as `championId:bucket`, sorted: like the masteries,
+ * the answer only depends on buckets and bucket 0 is the same as not listed.
+ */
+function experienceKey(experience: readonly { championId: number; games: number }[]): string[] {
+  return [...experienceGames(experience)]
+    .map(([championId, games]) => [championId, experienceBucket(games)] as const)
+    .filter(([, bucket]) => bucket > 0)
+    .sort((a, b) => a[0] - b[0])
+    .map(([championId, bucket]) => `${championId}:${bucket}`);
+}
+
 /** Cache key of a picks request: order-insensitive lists, unknown (null) picks dropped. */
 export function picksCacheKey(req: {
   role: string;
@@ -98,6 +111,7 @@ export function picksCacheKey(req: {
   limit?: number;
   patch?: string;
   masteries?: readonly { championId: number; points: number }[];
+  experience?: readonly { championId: number; games: number }[];
 }): string {
   return JSON.stringify([
     'picks',
@@ -113,6 +127,8 @@ export function picksCacheKey(req: {
     req.patch ?? null,
     // `[]` (masteries read, none above 0 points) still gets the mastery term: not the same as null.
     req.masteries ? masteryKey(req.masteries) : null,
+    // Same for the experience: `[]` (history read, no game) is not the same as absent.
+    req.experience ? experienceKey(req.experience) : null,
   ]);
 }
 

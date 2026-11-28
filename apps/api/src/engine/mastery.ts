@@ -90,13 +90,25 @@ export function buildMasteryModel(
   rows: readonly MasteryRow[],
   shrinkK: number = M.shrinkK,
 ): MasteryModel {
+  return buildCurveModel(rows, BUCKETS, shrinkK);
+}
+
+/**
+ * The model of any bucketed curve of `rows` (mastery points, recent games): buckets
+ * 0 … `buckets` − 1, rows with another bucket are ignored. The experience term reuses it.
+ */
+export function buildCurveModel(
+  rows: readonly MasteryRow[],
+  buckets: number,
+  shrinkK: number,
+): MasteryModel {
   const curves = new Map<string, ChampionCurve>();
   for (const r of rows) {
-    if (!Number.isInteger(r.bucket) || r.bucket < 0 || r.bucket >= BUCKETS) continue;
+    if (!Number.isInteger(r.bucket) || r.bucket < 0 || r.bucket >= buckets) continue;
     const k = key(r.championId, r.position);
     let c = curves.get(k);
     if (!c) {
-      c = { games: new Array(BUCKETS).fill(0), wins: new Array(BUCKETS).fill(0), winRate: 0 };
+      c = { games: new Array(buckets).fill(0), wins: new Array(buckets).fill(0), winRate: 0 };
       curves.set(k, c);
     }
     c.games[r.bucket] = at(c.games, r.bucket) + r.games;
@@ -104,13 +116,13 @@ export function buildMasteryModel(
   }
 
   // Curve of all champions: wins above each champion's own average, per game of the bucket.
-  const excess = new Array<number>(BUCKETS).fill(0);
-  const allGames = new Array<number>(BUCKETS).fill(0);
+  const excess = new Array<number>(buckets).fill(0);
+  const allGames = new Array<number>(buckets).fill(0);
   for (const c of curves.values()) {
     const games = c.games.reduce((s, n) => s + n, 0);
     const wins = c.wins.reduce((s, n) => s + n, 0);
     c.winRate = games > 0 ? wins / games : 0;
-    for (let b = 0; b < BUCKETS; b++) {
+    for (let b = 0; b < buckets; b++) {
       excess[b] = at(excess, b) + at(c.wins, b) - at(c.games, b) * c.winRate;
       allGames[b] = at(allGames, b) + at(c.games, b);
     }

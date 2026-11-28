@@ -18,7 +18,7 @@
  * Read-only (one read-only transaction, SELECTs only, hash joins like the views' refresh).
  *   docker compose run --rm api bun run apps/api/scripts/calibrate-experience.ts
  *   DATABASE_URL=postgres://… bun run apps/api/scripts/calibrate-experience.ts [--patch 16.23]
- *     [--test-share 0.2] [--no-previous] [--window-days 21] [--all-windows]
+ *     [--test-share 0.2] [--no-previous] [--window-days 14] [--all-windows]
  * Without `--patch`, uses the latest patch with matches. `--all-windows` runs 14, 21 and 28 days.
  */
 import { createDb } from '@pick-league/db';

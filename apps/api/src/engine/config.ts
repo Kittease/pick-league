@@ -287,7 +287,31 @@ export const ENGINE_CONFIG = {
     minChampionGames: 100,
   },
 
+  /**
+   * Experience term of the picks (only when the request carries the user's recent games): how
+   * players with that many games on the champion in the previous `EXPERIENCE_WINDOW_DAYS` days
+   * do compared with the champion's average, from stats_champion_experience (0040). Only players
+   * whose match list the worker reads ("listed") are counted: their stored history is nearly
+   * complete, while the other participants of a game only have a few random games stored, and
+   * comparing the two groups measures who is listed (they also win more), not experience.
+   * Curve (14 days, training matches, listed participants): −1.1 points with no game, −0.4 with
+   * one, +0.1 for 2–3, +0.5 for 4–7, +0.9 for 8–15, +1.2 for 16–31, +0.9 from 32. On the latest
+   * 20 % of the latest patch by start time (from 2026-11-26, 792k held-out listed participants, statistics
+   * from the earlier matches) its weight alone is 1.66 ± 0.07 (log-loss gain 3.65e-4). Next to
+   * the mastery term, on the 328k of them with a mastery fetched before the game, it adds:
+   * mastery alone 0.91 ± 0.06 (3.83e-4), both 0.82 ± 0.06 for mastery and 0.81 ± 0.16 for
+   * experience (4.19e-4). Windows compared: 21 days gives 0.83 ± 0.23 next to mastery (3.99e-4
+   * against 3.79e-4 for mastery alone), 28 days 1.42 ± 0.30 (4.13e-4); 14 days has the best
+   * log-loss gain and a tighter estimate. The desktop sends masteries by default, so the weight
+   * is the joint fit's, rounded: 0.8. Re-measure with `apps/api/scripts/calibrate-experience.ts`.
+   */
   experience: {
+    weight: 0.8,
+    /**
+     * A reason quotes the champion's own sample from this many games (kept for symmetry with
+     * mastery: the curve of all champions is used regardless).
+     */
+    minGames: 100,
     /**
      * Upper bounds (exclusive) of buckets 0–5 in games on the champion in the window; bucket 6
      * is the rest (0 = no game, 1 = one, 2 = 2–3, 3 = 4–7, 4 = 8–15, 5 = 16–31, 6 = 32+).

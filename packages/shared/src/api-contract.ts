@@ -106,6 +106,11 @@ export const REASON_KINDS = [
    * with the champion's average (games = the sample behind it).
    */
   'mastery',
+  /**
+   * Picks with `experience`: how players with as many recent games on their champion do compared
+   * with the champion's average (games = the sample behind it).
+   */
+  'experience',
 ] as const;
 export type ReasonKind = (typeof REASON_KINDS)[number];
 
@@ -357,7 +362,9 @@ export const MAX_MASTERIES = 400;
  * The experience term counts the user's ranked games on each champion over this many days
  * before champion select (the desktop counts them, the API's curve counts the same window).
  */
-export const EXPERIENCE_WINDOW_DAYS = 21;
+export const EXPERIENCE_WINDOW_DAYS = 14;
+/** Max `experience` entries of a picks request (one per champion the user played). */
+export const MAX_EXPERIENCE = 400;
 
 export const positionSchema = z.enum(POSITIONS);
 export const championIdSchema = z.number().int().positive();
@@ -373,6 +380,12 @@ export const pickAllySchema = z.object({
 export const masterySchema = z.object({
   championId: championIdSchema,
   points: z.number().int().min(0),
+});
+
+/** The user's ranked games on one champion over the last `EXPERIENCE_WINDOW_DAYS` days. */
+export const experienceSchema = z.object({
+  championId: championIdSchema,
+  games: z.number().int().min(0).max(10_000),
 });
 
 export const picksRequestSchema = z.object({
@@ -392,6 +405,12 @@ export const picksRequestSchema = z.object({
    * Absent: no mastery term (same answer as before the field existed).
    */
   masteries: z.array(masterySchema).max(MAX_MASTERIES).optional(),
+  /**
+   * The user's own ranked games per champion over the last `EXPERIENCE_WINDOW_DAYS` days
+   * (desktop, champion select). When given, each candidate's score includes an `experience`
+   * reason; a champion not listed counts as 0 games. Absent: no experience term.
+   */
+  experience: z.array(experienceSchema).max(MAX_EXPERIENCE).optional(),
   /** Max candidates returned (default 20). */
   limit: z.number().int().min(1).max(100).optional(),
   /** Force a patch instead of the automatic current/previous fallback. */

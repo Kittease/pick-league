@@ -158,6 +158,54 @@ describe('TtlCache', () => {
     );
   });
 
+  test('picks cache keys separate experience profiles by bucket', () => {
+    const base = { role: 'UTILITY', allies: [], enemies: [], bans: [] as number[] };
+    const key = picksCacheKey({
+      ...base,
+      experience: [
+        { championId: 89, games: 2 },
+        { championId: 40, games: 20 },
+      ],
+    });
+    // Reordered, or other counts in the same bucket (2–3 and 16–31): same answer, same key.
+    expect(
+      picksCacheKey({
+        ...base,
+        experience: [
+          { championId: 40, games: 31 },
+          { championId: 89, games: 3 },
+        ],
+      }),
+    ).toBe(key);
+    // Another bucket (4–7).
+    expect(
+      picksCacheKey({
+        ...base,
+        experience: [
+          { championId: 89, games: 4 },
+          { championId: 40, games: 20 },
+        ],
+      }),
+    ).not.toBe(key);
+    // 0 games = not listed.
+    expect(
+      picksCacheKey({
+        ...base,
+        experience: [
+          { championId: 89, games: 2 },
+          { championId: 40, games: 20 },
+          { championId: 117, games: 0 },
+        ],
+      }),
+    ).toBe(key);
+    // History read (none above 0 games) still changes the answer: not the same as no field.
+    expect(picksCacheKey({ ...base, experience: [] })).not.toBe(picksCacheKey(base));
+    // And the two profiles do not collide.
+    expect(picksCacheKey({ ...base, experience: [{ championId: 89, games: 2 }] })).not.toBe(
+      picksCacheKey({ ...base, masteries: [{ championId: 89, points: 20_000 }] }),
+    );
+  });
+
   test('tier list cache keys include the server and rank filters', () => {
     const q = { role: 'UTILITY', patch: 'latest', platform: 'ALL', rank: 'MASTER' };
     const key = tierListCacheKey(q);

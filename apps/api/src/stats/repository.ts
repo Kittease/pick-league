@@ -24,6 +24,7 @@ import type {
   CompSide,
   CompThresholdRow,
   CompTraitRow,
+  ExperienceRow,
   GameLengthRow,
   ItemInfo,
   ItemSwapRow,
@@ -1010,6 +1011,33 @@ export async function loadMasteryRows(q: Queryable, patches: PatchId[]): Promise
   >`
     SELECT patch, position, champion_id, bucket, games, wins
     FROM stats_champion_mastery WHERE patch IN ${q(patches)}`;
+  return rows.map((r) => ({
+    patch: r.patch,
+    position: r.position,
+    championId: r.champion_id,
+    bucket: r.bucket,
+    games: r.games,
+    wins: r.wins,
+  }));
+}
+
+/** Experience rows (stats_champion_experience, 0040) of every champion and role on `patches`. */
+export async function loadExperienceRows(
+  q: Queryable,
+  patches: PatchId[],
+): Promise<ExperienceRow[]> {
+  const rows = await q<
+    {
+      patch: string;
+      position: Position;
+      champion_id: number;
+      bucket: number;
+      games: number;
+      wins: number;
+    }[]
+  >`
+    SELECT patch, position, champion_id, bucket, games, wins
+    FROM stats_champion_experience WHERE patch IN ${q(patches)}`;
   return rows.map((r) => ({
     patch: r.patch,
     position: r.position,

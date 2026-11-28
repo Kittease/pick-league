@@ -1440,6 +1440,112 @@ describe.skipIf(!API_TEST_DATABASE_URL)('API endpoints (Postgres)', () => {
     }
   });
 
+  /**
+   * Runs `fn` with a few players listed (`matches_synced_until` set) that played every seeded
+   * game: the synthetic players have one game each, which leaves no recent games to count. The
+   * seeded rows are put back afterwards.
+   */
+  async function withListedPlayers(fn: () => Promise<void>): Promise<void> {
+    await db`CREATE TABLE puuid_backup AS SELECT match_id, participant_id, puuid FROM participants`;
+    try {
+      await db`
+        INSERT INTO players (puuid, platform, matches_synced_until)
+        SELECT 'experience-pool-' || g, 'EUW1', now() FROM generate_series(0, 4) g`;
+      await db`
+        UPDATE participants
+        SET puuid = 'experience-pool-' || (abs(hashtext(match_id || participant_id::text)) % 5)`;
+      await db`REFRESH MATERIALIZED VIEW stats_champion_experience`;
+      await fn();
+    } finally {
+      await db`
+        UPDATE participants p SET puuid = b.puuid
+        FROM puuid_backup b WHERE b.match_id = p.match_id AND b.participant_id = p.participant_id`;
+      await db`DELETE FROM players WHERE puuid LIKE 'experience-pool-%'`;
+      await db`DROP TABLE puuid_backup`;
+      await db`REFRESH MATERIALIZED VIEW stats_champion_experience`;
+    }
+  }
+
+  test("experience view: games by the listed player's recent games on the champion", async () => {
+    // Without listed players the view is empty (the seeded players are all unlisted).
+    expect(await repo.loadExperienceRows(db, [CUR, PREV])).toEqual([]);
+    await withListedPlayers(async () => {
+      const rows = await repo.loadExperienceRows(db, [CUR]);
+      const leona = rows.filter((r) => r.championId === 89 && r.position === 'UTILITY');
+      const expected = await db<{ bucket: number; games: number; wins: number }[]>`
+        WITH g AS (
+          SELECT p.puuid, p.champion_id, m.started_at, p.win,
+                 (SELECT count(*) FROM participants q JOIN matches n ON n.id = q.match_id
+                  WHERE q.puuid = p.puuid AND q.champion_id = p.champion_id AND NOT n.is_remake
+                    AND q.position IS NOT NULL
+                    AND n.started_at >= m.started_at - interval '14 days'
+                    AND n.started_at < m.started_at) AS prior
+          FROM participants p JOIN matches m ON m.id = p.match_id
+          WHERE m.patch = ${CUR} AND NOT m.is_remake AND p.champion_id = 89
+            AND p.position = 'UTILITY'
+        )
+        SELECT width_bucket(prior, ARRAY[1, 2, 4, 8, 16, 32])::int AS bucket,
+               count(*)::int AS games, count(*) FILTER (WHERE win)::int AS wins
+        FROM g GROUP BY 1 ORDER BY 1`;
+      expect(expected.length).toBeGreaterThan(1);
+      expect(
+        [...leona]
+          .sort((a, b) => a.bucket - b.bucket)
+          .map((r) => ({ bucket: r.bucket, games: r.games, wins: r.wins })),
+      ).toEqual(expected.map((r) => ({ bucket: r.bucket, games: r.games, wins: r.wins })));
+      for (const r of rows) {
+        expect(r.bucket).toBeGreaterThanOrEqual(0);
+        expect(r.bucket).toBeLessThanOrEqual(6);
+        expect(r.wins).toBeLessThanOrEqual(r.games);
+      }
+    });
+    // Back to the unlisted seed: nobody's games are counted.
+    expect(await repo.loadExperienceRows(db, [CUR, PREV])).toEqual([]);
+  }, 120_000);
+
+  test('picks: recent games move the ranking, with a reason', async () => {
+    const body = { role: 'UTILITY', enemies: [], bans: [], limit: 100 };
+    const pick = async (extra: object) =>
+      (await (await post('/recommendations/picks', { ...body, ...extra })).json()) as PicksResponse;
+    const reasonOf = (r: PicksResponse, id: number) =>
+      r.candidates.find((c) => c.championId === id)?.reasons.filter((x) => x.kind === 'experience');
+    const scoreOf = (r: PicksResponse, id: number) =>
+      r.candidates.find((c) => c.championId === id)?.score ?? Number.NaN;
+
+    const without = await pick({});
+    expect(without.candidates.some((c) => c.reasons.some((r) => r.kind === 'experience'))).toBe(
+      false,
+    );
+    await withListedPlayers(async () => {
+      const none = await pick({ experience: [{ championId: 89, games: 0 }] });
+      const many = await pick({ experience: [{ championId: 89, games: 20 }] });
+      const noneReason = reasonOf(none, 89) ?? [];
+      const manyReason = reasonOf(many, 89) ?? [];
+      expect(noneReason).toHaveLength(1);
+      expect(manyReason).toHaveLength(1);
+      expect(noneReason[0]?.label).toMatch(
+        /^[+−]?\d+\.\d% with your recent games \(no ranked game in 14 days\): players with no game on their champion in the last 14 days vs its average \(all champions, [\d,]+ games\)$/,
+      );
+      expect(manyReason[0]?.label).toMatch(
+        /^[+−]?\d+\.\d% with your recent games \(20 games\): players with 16–31 games on their champion/,
+      );
+      const noneDelta = noneReason[0]?.delta ?? Number.NaN;
+      const manyDelta = manyReason[0]?.delta ?? Number.NaN;
+      // Each answer reads its own bucket: the samples behind the two reasons differ.
+      expect(manyReason[0]?.games).not.toBe(noneReason[0]?.games);
+      // The term is added to the score with its weight, and only the user's champion changes.
+      const w = ENGINE_CONFIG.experience.weight;
+      expect(scoreOf(many, 89) - scoreOf(none, 89)).toBeCloseTo(w * (manyDelta - noneDelta), 3);
+      for (const c of many.candidates) {
+        if (c.championId === 89) continue;
+        const before = none.candidates.find((x) => x.championId === c.championId);
+        if (before) expect(c.score).toBeCloseTo(before.score, 6);
+      }
+      // A champion not listed counts as 0 games: the same reason as an explicit 0.
+      expect(reasonOf(many, PLANTED.rareOnCurrent)?.[0]?.label).toContain('no ranked game');
+    });
+  }, 120_000);
+
   test('stats refresh is skipped when matches did not change', async () => {
     const r = await refreshStats(db);
     expect(r.reason).toBe('unchanged');

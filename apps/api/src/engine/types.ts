@@ -182,6 +182,13 @@ export interface MasteryRow extends GamesWins {
   bucket: number;
 }
 
+/**
+ * stats_champion_experience (0040_experience_curve.sql): same shape as the mastery rows, the
+ * bucket being the player's games on the champion in the window (see
+ * `ENGINE_CONFIG.experience.bucketEdges`).
+ */
+export type ExperienceRow = MasteryRow;
+
 /** Static item info the build engine needs. */
 export interface ItemInfo {
   id: number;

@@ -53,6 +53,7 @@ export const REASON_KIND_LABEL: Record<ReasonKind, string> = {
   lane_phase: 'Lane phase',
   side: 'Side',
   mastery: 'Your mastery',
+  experience: 'Your recent games',
 };
 
 const intFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
