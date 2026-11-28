@@ -438,14 +438,19 @@ describe.skipIf(!TEST_DATABASE_URL)('storage migrations on a populated database'
             SELECT step, row_count FROM pl_stats_fill(1000)`
         ).map((r) => [r.step, Number(r.row_count)]),
       );
+    // stats_choices and stats_champion_lane_phase read aggregate tables since 0037.
+    const aggregate = async () => {
+      for (;;) {
+        const steps = await db<{ step: string; row_count: string; patch: string | null }[]>`
+          SELECT step, row_count, patch FROM pl_stats_aggregate(1000)`;
+        const listed = steps.find((s) => s.step === 'stats_aggregated_matches');
+        if (listed?.patch === null && Number(listed.row_count) === 0) break;
+      }
+    };
     const refreshViews = async () => {
       await db.unsafe('REFRESH MATERIALIZED VIEW stats_team_traits');
-      for (const view of [
-        'stats_choices',
-        'stats_item_swaps',
-        'stats_champion_mastery',
-        'stats_champion_lane_phase',
-      ]) {
+      await aggregate();
+      for (const view of ['stats_item_swaps', 'stats_champion_mastery']) {
         await db.unsafe(`REFRESH MATERIALIZED VIEW CONCURRENTLY ${view}`);
       }
     };
@@ -551,9 +556,8 @@ describe.skipIf(!TEST_DATABASE_URL)('storage migrations on a populated database'
       xp_by_minute: Array.from({ length: 12 }, (_, minute) => 280 * minute),
       cs_by_minute: Array.from({ length: 12 }, (_, minute) => 6 * minute),
     });
-    for (const view of ['stats_champion_traits', 'stats_champion_lane_phase']) {
-      await db.unsafe(`REFRESH MATERIALIZED VIEW CONCURRENTLY ${view}`);
-    }
+    await db.unsafe('REFRESH MATERIALIZED VIEW CONCURRENTLY stats_champion_traits');
+    await aggregate();
 
     // The old tables are gone, and deleting a match still takes its events with it.
     const [gone] = await db`
@@ -626,8 +630,9 @@ describe.skipIf(!TEST_DATABASE_URL)('storage migrations on a populated database'
       stats_team_traits: 'm',
       stats_participant_traits: 'v',
       stats_participant_choices: 'v',
-      stats_choices: 'm',
-      stats_champion_lane_phase: 'm',
+      // Plain views over aggregate tables since 0037.
+      stats_choices: 'v',
+      stats_champion_lane_phase: 'v',
       stats_item_swaps: 'm',
     });
     expect(
@@ -636,7 +641,13 @@ describe.skipIf(!TEST_DATABASE_URL)('storage migrations on a populated database'
         .map((c) => `${c.on_table}: ${c.def}`)
         .sort(),
     ).toEqual(
-      ['stats_lanes', 'stats_participant_swaps', 'stats_participants', 'stats_quest_items']
+      [
+        'stats_aggregated_matches',
+        'stats_lanes',
+        'stats_participant_swaps',
+        'stats_participants',
+        'stats_quest_items',
+      ]
         .map(
           (t) =>
             `${t}: FOREIGN KEY (match_id) REFERENCES stats_matches(match_id) ON DELETE CASCADE`,

@@ -242,6 +242,8 @@ describe.skipIf(!URL_)('incremental stats tables vs a full recomputation (Postgr
     expect(result.matchesComputed).toBe(220);
     expect(result.matchesRecomputed).toBe(0);
     for (const table of STATS_INCREMENTAL_TABLES) expect(result.views).toHaveProperty(table);
+    // No patch was counted in the aggregate tables yet: both are computed whole.
+    expect([...result.patchesReaggregated].sort()).toEqual(['15.21', '15.22']);
 
     const sums = await checksums(db, 'current');
     for (const [name, sum] of Object.entries(sums)) {
@@ -269,6 +271,24 @@ describe.skipIf(!URL_)('incremental stats tables vs a full recomputation (Postgr
     await addMatches('15.21', 25);
     await addMatches('15.22', 35);
     expect((await refreshAndCompare()).matchesComputed).toBe(60);
+  }, 120_000);
+
+  test('an hour of new matches is added without recomputing any patch', async () => {
+    await addMatches('15.22', 12);
+    const result = await refreshAndCompare();
+    expect(result.matchesAggregated).toBe(12);
+    expect(result.patchesReaggregated).toEqual([]);
+  }, 120_000);
+
+  test('matches deleted between two refreshes (the disk guard) recompute that patch only', async () => {
+    await both(
+      (target) => target`
+        DELETE FROM matches WHERE id IN (
+          SELECT id FROM matches WHERE patch = '15.21' ORDER BY started_at, id LIMIT 5)`,
+    );
+    const result = await refreshAndCompare();
+    expect(result.patchesReaggregated).toEqual(['15.21']);
+    expect(result.matchesAggregated).toBe(0);
   }, 120_000);
 
   test('the composition traits follow the thresholds of the patch', async () => {
