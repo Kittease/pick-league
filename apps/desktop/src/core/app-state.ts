@@ -88,6 +88,11 @@ export interface AppState {
   inGame: boolean;
   /** championId → the user's mastery. */
   mastery: Record<number, MasteryEntry>;
+  /**
+   * The user's ranked games per champion over the last `EXPERIENCE_WINDOW_DAYS` days, from the
+   * client's match history; null = not read (or the client would not give it).
+   */
+  experience: { championId: number; games: number }[] | null;
   /** Number of champions the account can play; null when unknown. */
   availableCount: number | null;
   /** Champions the account can play (owned, rented, free rotation); null when unknown. */

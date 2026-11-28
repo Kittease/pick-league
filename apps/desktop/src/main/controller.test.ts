@@ -132,6 +132,7 @@ function setup(options: { lcu?: Partial<LcuApi> } = {}) {
     getGameflowSession: async () => gameflowSession([14, 4]),
     getOwnedChampions: async () => [],
     getMastery: async () => [],
+    getRecentGames: async () => null,
     getCurrentSummoner: async () => FAKE_SUMMONER,
     getPlatformId: async () => null,
     getPerkPages: async () => {
@@ -204,6 +205,56 @@ describe('controller: mastery-aware picks', () => {
     await settle();
     expect(picksRequests.length).toBeGreaterThan(sent);
     expect(picksRequests.at(-1)).not.toHaveProperty('masteries');
+  });
+
+  test("champion select picks carry the user's recent games until the setting is turned off", async () => {
+    const now = Date.now();
+    const asked: { puuid: string | null; sinceMs: number }[] = [];
+    const { controller, picksRequests, lcu, state } = setup({
+      lcu: {
+        getRecentGames: async (puuid, sinceMs) => {
+          asked.push({ puuid, sinceMs });
+          return [
+            { championId: 89, queueId: 420, startedAt: now - 3_600_000 },
+            { championId: 89, queueId: 420, startedAt: now - 7_200_000 },
+            { championId: 40, queueId: 450, startedAt: now - 3_600_000 },
+            { championId: 40, queueId: 420, startedAt: now - 30 * 86_400_000 },
+          ];
+        },
+      },
+    });
+    lcu.phase('ChampSelect');
+    lcu.session(champSelectSession());
+    await settle();
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked[0]?.puuid).toBe(FAKE_SUMMONER.puuid ?? null);
+    expect(state().experience).toEqual([{ championId: 89, games: 2 }]);
+    expect(picksRequests.at(-1)?.experience).toEqual([{ championId: 89, games: 2 }]);
+
+    const sent = picksRequests.length;
+    await controller.updateSettings({ masteryPicks: false });
+    await settle();
+    expect(picksRequests.length).toBeGreaterThan(sent);
+    expect(picksRequests.at(-1)).not.toHaveProperty('experience');
+    expect(picksRequests.at(-1)).not.toHaveProperty('masteries');
+  });
+
+  test('a history the client would not give sends no experience', async () => {
+    const { picksRequests, lcu, state } = setup({});
+    lcu.phase('ChampSelect');
+    lcu.session(champSelectSession());
+    await settle();
+    expect(picksRequests.length).toBeGreaterThan(0);
+    expect(state().experience).toBeNull();
+    expect(picksRequests.at(-1)).not.toHaveProperty('experience');
+  });
+
+  test('a history with no ranked game is sent as an empty list', async () => {
+    const { picksRequests, lcu } = setup({ lcu: { getRecentGames: async () => [] } });
+    lcu.phase('ChampSelect');
+    lcu.session(champSelectSession());
+    await settle();
+    expect(picksRequests.at(-1)?.experience).toEqual([]);
   });
 });
 

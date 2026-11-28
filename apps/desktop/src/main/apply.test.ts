@@ -48,6 +48,7 @@ function fakeLcu(pages: LcuPerkPage[], ownedPageCount: number) {
     getGameflowSession: async () => null,
     getOwnedChampions: async () => [],
     getMastery: async () => [],
+    getRecentGames: async () => null,
     getCurrentSummoner: async () => null,
     getPlatformId: async () => null,
     getPerkPages: async () => pages,

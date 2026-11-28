@@ -1,10 +1,11 @@
 /**
- * Typed LCU endpoints. Reads: champion select, gameflow, owned champions, mastery, current
- * summoner and its platform, rune pages. Writes are limited to the PickLeague rune page and the
+ * Typed LCU endpoints. Reads: champion select, gameflow, owned champions, mastery, match
+ * history, current summoner and its platform, rune pages. Writes are limited to the PickLeague rune page and the
  * local player's summoner spells — the helper never picks, bans, locks in, accepts or reveals
  * other players' identities (the puuids of a game in progress never leave the main process).
  */
 
+import { type HistoryGame, parseMatchHistory } from '../../core/experience.ts';
 import type {
   LcuChampionMastery,
   LcuChampSelectSession,
@@ -47,6 +48,13 @@ export interface LcuApi {
   getMastery(): Promise<LcuChampionMastery[]>;
   getCurrentSummoner(): Promise<LcuCurrentSummoner | null>;
   /**
+   * The user's recent games (newest first) from the client's match history, read page by page
+   * until a game older than `sinceMs` or the end of the history. Null when the first page cannot
+   * be read (the endpoint is not documented: no experience term then); a later page that fails
+   * ends the read with what came before it.
+   */
+  getRecentGames(puuid: string | null, sinceMs: number): Promise<HistoryGame[] | null>;
+  /**
    * The logged-in account's platform (`EUW1`, `KR`, `NA1`, `VN2`…, as the client spells it), or
    * null when the client does not say. Not checked against the platforms PickLeague crawls.
    */
@@ -68,6 +76,10 @@ async function orNullOn404<T>(p: Promise<unknown>): Promise<T | null> {
   }
 }
 
+/** Games per page of the match history, and pages read at most (100 games). */
+const HISTORY_PAGE = 20;
+const HISTORY_PAGES = 5;
+
 export function createLcuApi(send: LcuTransport): LcuApi {
   return {
     getChampSelectSession: () => orNullOn404(send('GET', CHAMP_SELECT_SESSION_PATH)),
@@ -88,6 +100,24 @@ export function createLcuApi(send: LcuTransport): LcuApi {
       return Array.isArray(wrapped) ? (wrapped as LcuChampionMastery[]) : [];
     },
     getCurrentSummoner: () => orNullOn404(send('GET', '/lol-summoner/v1/current-summoner')),
+    async getRecentGames(puuid, sinceMs) {
+      const games: HistoryGame[] = [];
+      for (let page = 0; page < HISTORY_PAGES; page++) {
+        const begIndex = page * HISTORY_PAGE;
+        const path = `/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=${begIndex}&endIndex=${begIndex + HISTORY_PAGE - 1}`;
+        let read: HistoryGame[];
+        try {
+          read = parseMatchHistory(await send('GET', path), puuid);
+        } catch {
+          return page === 0 ? null : games;
+        }
+        games.push(...read);
+        // A short page is the end of the history; the list is newest first, so a game older than
+        // the window means every later page is older too.
+        if (read.length < HISTORY_PAGE || read.some((g) => g.startedAt < sinceMs)) break;
+      }
+      return games;
+    },
     async getPlatformId() {
       // The chat's own entry carries the platform id; older clients also expose the login
       // packet's. Either may be missing: the platform is optional for everything it serves.

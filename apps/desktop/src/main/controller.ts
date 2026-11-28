@@ -10,6 +10,7 @@ import {
   buildRequestSchema,
   type DraftEvaluationResponse,
   draftRequestSchema,
+  EXPERIENCE_WINDOW_DAYS,
   isPlatform,
   type PatchChangesIndexResponse,
   type PatchNotesResponse,
@@ -32,6 +33,7 @@ import {
   deriveChampSelect,
   requestKey,
 } from '../core/champ-select.ts';
+import { countRecentGames } from '../core/experience.ts';
 import {
   isInGamePhase,
   type Lobby,
@@ -150,6 +152,7 @@ export class Controller {
       unsupportedQueue: null,
       inGame: false,
       mastery: {},
+      experience: null,
       availableCount: null,
       ownedChampionIds: null,
       picks: { status: 'idle' },
@@ -362,6 +365,18 @@ export class Controller {
       }
       this.patch({ mastery: map });
     }
+    if (this.lobby.stage === 'select') this.schedulePicks();
+    // After the other reads: the history is up to five requests and must not delay the picks.
+    // The summoner's puuid picks the user's champion in each game of the history.
+    const now = Date.now();
+    const puuid = summoner.status === 'fulfilled' ? (summoner.value?.puuid ?? null) : null;
+    const games = await api
+      .getRecentGames(puuid, now - EXPERIENCE_WINDOW_DAYS * 86_400_000)
+      .catch(() => null);
+    if (api !== this.lcuApi) return;
+    this.patch({
+      experience: games ? countRecentGames(games, now, EXPERIENCE_WINDOW_DAYS) : null,
+    });
     if (this.lobby.stage === 'select') this.schedulePicks();
   }
 
@@ -637,6 +652,7 @@ export class Controller {
       view,
       this.state.settings.ownedOnly ? this.available : null,
       this.state.settings.masteryPicks ? this.state.mastery : null,
+      this.state.settings.masteryPicks ? this.state.experience : null,
     );
     const key = requestKey(request);
     if (key === this.picksKey) return;

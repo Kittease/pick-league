@@ -212,6 +212,7 @@ export function buildPicksRequest(
   view: ChampSelectView,
   available: readonly number[] | null,
   mastery: Readonly<Record<number, MasteryEntry>> | null = null,
+  experience: readonly { championId: number; games: number }[] | null = null,
   limit = DEFAULT_PICKS_LIMIT,
 ): PicksRequestInput {
   const request: PicksRequestInput = {
@@ -225,6 +226,9 @@ export function buildPicksRequest(
     request.availableChampionIds = [...available].sort((a, b) => a - b);
   const masteries = mastery ? requestMasteries(mastery) : null;
   if (masteries) request.masteries = masteries;
+  // An empty list is sent too: history read, no ranked game on any champion.
+  if (experience)
+    request.experience = experience.map(({ championId, games }) => ({ championId, games }));
   return request;
 }
 

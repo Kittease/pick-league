@@ -225,6 +225,26 @@ describe('buildPicksRequest', () => {
     expect(buildPicksRequest(view, null)).toEqual(buildPicksRequest(view, null, null));
   });
 
+  test("sends the user's recent games per champion, an empty list included", () => {
+    const view = deriveChampSelect(session(), 'UTILITY');
+    const request = buildPicksRequest(view, null, null, [
+      { championId: 40, games: 3 },
+      { championId: 89, games: 12 },
+    ]);
+    expect(request.experience).toEqual([
+      { championId: 40, games: 3 },
+      { championId: 89, games: 12 },
+    ]);
+    expect(picksRequestSchema.safeParse(request).success).toBe(true);
+    // History read, no ranked game: still sent (not the same as not read).
+    expect(buildPicksRequest(view, null, null, []).experience).toEqual([]);
+    // Not read: no field, the same request as before it existed.
+    expect('experience' in buildPicksRequest(view, null, null, null)).toBe(false);
+    expect(buildPicksRequest(view, null, null, null)).toEqual(buildPicksRequest(view, null));
+    // The limit still comes last.
+    expect(buildPicksRequest(view, null, null, null, 7).limit).toBe(7);
+  });
+
   test('capped at MAX_MASTERIES, keeping the most played champions', () => {
     const view = deriveChampSelect(session(), 'UTILITY');
     const mastery: Record<number, { level: number; points: number }> = {};

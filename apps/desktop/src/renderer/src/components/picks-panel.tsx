@@ -152,7 +152,7 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
           <span>· from your {state.availableCount} champions</span>
         )}
         {state.settings.masteryPicks && Object.keys(state.mastery).length > 0 && (
-          <span>· ranked for your mastery</span>
+          <span>· ranked for your mastery{state.experience ? ' and recent games' : ''}</span>
         )}
         {hidden > 0 && <span>· {hidden} below the confidence filter</span>}
         <span className="ml-auto hidden xl:inline">

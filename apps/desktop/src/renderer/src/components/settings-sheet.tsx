@@ -1,4 +1,4 @@
-import { POSITIONS, type Position } from '@pick-league/shared';
+import { EXPERIENCE_WINDOW_DAYS, POSITIONS, type Position } from '@pick-league/shared';
 import { Button } from '@pick-league/ui/components/ui/button';
 import { Input } from '@pick-league/ui/components/ui/input';
 import { Label } from '@pick-league/ui/components/ui/label';
@@ -145,8 +145,8 @@ export function SettingsSheet({ state }: { state: AppState }) {
 
           <Row
             id="mastery-picks"
-            title="Rank picks for my mastery"
-            hint="Champions you know well move up: players win more on champions they have mastery on. Your mastery points are sent with the request, nothing else."
+            title="Rank picks for my mastery and recent games"
+            hint={`Champions you know well and played recently move up. Your mastery points and your ranked games per champion over the last ${EXPERIENCE_WINDOW_DAYS} days are sent with the request, nothing else.`}
           >
             <Switch
               id="mastery-picks"

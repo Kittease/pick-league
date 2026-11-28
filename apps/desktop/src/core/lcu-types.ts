@@ -153,3 +153,19 @@ export interface LcuGameflowSession {
     }[];
   };
 }
+
+/**
+ * One game of `GET /lol-match-history/v1/products/lol/current-summoner/matches` (the user's own
+ * history). The shape is not documented and could not be checked against a live client: every
+ * field is optional and parsed defensively (`core/experience.ts`).
+ */
+export interface LcuMatchHistoryGame {
+  gameId?: number;
+  /** Start of the game, ms since the epoch. */
+  gameCreation?: number;
+  /** Start of the game, ISO 8601. */
+  gameCreationDate?: string;
+  queueId?: number;
+  participants?: { participantId?: number; championId?: number }[];
+  participantIdentities?: { participantId?: number; player?: { puuid?: string } }[];
+}
