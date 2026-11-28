@@ -8,7 +8,8 @@
  * on purpose has to move the reference (`REFERENCE_BEFORE`) with it, or compare what the old view
  * held (`stats_side_wins`, per platform since 0034, is summed over the platforms;
  * `stats_champion_mastery`, pre-game masteries only since 0035 and 0038, is the query of 0038 on
- * the reference's tables).
+ * the reference's tables). The reference also applies 0039 (tier list rank by lobby), whose
+ * stats_tierlist_* views read only tables that exist at 0029.
  * Needs DATABASE_URL_TEST; uses its own two databases.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
@@ -219,7 +220,7 @@ describe.skipIf(!URL_)('incremental stats tables vs a full recomputation (Postgr
     await resetApiTestDb(URL_);
     db = createDb(URL_ as string, { max: 8 });
 
-    // The reference: the same server, migrated up to 0029.
+    // The reference: the same server, migrated up to 0029, plus 0039.
     await resetApiTestDb(REFERENCE_URL);
     reference = createDb(REFERENCE_URL as string, { max: 8 });
     const before = await mkdtemp(join(tmpdir(), 'pickleague-reference-'));
@@ -235,6 +236,22 @@ describe.skipIf(!URL_)('incremental stats tables vs a full recomputation (Postgr
     } finally {
       await rm(before, { recursive: true, force: true });
     }
+    // Then 0039 (tier list rank by lobby). Its views read only tables of 0029, but there
+    // stats_item_swaps still reads stats_tierlist_participants: it is set aside and recreated as
+    // it was, on the new participant rows (it does not use their rank).
+    const lobbyRank = (await listMigrationFiles()).find((f) => f.version === '0039');
+    if (!lobbyRank) throw new Error('migration 0039 not found');
+    const lobbyRankSql = await Bun.file(lobbyRank.path).text();
+    await reference.begin(async (tx) => {
+      const [swaps] = await tx<{ def: string }[]>`
+        SELECT pg_get_viewdef('stats_item_swaps'::regclass) AS def`;
+      const indexes = await tx<{ indexdef: string }[]>`
+        SELECT indexdef FROM pg_indexes WHERE tablename = 'stats_item_swaps'`;
+      await tx.unsafe('DROP MATERIALIZED VIEW stats_item_swaps');
+      await tx.unsafe(lobbyRankSql);
+      await tx.unsafe(`CREATE MATERIALIZED VIEW stats_item_swaps AS ${swaps?.def}`);
+      for (const i of indexes) await tx.unsafe(i.indexdef);
+    });
 
     await addMatches('15.21', 90);
     await addMatches('15.22', 130);
