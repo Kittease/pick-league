@@ -1,10 +1,13 @@
 /**
  * Refreshes the stats when the matches changed since the last refresh. Runs in the background
- * (never blocks requests). Two kinds of steps:
+ * (never blocks requests). Three kinds of steps:
  * - the per-participant tables (`STATS_INCREMENTAL_TABLES`, 0030_incremental_stats.sql) only get
  *   the rows of the matches they do not hold yet (`pl_stats_fill`): their cost follows the matches
  *   stored since the last refresh, not the matches of two patches;
- * - the aggregates are materialized views recomputed from them: served ones are refreshed
+ * - the additive aggregate tables (`STATS_AGGREGATE_TABLES`, 0037_incremental_aggregates.sql),
+ *   sums of what each match brings, only get the new matches' share (`pl_stats_aggregate`); a
+ *   patch that lost matches since it was counted is recomputed whole;
+ * - the other aggregates are materialized views recomputed from them: served ones are refreshed
  *   CONCURRENTLY, intermediate ones (only read by the refresh itself) plainly.
  * A Postgres advisory lock keeps several API instances from refreshing at the same time.
  */
@@ -29,7 +32,15 @@ export interface StatsIncrementalStep {
   incremental: true;
 }
 
-export type StatsRefreshStep = StatsViewStep | StatsIncrementalStep;
+/**
+ * The aggregate tables brought up to date (`pl_stats_aggregate`, 0037_incremental_aggregates.sql,
+ * until no new match is left).
+ */
+export interface StatsAggregateStep {
+  aggregates: true;
+}
+
+export type StatsRefreshStep = StatsViewStep | StatsIncrementalStep | StatsAggregateStep;
 
 /**
  * The tables `pl_stats_fill` adds the new matches to, in the order it reports them:
@@ -44,6 +55,23 @@ export const STATS_INCREMENTAL_TABLES = [
   'stats_quest_items',
   'stats_lanes',
   'stats_participant_swaps',
+] as const;
+
+/**
+ * The tables `pl_stats_aggregate` adds the new matches' share to, in the order it reports them.
+ * stats_choices and stats_champion_lane_phase are plain views over the two `*_sums` tables (an
+ * average cannot be added to: the tables keep sums and counts). Their entries in the per-step
+ * durations are the time spent adding to each (and analyzing it); `stats_aggregated_matches` is
+ * the time spent listing the matches and counting them.
+ */
+export const STATS_AGGREGATE_TABLES = [
+  'stats_champion_vs',
+  'stats_champion_with',
+  'stats_choice_sums',
+  'stats_choice_matchups',
+  'stats_choice_duos',
+  'stats_champion_lane_phase_sums',
+  'stats_champion_bans',
 ] as const;
 
 /** Refresh order (dependencies first). */
@@ -61,6 +89,11 @@ export const STATS_REFRESH_ORDER: readonly StatsRefreshStep[] = [
   // segment", every other refresh on 2026-11-23); the per-participant passes cannot run in
   // workers anyway.
   { incremental: true },
+  // Sums over the matches of what each match brings (0037_incremental_aggregates.sql): matchups,
+  // allies, choices and their matchups and duos, lane phase, bans. Only the new matches are added;
+  // a patch that lost matches since (the disk guard, its items imported again) is recomputed
+  // whole. Right after the per-participant tables, which they read.
+  { aggregates: true },
   { view: 'stats_champion_traits', concurrent: true },
   { view: 'stats_team_comp', concurrent: false, analyze: true },
   { view: 'stats_comp_thresholds', concurrent: true },
@@ -70,20 +103,12 @@ export const STATS_REFRESH_ORDER: readonly StatsRefreshStep[] = [
   // and stats_choice_traits.
   { view: 'stats_team_traits', concurrent: false, analyze: true },
   { view: 'stats_champion_roles', concurrent: true },
-  { view: 'stats_champion_vs', concurrent: true },
-  { view: 'stats_champion_with', concurrent: true },
   { view: 'stats_champion_comp_traits', concurrent: true },
-  { view: 'stats_choices', concurrent: true },
-  { view: 'stats_choice_matchups', concurrent: true },
   { view: 'stats_choice_traits', concurrent: true },
-  // Item choices with a duo partner / an ally composition trait (0012_choice_ally_contexts.sql).
-  { view: 'stats_choice_duos', concurrent: true },
+  // Item choices with an ally composition trait (0012_choice_ally_contexts.sql).
   { view: 'stats_choice_ally_traits', concurrent: true },
-  // Lane-phase gold/XP/CS differences (0010_lane_phase.sql), averaged from stats_lanes.
-  { view: 'stats_champion_lane_phase', concurrent: true },
-  // Tier list ban rates (0003_stats_bans.sql).
+  // Matches per patch, the denominator of the tier list ban rates (0003_stats_bans.sql).
   { view: 'stats_patch_matches', concurrent: true },
-  { view: 'stats_champion_bans', concurrent: true },
   // Results per side and platform, for the draft evaluation (0034_side_wins_per_platform.sql).
   { view: 'stats_side_wins', concurrent: true },
   // Win rate by the player's mastery of the champion, for the picks' mastery term
@@ -113,7 +138,7 @@ export interface RefreshResult {
   reason: 'unchanged' | 'locked' | 'refreshed';
   matchCount: number;
   durationMs: number;
-  /** Per-step durations (ms): each materialized view, and each incremental table. */
+  /** Per-step durations (ms): each materialized view, each incremental and aggregate table. */
   views: Record<string, number>;
   /** Matches whose per-participant rows this refresh computed. */
   matchesComputed: number;
@@ -122,6 +147,13 @@ export interface RefreshResult {
    * since they were computed (a new Data Dragon version of a kept patch).
    */
   matchesRecomputed: number;
+  /** Matches this refresh added to the aggregate tables as new ones (`pl_stats_aggregate`). */
+  matchesAggregated: number;
+  /**
+   * Patches whose aggregate tables this refresh recomputed whole: they had lost matches since
+   * they were counted, or had never been counted (every patch, after 0037 or a rebuild).
+   */
+  patchesReaggregated: string[];
 }
 
 export interface RefreshOptions {
@@ -148,6 +180,8 @@ export interface RefreshOptions {
    * (about as long as a refresh took before 0030; implies `force`). The served views keep their
    * rows until they are refreshed from the rebuilt tables. For a doubt about the tables, or after
    * changing what the functions of 0030_incremental_stats.sql compute without emptying them.
+   * Emptying stats_matches also empties stats_aggregated_matches (it hangs from it), which makes
+   * every patch dirty: the aggregate tables are recomputed whole too.
    */
   rebuild?: boolean;
   /**
@@ -155,6 +189,11 @@ export interface RefreshOptions {
    * matches of several hours in one call, a rebuild in calls of a minute or so each).
    */
   batchMatches?: number;
+  /**
+   * New matches added to the aggregate tables per call of `pl_stats_aggregate`, i.e. per
+   * transaction (default 100,000). A dirty patch is always recomputed in one call, whatever this.
+   */
+  aggregateBatchMatches?: number;
 }
 
 /**
@@ -247,12 +286,14 @@ export async function readStatsRefreshState(q: Queryable): Promise<StatsRefreshS
   };
 }
 
-const NOTHING_DONE = {
+const NOTHING_DONE: Omit<RefreshResult, 'reason' | 'matchCount' | 'views'> = {
   refreshed: false,
   durationMs: 0,
   matchesComputed: 0,
   matchesRecomputed: 0,
-} as const;
+  matchesAggregated: 0,
+  patchesReaggregated: [],
+};
 
 /**
  * Brings the incremental tables up to date: `pl_stats_fill` (0030_incremental_stats.sql) until it
@@ -302,6 +343,52 @@ async function fillIncrementalTables(
   return { computed, recomputed };
 }
 
+/**
+ * Brings the aggregate tables up to date: `pl_stats_aggregate` (0037_incremental_aggregates.sql)
+ * until a call adds fewer new matches than it may take. A call either recomputes one dirty patch
+ * whole (its `patch` column is set) or adds new matches (`patch` is null); each is one
+ * transaction. The durations are added to `views`, per table.
+ */
+async function fillAggregateTables(
+  conn: Queryable,
+  views: Record<string, number>,
+  options: RefreshOptions,
+): Promise<{ aggregated: number; reaggregated: string[] }> {
+  const batch = Math.max(1, Math.floor(options.aggregateBatchMatches ?? 100_000));
+  const spent: Record<string, number> = {};
+  const add = (step: string, ms: number) => {
+    spent[step] = (spent[step] ?? 0) + ms;
+    views[step] = Math.round(spent[step] ?? 0);
+  };
+  let aggregated = 0;
+  const reaggregated: string[] = [];
+  for (;;) {
+    const steps = await conn<
+      { step: string; ms: number; row_count: string; patch: string | null }[]
+    >`SELECT step, ms, row_count, patch FROM pl_stats_aggregate(${batch}::int)`;
+    let patch: string | null = null;
+    let taken = 0;
+    for (const s of steps) {
+      add(s.step, s.ms);
+      patch = s.patch;
+      if (s.step === 'stats_aggregated_matches') taken = Number(s.row_count);
+    }
+    if (patch !== null) {
+      reaggregated.push(patch);
+      continue;
+    }
+    aggregated += taken;
+    if (taken < batch) break;
+  }
+  // Read by requests: statistics of what they hold now.
+  for (const table of STATS_AGGREGATE_TABLES) {
+    const t = performance.now();
+    await conn.unsafe(`ANALYZE ${table}`);
+    add(table, performance.now() - t);
+  }
+  return { aggregated, reaggregated };
+}
+
 export async function refreshStats(db: Db, options: RefreshOptions = {}): Promise<RefreshResult> {
   const started = performance.now();
   const conn = await db.reserve();
@@ -340,11 +427,18 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
         // Fresh planner statistics: the views join large tables whose size changes a lot.
         await conn.unsafe('ANALYZE matches, participants, participant_events');
         const filled = { computed: 0, recomputed: 0 };
+        const aggregated = { matches: 0, patches: [] as string[] };
         for (const step of options.views ?? STATS_REFRESH_ORDER) {
           if ('incremental' in step) {
             const done = await fillIncrementalTables(conn, views, options);
             filled.computed += done.computed;
             filled.recomputed += done.recomputed;
+            continue;
+          }
+          if ('aggregates' in step) {
+            const done = await fillAggregateTables(conn, views, options);
+            aggregated.matches += done.aggregated;
+            aggregated.patches.push(...done.reaggregated);
             continue;
           }
           const t = performance.now();
@@ -369,11 +463,15 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
           WHERE id = ${logRow?.id ?? 0}`;
         const matchesComputed = filled.computed;
         const matchesRecomputed = filled.recomputed;
+        const matchesAggregated = aggregated.matches;
+        const patchesReaggregated = aggregated.patches;
         options.log?.('stats refreshed', {
           matchCount,
           durationMs,
           matchesComputed,
           matchesRecomputed,
+          matchesAggregated,
+          patchesReaggregated,
           views,
         });
         return {
@@ -384,6 +482,8 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
           views,
           matchesComputed,
           matchesRecomputed,
+          matchesAggregated,
+          patchesReaggregated,
         };
       } catch (err) {
         await conn`
