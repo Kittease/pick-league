@@ -779,7 +779,7 @@ export function TierListPage({
             onChange={(platform) => setFilters({ platform })}
           />
           <FilterSelect
-            label="Players' current solo rank. Diamond+ keeps every player of the stored matches (Master+ lobbies and the games of tracked Diamond players)"
+            label="Average current rank of the game's ten players. Diamond+ keeps every stored game (Master+ lobbies and the games of tracked Diamond players)"
             value={filters.rank}
             labels={RANK_LABEL}
             onChange={(rank) => setFilters({ rank })}

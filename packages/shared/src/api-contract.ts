@@ -683,11 +683,14 @@ export const TIER_LIST_PLATFORMS = ['ALL', ...PLATFORMS] as const;
 export type TierListPlatform = (typeof TIER_LIST_PLATFORMS)[number];
 
 /**
- * Rank filter of the tier list, on each counted player's current solo tier (not the tier at match
- * time): 'DIAMOND' = Diamond+ (default, every player of every stored game: the matches come from
- * the Master+ ladders and the tracked Diamond players), 'MASTER' = Master, Grandmaster and
- * Challenger players, 'GRANDMASTER' = Grandmaster and Challenger players, 'CHALLENGER' =
- * Challenger players only.
+ * Rank filter of the tier list, on the rounded average rank of each game's ten players
+ * (Challenger 3, Grandmaster 2, Master 1, anything else 0; each player's current solo tier, not
+ * the tier at match time), so whole lobbies are counted and a filtered role averages 50 %:
+ * 'DIAMOND' = Diamond+ (default, every stored game: the matches come from the Master+ ladders and
+ * the tracked Diamond players), 'MASTER' = games averaging Master or above, 'GRANDMASTER' =
+ * Grandmaster or above, 'CHALLENGER' = Challenger. Under any server/rank filter a champion's score
+ * is its unfiltered score moved toward its filtered delta; win/pick/ban rates and games are the
+ * filtered ones.
  */
 export const TIER_LIST_RANKS = ['DIAMOND', 'MASTER', 'GRANDMASTER', 'CHALLENGER'] as const;
 export type TierListRank = (typeof TIER_LIST_RANKS)[number];

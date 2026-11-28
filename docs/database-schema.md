@@ -938,12 +938,14 @@ stats_champion_lane_phase (patch, position, champion_id, enemy_position, enemy_i
 
 TOP / JUNGLE / MIDDLE compare the two players (1v1). BOTTOM / UTILITY compare the bot lanes as a 2v2 (own + duo partner − enemy BOTTOM − enemy UTILITY): support gold alone says little about how the lane went; the rows vs the enemy ADC and vs the enemy support hold the same difference, each conditioned on that opponent. Remakes and participants without a position are excluded like everywhere; a lane counts only when both sides are complete (1 player, or 2 in the bot lane) and every player in it has the frame of that minute (shorter matches have shorter arrays), hence the separate `games_15`. Averages are exact `numeric` means cast to `float8`; patches are combined as `sum(avg × games) / sum(games)`. Each (match, lane) group holds both teams: since 0030 it is a row of `stats_lanes`, computed once when the match is first seen (`pl_stats_fill_lanes` reads the frames of `participants`), and the view only gives every own × enemy player pair of a lane the difference from its side. Unfiltered only: the tier list server/rank filters do not apply to it.
 
-**Tier list filters** (`0006_tierlist_filters.sql`):
+**Tier list filters** (`0006_tierlist_filters.sql`, last rebuilt by `0039_tierlist_lobby_rank.sql`):
 
 ```sql
--- rank_level = 3 CHALLENGER, 2 GRANDMASTER, 1 MASTER, 0 anything else (Diamond, below, unknown),
--- from players.solo_tier at refresh time (0029_tierlist_master_filter.sql; 2 / 1 / 0 before, with
--- Master in 0). Filter "Master+" = rank_level >= 1, "Grandmaster+" = rank_level >= 2,
+-- rank_level = the match's level, the same for its ten participants: the rounded (halves up)
+-- average of its players' levels, 3 CHALLENGER, 2 GRANDMASTER, 1 MASTER, 0 anything else
+-- (Diamond, below, unknown), from players.solo_tier at refresh time (0039_tierlist_lobby_rank.sql;
+-- each participant's own level from 0029_tierlist_master_filter.sql to 0039, which kept more
+-- winners than losers). Filter "Master+" = rank_level >= 1, "Grandmaster+" = rank_level >= 2,
 -- "Challenger only" = 3; "Diamond+" (default) and "all servers" read the unfiltered views.
 
 -- Intermediate: one row per participant of a non-remake match (position may be NULL). Recomputed
@@ -962,9 +964,9 @@ stats_tierlist_bans   (patch, platform, rank_level, champion_id,
 stats_tierlist_totals (patch, platform, rank_level, participants)  -- ban rate denominator
 ```
 
-The segment of a vs/with row is the one of the champion's own player. Ban rates under filters are
+The segment of a vs/with row is the match's, shared by both players. Ban rates under filters are
 weighted per counted participant (a match counts once per counted player in it), which is exactly
-banned matches / matches when every participant of a server is counted.
+banned matches / matches since every counted match counts its ten participants.
 
 ## Not in the database
 
