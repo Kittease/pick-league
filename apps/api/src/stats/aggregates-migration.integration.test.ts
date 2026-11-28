@@ -87,6 +87,9 @@ describe.skipIf(!URL_)('0037: the additive aggregates become tables (Postgres)',
       }
       await db.unsafe('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
       await migrate(db, { dir: before });
+      // The match insert fills this column (0038), which this database does not have yet: it is
+      // added for the seeding and dropped again before the later migrations run.
+      await db.unsafe('ALTER TABLE participants ADD COLUMN pre_game_mastery_points integer');
     } finally {
       await rm(before, { recursive: true, force: true });
     }
@@ -111,6 +114,7 @@ describe.skipIf(!URL_)('0037: the additive aggregates become tables (Postgres)',
       expect(`${name}: ${sum.rows > 0}`).toBe(`${name}: true`);
     }
 
+    await db.unsafe('ALTER TABLE participants DROP COLUMN pre_game_mastery_points');
     expect((await migrate(db)).applied).toEqual(
       (await listMigrationFiles()).filter((f) => f.version >= MIGRATION).map((f) => f.name),
     );
