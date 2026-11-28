@@ -237,6 +237,17 @@ export const ENGINE_CONFIG = {
      * spread is larger and `k` smaller (measured on 16.22).
      */
     shrinkK: { matchup: 550, duo: 650, synergy: 900 },
+    /**
+     * Under a server or rank filter a champion's score is its unfiltered score moved toward its
+     * filtered delta: `unfiltered + shrink(filtered delta − unfiltered, filtered games, k)`.
+     * A filtered sample is small, and the champions' strength differs little between servers or
+     * ranks: on 16.23 (champion deltas from the matches before 2026-11-22 20:52 UTC, scored on
+     * the later ones), the filtered delta alone predicted the later filtered games worse than the
+     * unfiltered one (Master+ 2.48 vs 2.50e-4, Grandmaster+ 19.9 vs 19.1e-4; KR 4.07 vs 3.73e-4,
+     * NA1 4.67 vs 4.06e-4), and moving toward it was best around k = 2,000 for ranks and 4,000
+     * for servers (Master+ 2.34e-4, Grandmaster+ 18.7e-4, KR 3.64–3.72e-4).
+     */
+    segmentShrinkK: 3000,
   },
 
   /**

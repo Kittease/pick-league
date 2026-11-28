@@ -231,3 +231,59 @@ describe('buildTierList shown games', () => {
     expect(naut(unlisted)?.confidence).toBe(0.997);
   });
 });
+
+describe('buildTierList under filters', () => {
+  const SEG_K = ENGINE_CONFIG.tierList.segmentShrinkK;
+  // A server/rank filter keeps 300 games of each support on 15.22 (role average 480 / 900).
+  const filteredRows = [
+    role(CUR, 111, 'UTILITY', 300, 150), // Nautilus 50 %
+    role(CUR, 117, 'UTILITY', 300, 180), // Lulu 60 %
+    role(CUR, 412, 'UTILITY', 300, 150), // Thresh 50 %
+  ];
+  const filtered = data({ roleStats: filteredRows, unfilteredRoleStats: data().roleStats });
+
+  test('the score is the unfiltered score moved toward the filtered delta', () => {
+    // Lulu unfiltered: 1,000 / 2,000 on 15.22 (no 15.21 row) vs a 3,039 / 6,060 role average.
+    const prior = shrink(0.5 - 3039 / 6060, 2000, K_BASE);
+    const unfilteredLulu = buildTierList('UTILITY', data()).entries.find(
+      (e) => e.championId === 117,
+    );
+    expect(unfilteredLulu?.score).toBeCloseTo(prior, 5);
+
+    const lulu = buildTierList('UTILITY', filtered).entries.find((e) => e.championId === 117);
+    const filteredDelta = 0.6 - 480 / 900;
+    expect(lulu?.score).toBeCloseTo(prior + shrink(filteredDelta - prior, 300, SEG_K), 5);
+    // The old way, the filtered delta shrunk toward 0 alone, gives another score.
+    const alone = buildTierList('UTILITY', { ...filtered, unfilteredRoleStats: undefined });
+    const luluAlone = alone.entries.find((e) => e.championId === 117);
+    expect(luluAlone?.score).toBeCloseTo(shrink(filteredDelta, 300, K_BASE), 5);
+    expect(lulu?.score).not.toBeCloseTo(luluAlone?.score ?? 0, 5);
+  });
+
+  test('win rate, games, pick and ban rates stay those of the filtered games', () => {
+    const t = buildTierList('UTILITY', filtered);
+    const alone = buildTierList('UTILITY', { ...filtered, unfilteredRoleStats: undefined });
+    expect(t.roleGames).toBe(alone.roleGames);
+    expect(t.entries.length).toBe(alone.entries.length);
+    for (const e of alone.entries) {
+      expect(t.entries.find((x) => x.championId === e.championId)).toMatchObject({
+        winRate: e.winRate,
+        games: e.games,
+        pickRate: e.pickRate,
+        banRate: e.banRate,
+        confidence: e.confidence,
+        patchesUsed: e.patchesUsed,
+      });
+    }
+  });
+
+  test('a champion missing from the unfiltered rows has a zero prior', () => {
+    const extra = data({
+      roleStats: [...filteredRows, role(CUR, 999, 'UTILITY', 300, 200)],
+      unfilteredRoleStats: data().roleStats,
+    });
+    const e = buildTierList('UTILITY', extra).entries.find((x) => x.championId === 999);
+    const delta = 200 / 300 - 680 / 1200;
+    expect(e?.score).toBeCloseTo(shrink(delta - 0, 300, SEG_K), 5);
+  });
+});

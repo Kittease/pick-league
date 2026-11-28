@@ -49,17 +49,21 @@ async function loadRows(
   role: Position,
   segment: repo.TierListSegment | null,
 ): Promise<TierListRows> {
-  const [roleStats, bans, patchMatches] = segment
-    ? await Promise.all([
-        repo.loadSegmentRoleStats(q, patches, role, segment),
-        repo.loadSegmentBans(q, patches, segment),
-        repo.loadSegmentTotals(q, patches, segment),
-      ])
-    : await Promise.all([
-        repo.loadRoleStats(q, patches),
-        repo.loadBans(q, patches),
-        repo.loadPatchMatches(q, patches),
-      ]);
+  if (segment) {
+    // The unfiltered rows too: a filtered score leans on the unfiltered one.
+    const [roleStats, unfilteredRoleStats, bans, patchMatches] = await Promise.all([
+      repo.loadSegmentRoleStats(q, patches, role, segment),
+      repo.loadRoleStats(q, patches),
+      repo.loadSegmentBans(q, patches, segment),
+      repo.loadSegmentTotals(q, patches, segment),
+    ]);
+    return { roleStats, unfilteredRoleStats, bans, patchMatches };
+  }
+  const [roleStats, bans, patchMatches] = await Promise.all([
+    repo.loadRoleStats(q, patches),
+    repo.loadBans(q, patches),
+    repo.loadPatchMatches(q, patches),
+  ]);
   return { roleStats, bans, patchMatches };
 }
 
