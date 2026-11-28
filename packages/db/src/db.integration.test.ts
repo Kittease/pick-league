@@ -161,6 +161,55 @@ describe.skipIf(!TEST_DATABASE_URL)('@pick-league/db (Postgres)', () => {
       }
     });
 
+    test('0038 freezes the rows still fetched before their game and the view counts both', async () => {
+      await db.unsafe('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+      const before = await mkdtemp(join(tmpdir(), 'pickleague-migrations-'));
+      try {
+        const files = await listMigrationFiles();
+        for (const f of files) {
+          if (f.version < '0038') await copyFile(f.path, join(before, f.name));
+        }
+        await migrate(db, { dir: before });
+        await db`INSERT INTO patches (id, ddragon_version) VALUES ('15.22', '15.22.1')`;
+        await db`
+          INSERT INTO matches (id, platform, patch, game_version, queue_id, started_at, duration_s,
+                               is_remake, is_early_surrender, winning_team)
+          VALUES ('EUW1_1', 'EUW1', '15.22', '15.22.1.1', 420, ${new Date('2026-11-02T12:00:00Z')},
+                  1800, false, false, 100)`;
+        await db`
+          INSERT INTO players (puuid, platform)
+          VALUES (${fakePuuid(1)}, 'EUW1'), (${fakePuuid(2)}, 'EUW1')`;
+        // Player 1's row ends before the game, player 2's after it.
+        await db`
+          INSERT INTO champion_masteries (puuid, champion_id, level, points, last_played_at)
+          VALUES (${fakePuuid(1)}, 1, 5, 12345, ${new Date('2026-11-01T00:00:00Z')}),
+                 (${fakePuuid(2)}, 2, 5, 99999, ${new Date('2026-11-03T00:00:00Z')})`;
+        for (const n of [1, 2]) {
+          await db`
+            INSERT INTO participants (
+              match_id, participant_id, puuid, team_id, champion_id, position, win,
+              summoner_spell_1, summoner_spell_2, rune_primary_tree, rune_secondary_tree,
+              runes, stat_shards, final_items, damage_to_champions, physical_damage_to_champions,
+              magic_damage_to_champions, true_damage_to_champions, damage_taken,
+              damage_self_mitigated, healing_done, cc_time_on_others_s,
+              gold_by_minute, xp_by_minute, cs_by_minute)
+            VALUES ('EUW1_1', ${n}, ${fakePuuid(n)}, 100, ${n}, 'TOP', true, 4, 12, 8000, 8100,
+                    '{}', '{}', '{}', 0, 0, 0, 0, 0, 0, 0, 0, '{}', '{}', '{}')`;
+        }
+
+        await migrate(db);
+        const rows = await db<{ participant_id: number; pre_game_mastery_points: number | null }[]>`
+          SELECT participant_id, pre_game_mastery_points FROM participants ORDER BY participant_id`;
+        expect(rows.map((r) => r.pre_game_mastery_points)).toEqual([12345, null]);
+        // Only the participant with pre-game points is counted: 12,345 points is bucket 1 (5k to 20k).
+        const view = await db`
+          SELECT champion_id, bucket, games FROM stats_champion_mastery ORDER BY champion_id`;
+        expect([...view]).toEqual([{ champion_id: 1, bucket: 1, games: 1 }]);
+      } finally {
+        await rm(before, { recursive: true, force: true });
+      }
+    });
+
     test('0031 moves the queued matches of Diamond players and outside Masters behind the new bands', async () => {
       await db.unsafe('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
       const before = await mkdtemp(join(tmpdir(), 'pickleague-migrations-'));
@@ -1034,6 +1083,51 @@ describe.skipIf(!TEST_DATABASE_URL)('@pick-league/db (Postgres)', () => {
       // Another stored game on those champions asks once more.
       expect((await insertParsedMatch(db, secondMatch('EUW1_3'))).enrichmentEnqueued).toBe(1);
       expect(await due()).toEqual([tracked]);
+    });
+
+    const preGamePoints = async (matchId: string) =>
+      (
+        await db<{ pre_game_mastery_points: number | null }[]>`
+          SELECT pre_game_mastery_points FROM participants
+          WHERE match_id = ${matchId} ORDER BY participant_id`
+      ).map((r) => r.pre_game_mastery_points);
+
+    test('a stored match keeps the mastery points fetched before its game', async () => {
+      await firstMatchEnriched();
+      await insertParsedMatch(db, secondMatch('EUW1_2'));
+      // The first two play champions 50 and 99 without a row; the others have one for theirs.
+      expect(await preGamePoints('EUW1_2')).toEqual([
+        null,
+        null,
+        3000,
+        4000,
+        5000,
+        6000,
+        7000,
+        8000,
+        9000,
+        10000,
+      ]);
+    });
+
+    test('a row fetched after the game is not kept as pre-game', async () => {
+      await firstMatchEnriched();
+      await replaceMasteries(db, third, [
+        { championId: 3, level: 5, points: 4321, lastPlayedAt: new Date('2026-11-03T00:00:00Z') },
+      ]);
+      await insertParsedMatch(db, secondMatch('EUW1_2'));
+      const points = await preGamePoints('EUW1_2');
+      expect(points[2]).toBeNull();
+      expect(points[3]).toBe(4000);
+    });
+
+    test('the frozen points survive the next fetch', async () => {
+      await firstMatchEnriched();
+      await insertParsedMatch(db, secondMatch('EUW1_2'));
+      await replaceMasteries(db, third, [
+        { championId: 3, level: 5, points: 99_999, lastPlayedAt: new Date('2026-11-03T00:00:00Z') },
+      ]);
+      expect((await preGamePoints('EUW1_2'))[2]).toBe(3000);
     });
 
     test('a mastery answer waits for a match insert of the player in flight and sees its game', async () => {

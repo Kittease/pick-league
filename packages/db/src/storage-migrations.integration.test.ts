@@ -534,6 +534,7 @@ describe.skipIf(!TEST_DATABASE_URL)('storage migrations on a populated database'
       'gold_by_minute',
       'xp_by_minute',
       'cs_by_minute',
+      'pre_game_mastery_points',
     ]);
     const [kept] = await db`
       SELECT puuid, final_items, damage_to_champions, physical_damage_to_champions,

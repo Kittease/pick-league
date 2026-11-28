@@ -171,6 +171,23 @@ export async function insertParsedMatch(
       )}`;
     }
 
+    // Riot only gives a player's current mastery and each fetch replaces the last one: the points
+    // of a row fetched before this game (its last game on the champion ended before this one
+    // started) are copied into the participant now, before the player's next fetch includes
+    // this game. After the players upsert: a mastery fetch of these players waits for this insert.
+    const preGame = new Map<string, number>();
+    if (parsed.participants.length > 0) {
+      const rows = await tx<{ puuid: string; champion_id: number; points: number }[]>`
+        SELECT cm.puuid, cm.champion_id, cm.points
+        FROM champion_masteries cm
+        JOIN unnest(${parsed.participants.map((p) => p.puuid)}::text[],
+                    ${parsed.participants.map((p) => p.championId)}::int[])
+          AS x(puuid, champion_id)
+          ON cm.puuid = x.puuid AND cm.champion_id = x.champion_id
+        WHERE cm.last_played_at < ${m.startedAt}`;
+      for (const r of rows) preGame.set(`${r.puuid}:${r.champion_id}`, r.points);
+    }
+
     if (parsed.participants.length > 0) {
       await tx`INSERT INTO participants ${tx(
         parsed.participants.map((p) => ({
@@ -199,6 +216,7 @@ export async function insertParsedMatch(
           gold_by_minute: tx.array(p.goldByMinute, OID.int4),
           xp_by_minute: tx.array(p.xpByMinute, OID.int4),
           cs_by_minute: tx.array(p.csByMinute, OID.int2),
+          pre_game_mastery_points: preGame.get(`${p.puuid}:${p.championId}`) ?? null,
         })),
       )}`;
     }

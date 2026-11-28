@@ -7,8 +7,8 @@
  * each stats relation must hold the same rows in both. A migration that changes what a view holds
  * on purpose has to move the reference (`REFERENCE_BEFORE`) with it, or compare what the old view
  * held (`stats_side_wins`, per platform since 0034, is summed over the platforms;
- * `stats_champion_mastery`, pre-game masteries only since 0035, is the query of 0035 on the
- * reference's tables).
+ * `stats_champion_mastery`, pre-game masteries only since 0035 and 0038, is the query of 0038 on
+ * the reference's tables).
  * Needs DATABASE_URL_TEST; uses its own two databases.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
@@ -84,19 +84,24 @@ const COMPARED: Record<string, { reference: string; current: string }> = {
     current: `(SELECT patch, team_id, sum(games)::int AS games, sum(wins)::int AS wins
                FROM stats_side_wins GROUP BY patch, team_id)`,
   },
-  // Masteries fetched before the game only since 0035: the reference's view counts every row,
-  // so its side is the query of 0035 on its tables.
+  // Masteries fetched before the game only since 0035, the points frozen on the participant
+  // first since 0038: the reference's view counts every row, so its side is the query of 0038 on
+  // its tables (the reference gets the column in the setup).
   stats_champion_mastery: {
     reference: `(SELECT m.patch, p.position, p.champion_id,
-                        width_bucket(cm.points, ARRAY[5000, 20000, 50000, 100000, 200000, 500000])
+                        width_bucket(pg.points, ARRAY[5000, 20000, 50000, 100000, 200000, 500000])
                           ::smallint AS bucket,
                         count(*)::int AS games, count(*) FILTER (WHERE p.win)::int AS wins
                  FROM participants p
                  JOIN matches m ON m.id = p.match_id
-                 JOIN champion_masteries cm
+                 LEFT JOIN champion_masteries cm
                    ON cm.puuid = p.puuid AND cm.champion_id = p.champion_id
-                 WHERE NOT m.is_remake AND p.position IS NOT NULL
-                   AND cm.last_played_at < m.started_at
+                 CROSS JOIN LATERAL (
+                   SELECT coalesce(p.pre_game_mastery_points,
+                                   CASE WHEN cm.last_played_at < m.started_at THEN cm.points END)
+                          AS points
+                 ) pg
+                 WHERE NOT m.is_remake AND p.position IS NOT NULL AND pg.points IS NOT NULL
                  GROUP BY 1, 2, 3, 4)`,
     current: 'stats_champion_mastery',
   },
@@ -224,6 +229,9 @@ describe.skipIf(!URL_)('incremental stats tables vs a full recomputation (Postgr
       }
       await reference.unsafe('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
       await migrate(reference, { dir: before });
+      // The match insert fills this column (0038); the reference only needs it to accept the same
+      // inserts.
+      await reference.unsafe('ALTER TABLE participants ADD COLUMN pre_game_mastery_points integer');
     } finally {
       await rm(before, { recursive: true, force: true });
     }

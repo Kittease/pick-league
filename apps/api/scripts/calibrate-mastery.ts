@@ -4,13 +4,14 @@
  * come from every match of the previous patch and the earlier matches of the latest one; the
  * latest 20 % (`--test-share`) by start time are held out.
  *
- * Only "pre-game" participants are scored: those whose stored mastery row was fetched before
- * the game (`last_played_at`, Riot's `lastPlayTime`, is the end of the player's last game on the
- * champion: before the game's start, the points do not include it). That is what the term sees
+ * Only "pre-game" participants are scored: those with points frozen when the match was stored
+ * (`participants.pre_game_mastery_points`, since 0038), or whose current mastery row was fetched
+ * before the game (`last_played_at`, Riot's `lastPlayTime`, is the end of the player's last game
+ * on the champion: before the game's start, the points do not include it). That is what the term sees
  * in production: the user's points before champion select. The rows fetched after the game
  * (points that include the game and later ones: a player who lost their first game on a champion
  * stays under 1,000 points) are measured too, for the record: `all` is the definition of
- * stats_champion_mastery before 0035, `pre` the one since.
+ * stats_champion_mastery before 0035, `pre` the one since 0038.
  *
  * Each held-out participant is one observation: logit P(win) = a + w · delta / (m (1 − m)), m the
  * training win rate of the scored population, so w = 1 is a calibrated term. With two columns,
@@ -102,14 +103,21 @@ try {
         wins: number;
       }[]
     >`
-      SELECT m.started_at >= ${cut.cutoff} AS test, cm.last_played_at < m.started_at AS pre,
+      SELECT m.started_at >= ${cut.cutoff} AS test, pg.points IS NOT NULL AS pre,
              p.position, p.champion_id,
-             width_bucket(cm.points, ${tx.array([...M.bucketEdges])}::int[])::int AS bucket,
+             width_bucket(coalesce(pg.points, cm.points), ${tx.array([...M.bucketEdges])}::int[])::int AS bucket,
              count(*)::int AS games, count(*) FILTER (WHERE p.win)::int AS wins
       FROM participants p
       JOIN matches m ON m.id = p.match_id
-      JOIN champion_masteries cm ON cm.puuid = p.puuid AND cm.champion_id = p.champion_id
+      LEFT JOIN champion_masteries cm ON cm.puuid = p.puuid AND cm.champion_id = p.champion_id
+      CROSS JOIN LATERAL (
+        SELECT coalesce(
+          p.pre_game_mastery_points,
+          CASE WHEN cm.last_played_at < m.started_at THEN cm.points END
+        ) AS points
+      ) pg
       WHERE m.patch IN ${tx(patches)} AND NOT m.is_remake AND p.position IS NOT NULL
+        AND coalesce(pg.points, cm.points) IS NOT NULL
       GROUP BY 1, 2, 3, 4, 5`;
     groups = rows.map((r) => ({
       test: r.test,
