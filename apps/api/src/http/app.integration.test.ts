@@ -18,6 +18,7 @@ import type {
   TierListResponse,
 } from '@pick-league/shared';
 import { DUO_ROLES, ENGINE_CONFIG, LANE_ROLES } from '../engine/index.ts';
+import { buildTierList } from '../engine/tierlist.ts';
 import { silentLogger } from '../logger.ts';
 import { refreshStats } from '../stats/refresh.ts';
 import * as repo from '../stats/repository.ts';
@@ -278,12 +279,16 @@ describe.skipIf(!API_TEST_DATABASE_URL)('API endpoints (Postgres)', () => {
     db = createDb(API_TEST_DATABASE_URL as string, { max: 8 });
     await seedSyntheticPatch(db, SEEDS[PREV] as GenerateOptions);
     await seedSyntheticPatch(db, SEEDS[CUR] as GenerateOptions);
-    // Synthetic players have no rank: spread them over the tiers for the tier list rank filter.
+    // Synthetic players have no rank and play one match each: ranks are drawn per match (a lobby
+    // is mostly of one tier, as on the ladder), with participant 10 always Diamond so the level
+    // is an average: 9 Challengers + 1 Diamond round to 3, 9 Grandmasters to 2, 9 Masters to 1.
     await db`
-      UPDATE players SET solo_tier = (ARRAY[
-        'CHALLENGER', 'GRANDMASTER', 'GRANDMASTER', 'GRANDMASTER', 'MASTER', 'MASTER', 'MASTER',
-        'MASTER', 'DIAMOND', NULL
-      ])[1 + abs(hashtext(puuid)) % 10]::solo_tier`;
+      UPDATE players SET solo_tier = CASE
+        WHEN puuid LIKE '%-10' THEN 'DIAMOND'
+        ELSE (ARRAY['CHALLENGER', 'GRANDMASTER', 'GRANDMASTER', 'MASTER', 'MASTER', 'MASTER',
+                    'MASTER', 'DIAMOND', 'DIAMOND', NULL])[
+               1 + abs(hashtext(substring(puuid FROM '^synthetic-puuid-(.*)-[0-9]+$'))) % 10]
+      END::solo_tier`;
     // Mastery of the champion each synthetic player played, fetched before the games (their last
     // game on it ended in 2020): seven levels spread by a hash; the planted effect is that
     // Leona's losers are beginners. Braum's players' masteries were fetched after their games
@@ -868,33 +873,55 @@ describe.skipIf(!API_TEST_DATABASE_URL)('API endpoints (Postgres)', () => {
     expect(e.banRate).toBeCloseTo((row?.banned ?? 0) / (row?.total ?? 1), 4);
   });
 
-  test('GET /tierlist: rank filter counts players by their current solo tier', async () => {
-    const roleGames = async (tiers: string[], platform?: string) => {
+  test('GET /tierlist: rank filter counts whole lobbies by their average rank', async () => {
+    // A match's level: the rounded average of its players' (Challenger 3, Grandmaster 2, Master
+    // 1, anything else 0).
+    const levels = db`
+      SELECT p.match_id, round(avg(CASE pl.solo_tier WHEN 'CHALLENGER' THEN 3
+               WHEN 'GRANDMASTER' THEN 2 WHEN 'MASTER' THEN 1 ELSE 0 END)) AS level
+      FROM participants p LEFT JOIN players pl ON pl.puuid = p.puuid GROUP BY p.match_id`;
+    const roleGames = async (minLevel: number, platform?: string) => {
       const [row] = await db<{ n: number }[]>`
+        WITH lvl AS (${levels})
         SELECT count(*)::int AS n FROM participants p
-        JOIN matches m ON m.id = p.match_id JOIN players pl ON pl.puuid = p.puuid
+        JOIN matches m ON m.id = p.match_id JOIN lvl ON lvl.match_id = p.match_id
         WHERE m.patch = ${CUR} AND NOT m.is_remake AND p.position = 'UTILITY'
-          AND pl.solo_tier::text IN ${db(tiers)}
-          ${platform ? db`AND m.platform = ${platform}` : db``}`;
+          AND lvl.level >= ${minLevel} ${platform ? db`AND m.platform = ${platform}` : db``}`;
       return row?.n ?? 0;
     };
     const chall = (await (
       await get('/tierlist?role=UTILITY&rank=CHALLENGER')
     ).json()) as TierListResponse;
     expect(chall.filters).toEqual({ platform: 'ALL', rank: 'CHALLENGER' });
-    expect(chall.roleGames).toBe(await roleGames(['CHALLENGER']));
+    expect(chall.roleGames).toBe(await roleGames(3));
+    expect(chall.entries.length).toBeGreaterThan(0);
     const gm = (await (
       await get('/tierlist?role=UTILITY&rank=GRANDMASTER&platform=EUW1')
     ).json()) as TierListResponse;
     expect(gm.filters).toEqual({ platform: 'EUW1', rank: 'GRANDMASTER' });
-    expect(gm.roleGames).toBe(await roleGames(['CHALLENGER', 'GRANDMASTER'], 'EUW1'));
-    // Master+ is a filter of its own: Diamond players and players without a rank are left out.
+    expect(gm.roleGames).toBe(await roleGames(2, 'EUW1'));
+    expect(gm.entries.length).toBeGreaterThan(0);
+    // Master+ is a filter of its own: lobbies of Diamond, unranked or mixed players are left out.
     const master = (await (
       await get('/tierlist?role=UTILITY&rank=MASTER')
     ).json()) as TierListResponse;
     expect(master.filters).toEqual({ platform: 'ALL', rank: 'MASTER' });
-    expect(master.roleGames).toBe(await roleGames(['CHALLENGER', 'GRANDMASTER', 'MASTER']));
+    expect(master.roleGames).toBe(await roleGames(1));
+    expect(master.entries.length).toBeGreaterThan(0);
     expect(master.roleGames).toBeGreaterThan(gm.roleGames);
+
+    // Both teams of every counted lobby are counted: the filtered role wins exactly half its
+    // games, whoever won (a player's rank no longer decides whether a game is counted).
+    for (const minRankLevel of [1, 2, 3]) {
+      const rows = await repo.loadSegmentRoleStats(db, [CUR], 'UTILITY', {
+        platform: null,
+        minRankLevel,
+      });
+      const games = rows.reduce((s, r) => s + r.games, 0);
+      const wins = rows.reduce((s, r) => s + r.wins, 0);
+      expect(games).toBeGreaterThan(0);
+      expect(2 * wins).toBe(games);
+    }
 
     // Fewer games per champion than unfiltered; the previous patch is still listed for some.
     const all = (await (await get('/tierlist?role=UTILITY')).json()) as TierListResponse;
@@ -906,17 +933,53 @@ describe.skipIf(!API_TEST_DATABASE_URL)('API endpoints (Postgres)', () => {
     }
     expect(chall.entries.some((e) => e.patchesUsed.length > 1)).toBe(true);
 
-    // Ban rate = Challenger players whose match banned it / Challenger players (patches used).
+    // Ban rate = Challenger lobbies that banned it / Challenger lobbies (patches used): every
+    // counted lobby counts its ten players, so the weighted rate is the match rate.
     const e = chall.entries[0] as TierListEntry;
     const [row] = await db<{ banned: number; total: number }[]>`
+      WITH lvl AS (${levels})
       SELECT count(*) FILTER (WHERE EXISTS (
-               SELECT 1 FROM match_bans b WHERE b.match_id = p.match_id AND b.champion_id = ${e.championId}
+               SELECT 1 FROM match_bans b WHERE b.match_id = m.id AND b.champion_id = ${e.championId}
              ))::int AS banned,
              count(*)::int AS total
-      FROM participants p
-      JOIN matches m ON m.id = p.match_id JOIN players pl ON pl.puuid = p.puuid
-      WHERE m.patch IN ${db(e.patchesUsed)} AND NOT m.is_remake AND pl.solo_tier = 'CHALLENGER'`;
+      FROM matches m JOIN lvl ON lvl.match_id = m.id
+      WHERE m.patch IN ${db(e.patchesUsed)} AND NOT m.is_remake AND lvl.level = 3`;
     expect(e.banRate).toBeCloseTo((row?.banned ?? 0) / (row?.total ?? 1), 4);
+  });
+
+  test('GET /tierlist: a filtered score leans on the unfiltered score', async () => {
+    const u = ((await (await get('/tierlist?role=UTILITY')).json()) as TierListResponse).entries;
+    const c = (
+      (await (await get('/tierlist?role=UTILITY&rank=CHALLENGER')).json()) as TierListResponse
+    ).entries;
+    expect(c.length).toBeGreaterThan(0);
+    // The filtered delta shrunk toward 0 alone.
+    const alone = buildTierList('UTILITY', {
+      currentPatch: CUR,
+      previousPatch: PREV,
+      roleStats: await repo.loadSegmentRoleStats(db, [CUR, PREV], 'UTILITY', {
+        platform: null,
+        minRankLevel: 3,
+      }),
+      bans: [],
+      patchMatches: [],
+    }).entries;
+    let leaning = 0;
+    let shrunkToZero = 0;
+    let n = 0;
+    for (const ce of c) {
+      const ue = u.find((x) => x.championId === ce.championId);
+      const ae = alone.find((x) => x.championId === ce.championId);
+      expect(ae).toBeDefined();
+      expect(ce.winRate).toBe(ae?.winRate ?? -1);
+      expect(ce.games).toBe(ae?.games ?? -1);
+      if (!ue || !ae) continue;
+      leaning += Math.abs(ce.score - ue.score);
+      shrunkToZero += Math.abs(ae.score - ue.score);
+      n++;
+    }
+    expect(n).toBeGreaterThan(0);
+    expect(leaning / n).toBeLessThan(shrunkToZero / n);
   });
 
   test('GET /tierlist: bad filters', async () => {
