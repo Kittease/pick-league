@@ -27,10 +27,12 @@ See [docs/architecture.md](docs/architecture.md) and [docs/database-schema.md](d
 ## Server (VPS)
 
 Runs on any Linux box with Docker (sized for 6 cores, 12 GB RAM, 100 GB disk; see the limits in
-`docker-compose.yml`). The database keeps two patches at about 22 KB per match: ~13 GB for two full
-patches of every Master+ player (an estimate, see "Size estimate" in
+`docker-compose.yml`). The database keeps the raw matches of about two patches at about 22 KB per
+match: ~13 GB for two full patches of every Master+ player (an estimate, see "Size estimate" in
 [docs/database-schema.md](docs/database-schema.md)), more with Diamond players
 (as many as the Riot budget allows; the disk guard trims the previous patch when the disk is low).
+Three days after a new patch, the previous one is frozen: its statistics are copied (~1.4 GB) and
+its raw matches deleted; `STATS_FROZEN_PATCHES` frozen patches are kept (default 2).
 
 1. Install Docker Engine with the compose plugin and clone this repository.
 2. `cp .env.example .env`, then set `RIOT_API_KEY`, a strong `POSTGRES_PASSWORD` (**before the
@@ -110,6 +112,9 @@ Worker settings (in `.env`, applied with `docker compose up -d worker`):
 - `MASTERY_IDLE_REFRESH_DAYS` = the same age for a tracked player with no stored game since the
   last fetch, a slow backstop for queues that are not stored (default 14, at least
   `MASTERY_REFRESH_DAYS`).
+- `STATS_FROZEN_PATCHES` = how many frozen previous patches are kept besides the newest (default 2,
+  1 to 5). A patch is frozen by the API three days after the next one is detected: its statistics
+  are copied once (~1.4 GB) and its raw matches are deleted by the worker; older patches are deleted.
 
 ### Operations
 

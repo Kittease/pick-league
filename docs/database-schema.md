@@ -22,6 +22,7 @@ patches ─┬─< champions / champion_spells / items / rune_trees / runes / su
                       ├─< participants ──< participant_events   (0..1: item and skill events as arrays)
                       └── stats_matches ──< stats_participants / stats_quest_items / stats_lanes / stats_participant_swaps
                                                                 (0..1: derived by the API's refresh, see Stats layer)
+patches ──< stats_*_frozen / stats_experience_history   (statistics of frozen patches, 0041: kept once their matches are deleted)
 
 players ─┬── ladder_entries          (tracked set: current Challenger/GM/top Master state, plus tracked Diamond players; used to detect who played)
          ├── outside_masters         (Master+ players outside Riot's list: the counter of their last check; used to detect who played)
@@ -65,7 +66,8 @@ CREATE TYPE solo_tier AS ENUM (
 CREATE TABLE patches (
   id              text PRIMARY KEY,          -- '15.22'  (major.minor, matches gameVersion prefix)
   ddragon_version text NOT NULL UNIQUE,      -- '15.22.1'
-  detected_at     timestamptz NOT NULL DEFAULT now()
+  detected_at     timestamptz NOT NULL DEFAULT now(),
+  frozen_at       timestamptz                -- 0041: statistics copied, never recomputed (Stats layer, Frozen patches)
 );
 
 CREATE TABLE champions (
@@ -499,7 +501,7 @@ CREATE TABLE diamond_tracking (
 
 ## Patch changes
 
-`0036_patch_changes.sql`. Which champion and item values each game build changed, read by the worker from Community Dragon's game files (docs/architecture.md, Worker, patch changes) and served by `GET /patch-changes`. **Not tied to `patches`**: no foreign key, kept for the 6 newest patches (the stats keep 2), names stored in the rows (the patch's static data may be gone).
+`0036_patch_changes.sql`. Which champion and item values each game build changed, read by the worker from Community Dragon's game files (docs/architecture.md, Worker, patch changes) and served by `GET /patch-changes`. **Not tied to `patches`**: no foreign key, kept for the 6 newest patches (the stats keep 3), names stored in the rows (the patch's static data may be gone).
 
 ```sql
 -- Every game build the worker read. `build` is Community Dragon's content version without its
@@ -608,7 +610,9 @@ objects:
   intermediates that depend on a whole patch. Recomputed by every refresh from the incremental
   tables (and from `participants` / `matches` for the simplest ones): served views have a unique
   index and are refreshed `CONCURRENTLY`, intermediate ones plainly. This part still grows with the
-  number of matches kept.
+  number of matches kept. Since 0041 the 17 served ones are refreshed as `<name>_live`, and the
+  served name is a plain view over it and the frozen patches' copy (`<name>_frozen`, see "Frozen
+  patches" below).
 
 Each statement of a refresh has a `statement_timeout` (2 h): a step that runs past it fails the
 refresh, tried again at the next tick.
@@ -849,12 +853,54 @@ next refresh, while requests keep reading the rows already there.
 The `stats refreshed` log line has one duration per table (`stats_aggregated_matches`: listing and
 counting the matches), plus `matchesAggregated` (new matches added) and `patchesReaggregated`
 (patches recomputed whole). While the disk guard trims the previous patch, that patch is dirty at
-every refresh and is recomputed hourly.
+every refresh and is recomputed hourly, until it is frozen: a frozen patch is never dirty, and its
+matches are never added (0041, below).
 
 A migration that changes what one of the seven counts replaces its statement in
 `pl_stats_aggregate` and empties `stats_aggregate_patches` in the same transaction: every patch is
 recomputed by the next refresh. Only an aggregate where each match's share depends on that match
 alone belongs here (not the composition traits, not the tier list by current rank).
+
+### Frozen patches (`0041_frozen_patches.sql`)
+
+A patch older than the current one (`stats-patches.ts`: the newest kept patch with matches in the
+refreshed stats) is **frozen** by the stats refresh 72 h after the current one was detected
+(`DEFAULT_FREEZE_AFTER_HOURS`, `apps/api/src/stats/freeze.ts`): it no longer receives matches by
+then, so its statistics no longer move. In one transaction, its rows of each of the 17 served views
+below are copied into `<view>_frozen`, its games of the 15 days before the current patch's first
+game go to `stats_experience_history`, and `patches.frozen_at` is set (never cleared). From then on
+nothing of it is computed again, and the worker deletes its raw matches (docs/architecture.md,
+disk guard), which takes its rows of the incremental tables and of the intermediate views with
+them.
+
+- **The 17 served views** (`STATS_FROZEN_VIEWS` of `apps/api/src/stats/refresh.ts`):
+  `stats_champion_traits`, `stats_comp_thresholds`, `stats_champion_roles`,
+  `stats_champion_comp_traits`, `stats_choice_traits`, `stats_choice_ally_traits`,
+  `stats_patch_matches`, `stats_side_wins`, `stats_champion_mastery`, `stats_champion_game_length`,
+  `stats_champion_experience`, `stats_item_swaps`, `stats_tierlist_roles`, `stats_tierlist_vs`,
+  `stats_tierlist_with`, `stats_tierlist_bans`, `stats_tierlist_totals`. Each is three objects: the
+  materialized view `<view>_live` (the definition below, refreshed by every refresh; the views that
+  read it, such as `stats_team_comp` reading `stats_champion_traits_live`, follow it), the table
+  `<view>_frozen` (same columns and indexes, `patch` references `patches` ON DELETE CASCADE) and
+  the plain view `<view>` that requests read: the live rows of the patches that are not frozen,
+  plus the frozen rows. Between a freeze and the next refresh the live view still holds the frozen
+  patch's rows: the plain view leaves them out, so nothing is served twice.
+- **The aggregate tables** of 0037 are not copied: `pl_stats_aggregate` skips frozen patches (never
+  dirty, no new match added), and `pl_stats_fill` no longer computes their matches, so they keep the
+  rows they had at the freeze once the matches are deleted.
+- **The experience curve** reads across patches: a game's 14-day window reaches into the previous
+  patch. `stats_experience_history (patch, puuid, champion_id, started_at)` (`patch` references
+  `patches` ON DELETE CASCADE, no link to `players`) holds the frozen patch's non-remake games with a
+  position of the 15 days before the current patch's first game (≈ 3 M rows for 16.22); rows older
+  than that are dropped at each freeze. `stats_champion_experience_live` reads them instead of the
+  frozen patches' raw participants, in the windows only (they are not counted themselves): the
+  current patch's curve does not change when those participants are deleted.
+
+The time-dependent inputs of a frozen copy (the players' ranks for the tier list, the mastery rows)
+are those of the freeze. A later change to what a served view computes recreates `<view>_live` and
+`<view>` (and decides whether the existing frozen rows are still comparable); a new served view
+gets the same three objects and joins `STATS_FROZEN_VIEWS`. Deleting a patch (the worker keeps the
+newest and `STATS_FROZEN_PATCHES` frozen ones) deletes its frozen rows.
 
 ### Materialized views
 
@@ -871,7 +917,7 @@ Definitions: `packages/db/migrations/0002_stats_views.sql` (traits, compositions
 baselines, pairwise vs/with, build choices), `0003_stats_bans.sql` (tier list ban rates),
 `0006_tierlist_filters.sql` (tier list server/rank filters), `0007_support_quest_items.sql`,
 `0008_deterministic_comp_traits.sql`, `0010_lane_phase.sql`, `0012_choice_ally_contexts.sql` and
-`0015_items_done.sql`, `0016_side_wins.sql` (per platform since `0034_side_wins_per_platform.sql`), `0018_mastery_curve.sql` (pre-game masteries only since `0035_mastery_pre_game.sql`), `0040_experience_curve.sql`, `0019_game_length.sql`, `0022_item_swaps.sql` (all ten below), `0026_stats_on_participant_events.sql` (the per-participant queries on `participant_events`), `0029_tierlist_master_filter.sql` (the tier list views as they are now) and `0030_incremental_stats.sql`, which holds the current definition of the incremental tables, of the functions that fill them and of every view built on them (`stats_champion_roles`, `_comp_traits`, `stats_choice_traits`, `stats_choice_ally_traits`, `stats_item_swaps`: same names, columns, indexes and rows as before). The seven additive aggregates described in this section (`stats_champion_vs`, `_with`, `stats_choices`, `stats_choice_matchups`, `stats_choice_duos`, `stats_champion_lane_phase`, `stats_champion_bans`) are no longer materialized views since `0037_incremental_aggregates.sql` (see "Incremental aggregate tables" above): their rows are the same, and `pl_stats_aggregate` holds the queries that compute them.
+`0015_items_done.sql`, `0016_side_wins.sql` (per platform since `0034_side_wins_per_platform.sql`), `0018_mastery_curve.sql` (pre-game masteries only since `0035_mastery_pre_game.sql`), `0040_experience_curve.sql` (`stats_champion_experience_live` since `0041_frozen_patches.sql`, which renamed every served view to `<view>_live`, see "Frozen patches"), `0019_game_length.sql`, `0022_item_swaps.sql` (all ten below), `0026_stats_on_participant_events.sql` (the per-participant queries on `participant_events`), `0029_tierlist_master_filter.sql` (the tier list views as they are now) and `0030_incremental_stats.sql`, which holds the current definition of the incremental tables, of the functions that fill them and of every view built on them (`stats_champion_roles`, `_comp_traits`, `stats_choice_traits`, `stats_choice_ally_traits`, `stats_item_swaps`: same names, columns, indexes and rows as before). The seven additive aggregates described in this section (`stats_champion_vs`, `_with`, `stats_choices`, `stats_choice_matchups`, `stats_choice_duos`, `stats_champion_lane_phase`, `stats_champion_bans`) are no longer materialized views since `0037_incremental_aggregates.sql` (see "Incremental aggregate tables" above): their rows are the same, and `pl_stats_aggregate` holds the queries that compute them.
 
 **Builds from the participant's own row** (`0026_stats_on_participant_events.sql`). `stats_participants` (one row per participant of a non-remake match with a position: loadout, starter, early items, completed items in order, boots and their rank among the completed items, skill order; an incremental table since 0030, a materialized view recomputed by every refresh before) used to be 31 of the 43 minutes of a refresh at 442k matches: it joined, sorted and hashed the 105 million item events as sets (14 GB of temporary files), and the planner's estimate of those sets was wrong by eight orders of magnitude (one day it chose a nested loop between two of them: 33 hours). It now reads one `participant_events` row per participant and computes the build from that row alone, in two passes over its item arrays:
 
@@ -888,7 +934,7 @@ Measured on synthetic matches with the events of production (24 item events and 
 
 **Mastery curve** (`0018_mastery_curve.sql`, rebuilt by `0035_mastery_pre_game.sql` and `0038_participant_pre_game_mastery.sql`). `stats_champion_mastery (patch, position, champion_id, bucket, games, wins)`, unique `(patch, position, champion_id, bucket)`: games and wins of each champion + role by the player's mastery points on the champion, in buckets 0–6 (`width_bucket` over the edges 5k / 20k / 50k / 100k / 200k / 500k: 0 = under 5k … 6 = 500k and more; mirrored by `ENGINE_CONFIG.mastery.bucketEdges`). Source: non-remake participants with a position, by `participants.pre_game_mastery_points` (the points of the player's mastery row when it was fetched before the game, copied when the match is stored), or else by the current `champion_masteries` row on puuid + champion when it was **fetched before the game**: `cm.last_played_at < m.started_at` (`last_played_at` is Riot's `lastPlayTime`, the end of the player's last game on the champion: within a minute of `started_at + duration_s` of that game on production). The points are the player's mastery when their masteries were last fetched, not at match time; until 0035 every row counted, but a row fetched after the game (the worker asks for it when it stores a first game on a champion) has points that include the game and later ones: a lost first game on a champion stays under 1,000 points (5.4 % of those slots won, against 43.6 % fetched before the game), and the curve was ~2.8× too steep. Participants without such points, or whose row was fetched after the game, are left out. Counting the current row alone decayed (30,656 participants of 16.22 against 551,967 of 16.23 on 2026-11-28, since each player's next fetch made their slot post-game); frozen points should cover about half of the slots of new matches (estimated on a 1 % sample of players). At most 7 rows per champion + role per patch; the mastery term of the picks. Its refresh took about 3 minutes at 300k matches per patch when `champion_masteries` held every champion of every player (10 GB); it now holds one row per (player, champion played).
 
-**Experience curve** (`0040_experience_curve.sql`). `stats_champion_experience (patch, position, champion_id, bucket, games, wins)`, unique `(patch, position, champion_id, bucket)`, same columns and types as `stats_champion_mastery`: games and wins of each champion + role by the number of games the player has on the champion in the 14 days before the game (any patch, the game excluded), in buckets 0–6 (`width_bucket` over the edges 1 / 2 / 4 / 8 / 16 / 32: 0 = no game, 1 = one, 2 = 2–3, 3 = 4–7, 4 = 8–15, 5 = 16–31, 6 = 32 and more; mirrored by `ENGINE_CONFIG.experience.bucketEdges`, and the window by `EXPERIENCE_WINDOW_DAYS`: changing either needs a new migration rebuilding the view). Source: non-remake participants with a position of **listed players only** (`players.matches_synced_until IS NOT NULL`): the worker reads their match lists, so their stored history is nearly complete, while the other participants of a game only have a few random games stored, and comparing the two groups would measure who is listed (they also win more), not experience. A window function over each player's games on a champion, about 55 s serial with hash joins at 835k matches, so it is refreshed with the other hash-join views. At most 7 rows per champion + role per patch; served to the picks only when the request has `experience` (desktop champion select).
+**Experience curve** (`0040_experience_curve.sql`). `stats_champion_experience (patch, position, champion_id, bucket, games, wins)`, unique `(patch, position, champion_id, bucket)`, same columns and types as `stats_champion_mastery`: games and wins of each champion + role by the number of games the player has on the champion in the 14 days before the game (any patch, the game excluded), in buckets 0–6 (`width_bucket` over the edges 1 / 2 / 4 / 8 / 16 / 32: 0 = no game, 1 = one, 2 = 2–3, 3 = 4–7, 4 = 8–15, 5 = 16–31, 6 = 32 and more; mirrored by `ENGINE_CONFIG.experience.bucketEdges`, and the window by `EXPERIENCE_WINDOW_DAYS`: changing either needs a new migration rebuilding the view). Source: non-remake participants with a position of **listed players only** (`players.matches_synced_until IS NOT NULL`): the worker reads their match lists, so their stored history is nearly complete, while the other participants of a game only have a few random games stored, and comparing the two groups would measure who is listed (they also win more), not experience. The games of a frozen patch come from `stats_experience_history` (0041, "Frozen patches"). A window function over each player's games on a champion, about 55 s serial with hash joins at 835k matches, so it is refreshed with the other hash-join views. At most 7 rows per champion + role per patch; served to the picks only when the request has `experience` (desktop champion select).
 
 **Results by game length** (`0019_game_length.sql`). `stats_champion_game_length (patch, position, champion_id, bucket, games, wins)`, unique `(patch, position, champion_id, bucket)`: games and wins of a champion + role by length of the match (`matches.duration_s`), bucket `0` = under 25 min (< 1500 s), `1` = 25 to under 32 min, `2` = 32 min or more (≥ 1920 s; mirrors `GAME_LENGTH_MINUTES` of the API contract). One pass over `stats_tierlist_participants`, participants without a position excluded. Served (the early / late profile of `GET /tierlist/champion` and `POST /recommendations/draft`); explains, never scores.
 
