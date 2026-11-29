@@ -3,6 +3,8 @@
  * a champion they played recently, measured on the stored matches with a time split, alone and
  * next to the mastery term. Statistics come from every match of the previous patch and the
  * earlier matches of the latest one; the latest 20 % (`--test-share`) by start time are held out.
+ * A frozen patch's raw matches are deleted (0041), so the previous patch only contributes while
+ * it is not frozen.
  *
  * Experience of a participant = the number of games the same player has on the same champion in
  * the `--window-days` before the game (any patch, remakes left out). Only "listed" players

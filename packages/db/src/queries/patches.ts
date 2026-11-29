@@ -94,6 +94,12 @@ export async function listPatches(q: Queryable): Promise<PatchRow[]> {
   });
 }
 
+/** Kept patches whose statistics are not frozen yet (0041_frozen_patches.sql), in no order. */
+export async function listUnfrozenPatchIds(q: Queryable): Promise<PatchId[]> {
+  const rows = await q<{ id: string }[]>`SELECT id FROM patches WHERE frozen_at IS NULL`;
+  return rows.map((r) => r.id);
+}
+
 /** Newest kept patch, or null when none was ingested yet. */
 export async function getLatestPatch(q: Queryable): Promise<PatchRow | null> {
   return (await listPatches(q))[0] ?? null;

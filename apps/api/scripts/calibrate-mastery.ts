@@ -3,6 +3,8 @@
  * `k` of a champion's own deviation, measured on the stored matches with a time split. Statistics
  * come from every match of the previous patch and the earlier matches of the latest one; the
  * latest 20 % (`--test-share`) by start time are held out.
+ * A frozen patch's raw matches are deleted (0041), so the previous patch only contributes while
+ * it is not frozen.
  *
  * Only "pre-game" participants are scored: those with points frozen when the match was stored
  * (`participants.pre_game_mastery_points`, since 0038), or whose current mastery row was fetched

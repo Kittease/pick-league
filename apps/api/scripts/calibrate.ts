@@ -10,7 +10,7 @@
  *   docker compose build api && docker compose run --rm api bun run apps/api/scripts/calibrate.ts --patch 16.22
  *   DATABASE_URL=postgres://… bun run apps/api/scripts/calibrate.ts [--patch 16.22]
  *     [--split time|hash] [--test-share 0.2] [--test-every 5]
- * Without `--patch`, uses the patch with the most matches.
+ * Without `--patch`, uses the patch with the most matches that is not frozen (0041).
  */
 import { createDb } from '@pick-league/db';
 import type { Position } from '@pick-league/shared';
@@ -72,13 +72,25 @@ const shrinkK: Record<CalibrationKind, number> = {
 
 const db = createDb(url, { max: 1 });
 try {
+  // A frozen patch keeps its statistics only: its raw matches (and its rows of
+  // stats_tierlist_participants) are deleted.
+  if (patch) {
+    const [row] = await db<{ frozen: boolean }[]>`
+      SELECT frozen_at IS NOT NULL AS frozen FROM patches WHERE id = ${patch}`;
+    if (row?.frozen) {
+      console.error(`patch ${patch} is frozen: its raw matches are deleted, nothing to measure`);
+      process.exit(1);
+    }
+  }
   const collector = new MatchCollector();
   const used = await db.begin('read only', async (tx) => {
     const chosen =
       patch ??
       (
         await tx<{ patch: string }[]>`
-        SELECT patch FROM stats_patch_matches ORDER BY matches DESC, patch DESC LIMIT 1`
+        SELECT s.patch FROM stats_patch_matches s JOIN patches p ON p.id = s.patch
+        WHERE p.frozen_at IS NULL
+        ORDER BY s.matches DESC, s.patch DESC LIMIT 1`
       )[0]?.patch;
     if (!chosen) return null;
     const rows = tx<

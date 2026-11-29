@@ -8,12 +8,16 @@
  *   sums of what each match brings, only get the new matches' share (`pl_stats_aggregate`); a
  *   patch that lost matches since it was counted is recomputed whole;
  * - the other aggregates are materialized views recomputed from them: served ones are refreshed
- *   CONCURRENTLY, intermediate ones (only read by the refresh itself) plainly.
+ *   CONCURRENTLY, intermediate ones (only read by the refresh itself) plainly. The served names
+ *   are plain views over these (`<name>_live`) and the copied rows of the frozen patches
+ *   (`<name>_frozen`, see `freeze.ts`), which the refresh freezes at the end, once they are no
+ *   longer current.
  * A Postgres advisory lock keeps several API instances from refreshing at the same time.
  */
 import type { Db, Queryable } from '@pick-league/db';
 import type { StatsStatusResponse } from '@pick-league/shared';
 import { readCollectionStatus } from './collection.ts';
+import { DEFAULT_FREEZE_AFTER_HOURS, freezeOldPatches } from './freeze.ts';
 
 /**
  * A materialized view to refresh. `concurrent` = read by requests. `noNestedLoops` = refreshed
@@ -77,7 +81,7 @@ export const STATS_AGGREGATE_TABLES = [
 /**
  * The served statistics that are materialized views (0041_frozen_patches.sql): each served name is
  * a plain view over `<name>_live`, the materialized view refreshed here, and `<name>_frozen`, the
- * rows of the frozen patches, filled once by the freeze and never recomputed.
+ * rows of the frozen patches, filled once by the freeze (`freeze.ts`) and never recomputed.
  */
 export const STATS_FROZEN_VIEWS = [
   'stats_champion_traits',
@@ -187,6 +191,8 @@ export interface RefreshResult {
    * they were counted, or had never been counted (every patch, after 0037 or a rebuild).
    */
   patchesReaggregated: string[];
+  /** Patches this refresh froze (`freeze.ts`): their statistics are copied and never recomputed. */
+  patchesFrozen: string[];
 }
 
 export interface RefreshOptions {
@@ -227,6 +233,12 @@ export interface RefreshOptions {
    * transaction (default 100,000). A dirty patch is always recomputed in one call, whatever this.
    */
   aggregateBatchMatches?: number;
+  /**
+   * Hours after the current patch's detection before the older patches are frozen (`freeze.ts`);
+   * null = never. Default `DEFAULT_FREEZE_AFTER_HOURS`, or null when `views` is given, so that a
+   * refresh of a few steps does not freeze unless asked to.
+   */
+  freezeAfterHours?: number | null;
 }
 
 /**
@@ -326,6 +338,7 @@ const NOTHING_DONE: Omit<RefreshResult, 'reason' | 'matchCount' | 'views'> = {
   matchesRecomputed: 0,
   matchesAggregated: 0,
   patchesReaggregated: [],
+  patchesFrozen: [],
 };
 
 /**
@@ -490,6 +503,16 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
           if (step.analyze) await conn.unsafe(`ANALYZE ${step.view}`);
           views[step.view] = Math.round(performance.now() - t);
         }
+        // Once every view is up to date, so that the copies are the rows of all the matches. On the
+        // pool, in its own transaction: the advisory lock held above keeps other refreshes out.
+        const freezeAfterHours =
+          options.freezeAfterHours !== undefined
+            ? options.freezeAfterHours
+            : options.views
+              ? null
+              : DEFAULT_FREEZE_AFTER_HOURS;
+        const patchesFrozen =
+          freezeAfterHours === null ? [] : await freezeOldPatches(db, new Date(), freezeAfterHours);
         const durationMs = Math.round(performance.now() - started);
         await conn`
           UPDATE stats_refresh_log SET finished_at = now(), duration_ms = ${durationMs}
@@ -505,6 +528,7 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
           matchesRecomputed,
           matchesAggregated,
           patchesReaggregated,
+          patchesFrozen,
           views,
         });
         return {
@@ -517,6 +541,7 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
           matchesRecomputed,
           matchesAggregated,
           patchesReaggregated,
+          patchesFrozen,
         };
       } catch (err) {
         await conn`
