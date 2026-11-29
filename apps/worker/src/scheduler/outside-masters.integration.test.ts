@@ -805,11 +805,13 @@ d('PlatformWorker: Masters outside the ladder lists (Postgres)', () => {
     expect(riot.calls).toContain(`entries:${fresh}:${PRIORITY.ENRICHMENT}`);
   });
 
-  test('start(): masteries of a tracked player are fetched again after three days, or the interval asked for', async () => {
+  test('start(): masteries of a tracked player are fetched again after three days with a stored game, or the interval asked for', async () => {
     const masteries = () => calls(`mastery:${A}:${PRIORITY.DAILY_REFRESH}`).length;
     const w = makeWorker({ concurrency: { ...none, daily: 1 } });
     const stop = running(w);
     await waitFor(() => masteries() === 1);
+    // The player has a stored game since the fetch; without one, only the idle age applies.
+    await db`UPDATE players SET last_seen_in_match_at = ${new Date(NOW + HOUR)} WHERE puuid = ${A}`;
     // A day later, then two: not yet.
     for (const days of [1, 2, 2.9]) {
       t = NOW + days * DAY;
@@ -826,6 +828,7 @@ d('PlatformWorker: Masters outside the ladder lists (Postgres)', () => {
       concurrency: { ...none, daily: 1 },
     });
     t += DAY + MIN;
+    await db`UPDATE players SET last_seen_in_match_at = ${new Date(t - HOUR)} WHERE puuid = ${A}`;
     const stopDaily = running(daily);
     await waitFor(() => masteries() === 3);
     await stopDaily();
