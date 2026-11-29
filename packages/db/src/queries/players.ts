@@ -508,25 +508,36 @@ export async function replaceMasteries(
 }
 
 /**
- * Tracked (ladder) players of a platform whose masteries are older than `olderThanHours`
- * (default 24; the worker passes its mastery refresh interval) or were never fetched. Oldest
- * first.
+ * Tracked (ladder) players of a platform whose masteries are due: never fetched; or a stored game
+ * started after the last fetch and that fetch is `afterGameHours` old; or the last fetch is
+ * `idleHours` old (queues the stats do not store also earn points). A player who did not play
+ * would get back what is stored, hence the rule. Order: never fetched, then played since (oldest
+ * fetch first), then idle. A game in progress during a fetch started before it, so it is only
+ * caught by the next game or the idle age; accepted, since `insertParsedMatch` already asks for
+ * the masteries again at the first game on a champion.
  */
 export async function playersNeedingDailyRefresh(
   q: Queryable,
   platform: Platform,
   limit: number,
-  olderThanHours = 24,
+  ages: { afterGameHours: number; idleHours: number } = { afterGameHours: 24, idleHours: 14 * 24 },
   now: Date = new Date(),
 ): Promise<DailyRefreshCandidate[]> {
-  const cutoff = new Date(now.getTime() - olderThanHours * 3_600_000);
+  const afterGameCutoff = new Date(now.getTime() - ages.afterGameHours * 3_600_000);
+  const idleCutoff = new Date(now.getTime() - ages.idleHours * 3_600_000);
   return await q<DailyRefreshCandidate[]>`
     SELECT p.puuid
     FROM ladder_entries le
     JOIN players p USING (puuid)
     WHERE le.platform = ${platform}
-      AND (p.masteries_refreshed_at IS NULL OR p.masteries_refreshed_at < ${cutoff})
-    ORDER BY COALESCE(p.masteries_refreshed_at, '-infinity'), p.puuid
+      AND (p.masteries_refreshed_at IS NULL
+           OR (p.last_seen_in_match_at > p.masteries_refreshed_at
+               AND p.masteries_refreshed_at < ${afterGameCutoff})
+           OR p.masteries_refreshed_at < ${idleCutoff})
+    ORDER BY CASE WHEN p.masteries_refreshed_at IS NULL THEN 0
+                  WHEN p.last_seen_in_match_at > p.masteries_refreshed_at THEN 1
+                  ELSE 2 END,
+             COALESCE(p.masteries_refreshed_at, '-infinity'), p.puuid
     LIMIT ${limit}`;
 }
 

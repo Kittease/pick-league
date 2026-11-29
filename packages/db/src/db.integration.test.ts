@@ -1029,6 +1029,74 @@ describe.skipIf(!TEST_DATABASE_URL)('@pick-league/db (Postgres)', () => {
       return m;
     }
 
+    describe('which tracked players are due for a mastery fetch', () => {
+      const AGES = { afterGameHours: 72, idleHours: 336 };
+      const day = (iso: string) => new Date(`${iso}Z`);
+      const GAME = day('2026-11-01T12:00:00');
+      const dueAt = async (now: Date) =>
+        (await playersNeedingDailyRefresh(db, 'EUW1', 20, AGES, now)).map((d) => d.puuid);
+
+      /** The ten play one game at GAME; the first five are tracked, masteries fetched at `fetched`. */
+      async function trackedFetchedAt(fetched: (Date | null)[]) {
+        await upsertPatchStaticData(db, staticPatch('15.22'));
+        await upsertLadder(
+          db,
+          'EUW1',
+          TEN.slice(0, 5).map((puuid) => ({
+            puuid,
+            tier: 'CHALLENGER' as const,
+            leaguePoints: 1,
+            wins: 1,
+            losses: 0,
+          })),
+        );
+        await insertParsedMatch(db, parsedMatch('EUW1_1', '15.22', TEN, GAME));
+        // Tracked players the test does not describe were fetched long after, so never due.
+        for (let i = 0; i < 5; i++) {
+          const at = i < fetched.length ? fetched[i] : day('2026-11-25T00:00:00');
+          if (at) await replaceMasteries(db, TEN[i] as string, [mastery(i + 1)], at);
+        }
+        // Players past the fifth are not tracked: played since an old fetch, never due.
+        for (let i = 5; i < fetched.length; i++) {
+          const at = fetched[i];
+          if (at) await replaceMasteries(db, TEN[i] as string, [mastery(i + 1)], at);
+        }
+      }
+
+      test('a player who did not play since the fetch waits for the idle age', async () => {
+        const F = day('2026-11-02T00:00:00');
+        await trackedFetchedAt([null, F]);
+        const [never, idle] = [TEN[0] as string, TEN[1] as string];
+        expect(await dueAt(day('2026-11-06T00:00:00'))).toEqual([never]);
+        expect(await dueAt(day('2026-11-17T00:00:00'))).toEqual([never, idle]);
+      });
+
+      test('a player who played since is due once the fetch is old enough', async () => {
+        const F = day('2026-11-01T11:00:00');
+        await trackedFetchedAt([day('2026-11-20T00:00:00'), F]);
+        const played = TEN[1] as string;
+        expect(await dueAt(day('2026-11-03T11:00:00'))).toEqual([]);
+        expect(await dueAt(day('2026-11-04T11:01:00'))).toEqual([played]);
+      });
+
+      test('never fetched first, then played since (oldest fetch first), then idle', async () => {
+        await trackedFetchedAt([
+          null,
+          day('2026-11-02T00:00:00'),
+          day('2026-10-31T00:00:00'),
+          day('2026-10-30T00:00:00'),
+          day('2026-11-19T00:00:00'),
+          day('2026-10-30T00:00:00'),
+        ]);
+        expect(await dueAt(day('2026-11-20T00:00:00'))).toEqual([
+          TEN[0] as string,
+          TEN[3] as string,
+          TEN[2] as string,
+          TEN[1] as string,
+        ]);
+      });
+    });
+
     test('only the champions of stored games are kept from a mastery answer', async () => {
       await firstMatchEnriched();
       expect(await masteryRows()).toEqual(TEN.map((puuid, i) => [puuid, i + 1]));
