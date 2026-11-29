@@ -450,7 +450,7 @@ describe.skipIf(!TEST_DATABASE_URL)('storage migrations on a populated database'
     const refreshViews = async () => {
       await db.unsafe('REFRESH MATERIALIZED VIEW stats_team_traits');
       await aggregate();
-      for (const view of ['stats_item_swaps', 'stats_champion_mastery']) {
+      for (const view of ['stats_item_swaps_live', 'stats_champion_mastery_live']) {
         await db.unsafe(`REFRESH MATERIALIZED VIEW CONCURRENTLY ${view}`);
       }
     };
@@ -557,7 +557,7 @@ describe.skipIf(!TEST_DATABASE_URL)('storage migrations on a populated database'
       xp_by_minute: Array.from({ length: 12 }, (_, minute) => 280 * minute),
       cs_by_minute: Array.from({ length: 12 }, (_, minute) => 6 * minute),
     });
-    await db.unsafe('REFRESH MATERIALIZED VIEW CONCURRENTLY stats_champion_traits');
+    await db.unsafe('REFRESH MATERIALIZED VIEW CONCURRENTLY stats_champion_traits_live');
     await aggregate();
 
     // The old tables are gone, and deleting a match still takes its events with it.
@@ -634,7 +634,9 @@ describe.skipIf(!TEST_DATABASE_URL)('storage migrations on a populated database'
       // Plain views over aggregate tables since 0037.
       stats_choices: 'v',
       stats_champion_lane_phase: 'v',
-      stats_item_swaps: 'm',
+      // Served names over the live view and the frozen rows since 0041.
+      stats_item_swaps: 'v',
+      stats_item_swaps_live: 'm',
     });
     expect(
       populated.constraints

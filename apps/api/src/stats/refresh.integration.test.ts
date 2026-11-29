@@ -133,16 +133,16 @@ describe.skipIf(!URL_)('stats refresh (Postgres)', () => {
     expect(refreshed).toBe(0);
     expect(cache.get('kept')).toBe(1);
 
-    // Fails after stats_champion_traits was refreshed: responses may mix old and new data.
+    // Fails after stats_champion_traits_live was refreshed: responses may mix old and new data.
     expect(
-      await failing([{ view: 'stats_champion_traits', concurrent: true }, missing]).tick(true),
+      await failing([{ view: 'stats_champion_traits_live', concurrent: true }, missing]).tick(true),
     ).toBeNull();
     expect(refreshed).toBe(1);
     expect(cache.size).toBe(0);
     expect(errors).toHaveLength(2);
     const last = errors[1] as StatsRefreshError;
     expect(last).toBeInstanceOf(StatsRefreshError);
-    expect(last.refreshedViews).toEqual(['stats_champion_traits']);
+    expect(last.refreshedViews).toEqual(['stats_champion_traits_live']);
     expect(last.message).toContain('stats_no_such_view');
   }, 60_000);
 

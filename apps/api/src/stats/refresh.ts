@@ -74,7 +74,35 @@ export const STATS_AGGREGATE_TABLES = [
   'stats_champion_bans',
 ] as const;
 
-/** Refresh order (dependencies first). */
+/**
+ * The served statistics that are materialized views (0041_frozen_patches.sql): each served name is
+ * a plain view over `<name>_live`, the materialized view refreshed here, and `<name>_frozen`, the
+ * rows of the frozen patches, filled once by the freeze and never recomputed.
+ */
+export const STATS_FROZEN_VIEWS = [
+  'stats_champion_traits',
+  'stats_comp_thresholds',
+  'stats_champion_roles',
+  'stats_champion_comp_traits',
+  'stats_choice_traits',
+  'stats_choice_ally_traits',
+  'stats_patch_matches',
+  'stats_side_wins',
+  'stats_champion_mastery',
+  'stats_champion_game_length',
+  'stats_champion_experience',
+  'stats_item_swaps',
+  'stats_tierlist_roles',
+  'stats_tierlist_vs',
+  'stats_tierlist_with',
+  'stats_tierlist_bans',
+  'stats_tierlist_totals',
+] as const;
+
+/**
+ * Refresh order (dependencies first). The served views are refreshed under their `_live` name
+ * (see `STATS_FROZEN_VIEWS`); the intermediate ones keep theirs.
+ */
 export const STATS_REFRESH_ORDER: readonly StatsRefreshStep[] = [
   // First, so that every match the aggregates below see through these tables is also in the
   // views computed after it (its teams' compositions, the thresholds of its patch).
@@ -94,45 +122,46 @@ export const STATS_REFRESH_ORDER: readonly StatsRefreshStep[] = [
   // a patch that lost matches since (the disk guard, its items imported again) is recomputed
   // whole. Right after the per-participant tables, which they read.
   { aggregates: true },
-  { view: 'stats_champion_traits', concurrent: true },
+  { view: 'stats_champion_traits_live', concurrent: true },
   { view: 'stats_team_comp', concurrent: false, analyze: true },
-  { view: 'stats_comp_thresholds', concurrent: true },
+  { view: 'stats_comp_thresholds_live', concurrent: true },
   // The composition traits of each team against the thresholds just computed
   // (0030_incremental_stats.sql): they move with every match of the patch, so they are applied
   // here and not kept in the per-participant rows. Read by stats_participant_traits (plain view)
-  // and stats_choice_traits.
+  // and stats_choice_traits_live.
   { view: 'stats_team_traits', concurrent: false, analyze: true },
-  { view: 'stats_champion_roles', concurrent: true },
-  { view: 'stats_champion_comp_traits', concurrent: true },
-  { view: 'stats_choice_traits', concurrent: true },
+  { view: 'stats_champion_roles_live', concurrent: true },
+  { view: 'stats_champion_comp_traits_live', concurrent: true },
+  { view: 'stats_choice_traits_live', concurrent: true },
   // Item choices with an ally composition trait (0012_choice_ally_contexts.sql).
-  { view: 'stats_choice_ally_traits', concurrent: true },
+  { view: 'stats_choice_ally_traits_live', concurrent: true },
   // Matches per patch, the denominator of the tier list ban rates (0003_stats_bans.sql).
-  { view: 'stats_patch_matches', concurrent: true },
+  { view: 'stats_patch_matches_live', concurrent: true },
   // Results per side and platform, for the draft evaluation (0034_side_wins_per_platform.sql).
-  { view: 'stats_side_wins', concurrent: true },
+  { view: 'stats_side_wins_live', concurrent: true },
   // Win rate by the player's mastery of the champion, for the picks' mastery term
   // (0018_mastery_curve.sql; masteries fetched before the game since 0035_mastery_pre_game.sql, frozen on the
   // participant when the match is stored since 0038_participant_pre_game_mastery.sql).
   // Since champion_masteries only keeps the champions of stored games (0027), the planner reads
   // each mastery row's player through the puuid index of participants, expecting one row where a
   // tracked player has hundreds: over 6 minutes on 2026-11-23, against 7 s with hash joins.
-  { view: 'stats_champion_mastery', concurrent: true, noNestedLoops: true },
+  { view: 'stats_champion_mastery_live', concurrent: true, noNestedLoops: true },
   // Tier list filters by server and rank (0006_tierlist_filters.sql). Recomputed whole: the rank
   // is the player's current one (players.solo_tier), which changes without any new match.
   { view: 'stats_tierlist_participants', concurrent: false, analyze: true },
   // Results by game length, for the early / late profile (0019_game_length.sql).
-  { view: 'stats_champion_game_length', concurrent: true },
+  { view: 'stats_champion_game_length_live', concurrent: true },
   // Win rate by the player's recent games on the champion, for the picks' experience term
-  // (0040_experience_curve.sql): listed players only, a window over each player's games.
-  { view: 'stats_champion_experience', concurrent: true, noNestedLoops: true },
+  // (0040_experience_curve.sql): listed players only, a window over each player's games. The
+  // games of a frozen patch come from stats_experience_history (0041_frozen_patches.sql).
+  { view: 'stats_champion_experience_live', concurrent: true, noNestedLoops: true },
   // Late-game item swaps of the build (0022_item_swaps.sql), counted from stats_participant_swaps.
-  { view: 'stats_item_swaps', concurrent: true },
-  { view: 'stats_tierlist_roles', concurrent: true },
-  { view: 'stats_tierlist_vs', concurrent: true },
-  { view: 'stats_tierlist_with', concurrent: true },
-  { view: 'stats_tierlist_bans', concurrent: true },
-  { view: 'stats_tierlist_totals', concurrent: true },
+  { view: 'stats_item_swaps_live', concurrent: true },
+  { view: 'stats_tierlist_roles_live', concurrent: true },
+  { view: 'stats_tierlist_vs_live', concurrent: true },
+  { view: 'stats_tierlist_with_live', concurrent: true },
+  { view: 'stats_tierlist_bans_live', concurrent: true },
+  { view: 'stats_tierlist_totals_live', concurrent: true },
 ];
 
 export const STATS_REFRESH_LOCK_KEY = 7_316_221_905;

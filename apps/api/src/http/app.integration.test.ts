@@ -1454,7 +1454,7 @@ describe.skipIf(!API_TEST_DATABASE_URL)('API endpoints (Postgres)', () => {
       await db`
         UPDATE participants
         SET puuid = 'experience-pool-' || (abs(hashtext(match_id || participant_id::text)) % 5)`;
-      await db`REFRESH MATERIALIZED VIEW stats_champion_experience`;
+      await db`REFRESH MATERIALIZED VIEW stats_champion_experience_live`;
       await fn();
     } finally {
       await db`
@@ -1462,7 +1462,7 @@ describe.skipIf(!API_TEST_DATABASE_URL)('API endpoints (Postgres)', () => {
         FROM puuid_backup b WHERE b.match_id = p.match_id AND b.participant_id = p.participant_id`;
       await db`DELETE FROM players WHERE puuid LIKE 'experience-pool-%'`;
       await db`DROP TABLE puuid_backup`;
-      await db`REFRESH MATERIALIZED VIEW stats_champion_experience`;
+      await db`REFRESH MATERIALIZED VIEW stats_champion_experience_live`;
     }
   }
 

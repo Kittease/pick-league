@@ -301,7 +301,7 @@ describe.skipIf(!URL_)('stats_item_swaps (Postgres)', () => {
 
   test('refreshed concurrently, after the swaps of the new matches were added', () => {
     const swaps = STATS_REFRESH_ORDER.findIndex(
-      (s) => 'view' in s && s.view === 'stats_item_swaps' && s.concurrent,
+      (s) => 'view' in s && s.view === 'stats_item_swaps_live' && s.concurrent,
     );
     const tables = STATS_REFRESH_ORDER.findIndex((s) => 'incremental' in s);
     expect(tables).toBeGreaterThanOrEqual(0);
@@ -322,7 +322,7 @@ describe.skipIf(!URL_)('stats_item_swaps (Postgres)', () => {
 
   test('a second refresh (concurrent, on a populated view) gives the same rows', async () => {
     const before = await viewRows();
-    expect((await refreshStats(db, { force: true })).views).toHaveProperty('stats_item_swaps');
+    expect((await refreshStats(db, { force: true })).views).toHaveProperty('stats_item_swaps_live');
     expect(await viewRows()).toEqual(before);
     // And so does computing the swaps of every match again.
     const rebuilt = await refreshStats(db, { rebuild: true });
