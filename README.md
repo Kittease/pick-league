@@ -105,7 +105,11 @@ Worker settings (in `.env`, applied with `docker compose up -d worker`):
   checks go before masteries and ranks on the platform host: a higher number checks more often
   and leaves less for those (about 800 requests an hour on KR at 1,500).
 - `MASTERY_REFRESH_DAYS` = how old the masteries of a tracked player may get before they are
-  fetched again (default 3; a first stored game on a champion fetches them at once).
+  fetched again once they have a stored game since (default 3; a first stored game on a champion
+  fetches them at once).
+- `MASTERY_IDLE_REFRESH_DAYS` = the same age for a tracked player with no stored game since the
+  last fetch, a slow backstop for queues that are not stored (default 14, at least
+  `MASTERY_REFRESH_DAYS`).
 
 ### Operations
 

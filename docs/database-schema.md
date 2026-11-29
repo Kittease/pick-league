@@ -158,7 +158,7 @@ CREATE TABLE players (
   masteries_refreshed_at timestamptz,         -- last mastery answer stored; set back to NULL for a tracked player when a stored match shows them on a champion without a mastery row (0027)
   matches_synced_until  timestamptz,         -- listed players (tracked, or Masters outside Riot's list): newest match already listed → `startTime` for match ids; a listing sets it 1 h before its own time; the first check of an outside Master asks for a listing unless this says they were listed in the last 72 h
   listing_requested_at  timestamptz,         -- tracked players and Masters outside Riot's list: "played" (wins+losses changed on the ladder, or at their check), match ids not listed yet (0009)
-  last_seen_in_match_at timestamptz,         -- used by cleanup and by the low-priority refresh rule
+  last_seen_in_match_at timestamptz,         -- used by cleanup, the low-priority refresh rule and the mastery refresh of tracked players
   last_seen_with_master_at timestamptz,      -- start of the newest stored match shared with a Master+ player (0024)
   created_at            timestamptz NOT NULL DEFAULT now()
 );
