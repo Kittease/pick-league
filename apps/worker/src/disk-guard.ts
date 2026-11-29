@@ -14,9 +14,20 @@
  *
  * Only the previous patch is trimmed: the latest one is what the statistics are about. If nothing
  * of it is left and the disk is still short, the guard says so and deletes nothing.
+ *
+ * Whatever the free space, every check first deletes the raw matches of the frozen patches
+ * (0041_frozen_patches.sql: the stats refresh copied their statistics once they were no longer
+ * current, and never computes them again), within `frozenPurgeBudgetMs`. A patch is frozen a few
+ * days after the next one starts, so its matches are gone soon after; the low-disk trimming above
+ * is for a previous patch that is not frozen yet.
  */
 import { statfsSync } from 'node:fs';
-import { countMatches, type Db, deleteOldestMatchesOfPatch } from '@pick-league/db';
+import {
+  countMatches,
+  type Db,
+  deleteMatchesOfFrozenPatches,
+  deleteOldestMatchesOfPatch,
+} from '@pick-league/db';
 import { errorMessage, type Logger } from './log.ts';
 
 const GB = 2 ** 30;
@@ -33,6 +44,11 @@ export interface DiskGuardOptions {
   intervalMs: number;
   /** Matches deleted per statement. */
   batchSize: number;
+  /**
+   * Time a check may spend deleting the raw matches of frozen patches (default 2 min); the rest
+   * waits for the next check. At least one batch is deleted.
+   */
+  frozenPurgeBudgetMs: number;
 }
 
 export const DEFAULT_DISK_GUARD_OPTIONS: DiskGuardOptions = {
@@ -42,6 +58,7 @@ export const DEFAULT_DISK_GUARD_OPTIONS: DiskGuardOptions = {
   shrinkRatio: 0.05,
   intervalMs: 10 * 60_000,
   batchSize: 1_000,
+  frozenPurgeBudgetMs: 120_000,
 };
 
 /** Free bytes of the filesystem holding `path` (in the worker's container: the host disk). */
@@ -55,6 +72,8 @@ export interface DiskGuardTick {
   /** Most matches kept while the disk is low (null: not low). */
   cap: number | null;
   deleted: number;
+  /** Raw matches of frozen patches deleted by this check. */
+  purgedFrozen: number;
 }
 
 export class DiskGuard {
@@ -72,12 +91,18 @@ export class DiskGuard {
     this.opts = { ...DEFAULT_DISK_GUARD_OPTIONS, ...options };
   }
 
-  /** One check: freezes, lowers or releases the number of stored matches, and trims to it. */
+  /**
+   * One check: deletes the raw matches of frozen patches, then freezes, lowers or releases the
+   * number of stored matches, and trims to it.
+   */
   async tick(): Promise<DiskGuardTick> {
+    const purgedFrozen = await this.purgeFrozen();
     const free = this.freeBytes();
     const freeGb = Math.round((free / GB) * 10) / 10;
     if (this.cap === null) {
-      if (free >= this.opts.minFreeBytes) return { freeBytes: free, cap: null, deleted: 0 };
+      if (free >= this.opts.minFreeBytes) {
+        return { freeBytes: free, cap: null, deleted: 0, purgedFrozen };
+      }
       this.cap = await countMatches(this.db);
       this.criticalChecks = 0;
       this.log?.warn('disk low: the stored matches stop growing, the oldest make room', {
@@ -90,7 +115,7 @@ export class DiskGuard {
         matches: this.cap,
       });
       this.cap = null;
-      return { freeBytes: free, cap: null, deleted: 0 };
+      return { freeBytes: free, cap: null, deleted: 0, purgedFrozen };
     }
     this.criticalChecks = free < this.opts.criticalFreeBytes ? this.criticalChecks + 1 : 0;
     if (this.criticalChecks >= 2) {
@@ -104,7 +129,20 @@ export class DiskGuard {
       this.criticalChecks = 0;
     }
     const deleted = await this.trim(this.cap, freeGb);
-    return { freeBytes: free, cap: this.cap, deleted };
+    return { freeBytes: free, cap: this.cap, deleted, purgedFrozen };
+  }
+
+  /** Deletes raw matches of frozen patches, a batch at a time, until none is left or the budget is spent. */
+  private async purgeFrozen(): Promise<number> {
+    const started = performance.now();
+    let deleted = 0;
+    for (;;) {
+      const n = await deleteMatchesOfFrozenPatches(this.db, this.opts.batchSize);
+      deleted += n;
+      if (n === 0 || performance.now() - started >= this.opts.frozenPurgeBudgetMs) break;
+    }
+    if (deleted > 0) this.log?.info('raw matches of frozen patches deleted', { deleted });
+    return deleted;
   }
 
   private async trim(cap: number, freeGb: number): Promise<number> {

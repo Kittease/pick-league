@@ -32,6 +32,11 @@ export interface WorkerConfig {
   masteryIdleRefreshDays: number;
   /** Read each new game build from Community Dragon and store its changes (default true). */
   patchChanges: boolean;
+  /**
+   * Frozen previous patches kept besides the newest (default 2, 1 to 5): their statistics only
+   * (~1.4 GB each), their raw matches are deleted once they are frozen. Older patches are deleted.
+   */
+  statsFrozenPatches: number;
 }
 
 export class ConfigError extends Error {
@@ -124,6 +129,13 @@ export function loadConfig(env: Record<string, string | undefined>): WorkerConfi
     problems.push(`PATCH_CHANGES must be true or false (got "${rawPatchChanges}")`);
   }
 
+  const rawFrozen = (env.STATS_FROZEN_PATCHES ?? '').trim() || '2';
+  let statsFrozenPatches = 2;
+  if (/^[1-5]$/.test(rawFrozen)) statsFrozenPatches = Number(rawFrozen);
+  else {
+    problems.push(`STATS_FROZEN_PATCHES must be a whole number, 1 to 5 (got "${rawFrozen}")`);
+  }
+
   if (problems.length > 0) {
     throw new ConfigError(`Invalid worker configuration:\n  - ${problems.join('\n  - ')}`);
   }
@@ -138,5 +150,6 @@ export function loadConfig(env: Record<string, string | undefined>): WorkerConfi
     masteryRefreshDays,
     masteryIdleRefreshDays,
     patchChanges,
+    statsFrozenPatches,
   };
 }

@@ -53,7 +53,7 @@ d('PatchTracker (Postgres)', () => {
   });
 
   test('a new patch is collected even when deleting the old one fails, and cleanup is retried', async () => {
-    const tracker = new PatchTracker(db, ddragon);
+    const tracker = new PatchTracker(db, ddragon, { keptPatches: 2 });
     await tracker.refresh();
     expect([tracker.latest, tracker.generation]).toEqual(['15.22', 1]);
 
@@ -74,5 +74,17 @@ d('PatchTracker (Postgres)', () => {
     await tracker.refresh();
     expect(await patchIds(db)).toEqual(['15.23', '15.22']);
     expect(tracker.generation).toBe(2);
+  });
+
+  test('with three kept patches, the fourth newest is deleted, static data only for two', async () => {
+    const tracker = new PatchTracker(db, ddragon, { keptPatches: 3 });
+    ddragon.versions.unshift({ patch: '15.23', ddragonVersion: '15.23.1' });
+    await tracker.refresh();
+    expect(await patchIds(db)).toEqual(['15.23', '15.22', '15.21']);
+    ddragon.versions.unshift({ patch: '15.24', ddragonVersion: '15.24.1' });
+    await tracker.refresh();
+    expect([tracker.latest, tracker.previous]).toEqual(['15.24', '15.23']);
+    expect(tracker.classify('15.22')).toBe('old');
+    expect(await patchIds(db)).toEqual(['15.24', '15.23', '15.22']);
   });
 });

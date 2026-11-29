@@ -3,7 +3,7 @@
  * See docs/architecture.md ("Worker"). Config via env: RIOT_API_KEY, DATABASE_URL, PLATFORMS,
  * LOG_LEVEL, COLLECT_PREVIOUS_PATCH, LISTING_SKIP,
  * OUTSIDE_MASTER_CHECKS_PER_HOUR, MASTERY_REFRESH_DAYS, MASTERY_IDLE_REFRESH_DAYS,
- * PATCH_CHANGES.
+ * PATCH_CHANGES, STATS_FROZEN_PATCHES.
  */
 import { createDb, migrate } from '@pick-league/db';
 import { createDdragonClient } from '@pick-league/shared';
@@ -44,10 +44,15 @@ log.info('collection settings', {
   masteryRefreshDays: config.masteryRefreshDays,
   masteryIdleRefreshDays: config.masteryIdleRefreshDays,
   patchChanges: config.patchChanges,
+  statsFrozenPatches: config.statsFrozenPatches,
 });
 
 const riot = new RiotClient({ apiKey: config.riotApiKey, log });
-const patches = new PatchTracker(db, createDdragonClient(), { log });
+const patches = new PatchTracker(db, createDdragonClient(), {
+  log,
+  // The newest patch, and the frozen ones whose statistics are still served.
+  keptPatches: 1 + config.statsFrozenPatches,
+});
 const workers = config.platforms.map(
   (platform) =>
     new PlatformWorker({

@@ -128,3 +128,19 @@ describe('loadConfig: patch changes', () => {
     expect(() => loadConfig({ ...VALID, PATCH_CHANGES: 'maybe' })).toThrow('PATCH_CHANGES');
   });
 });
+
+describe('loadConfig: STATS_FROZEN_PATCHES', () => {
+  test.each([undefined, '', '2'])('2 frozen patches with %p', (value) => {
+    expect(loadConfig({ ...VALID, STATS_FROZEN_PATCHES: value }).statsFrozenPatches).toBe(2);
+  });
+
+  test('a number of patches', () => {
+    expect(loadConfig({ ...VALID, STATS_FROZEN_PATCHES: ' 4 ' }).statsFrozenPatches).toBe(4);
+  });
+
+  test.each(['0', '6', 'x', '1.5', '-1'])('%p is a configuration error', (value) => {
+    const load = () => loadConfig({ ...VALID, STATS_FROZEN_PATCHES: value });
+    expect(load).toThrow(ConfigError);
+    expect(load).toThrow(/STATS_FROZEN_PATCHES must be a whole number, 1 to 5/);
+  });
+});

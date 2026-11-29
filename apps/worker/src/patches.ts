@@ -1,7 +1,9 @@
 /**
  * Patch maintenance: Data Dragon is the source of truth for which patches exist. At startup and
  * hourly (or sooner when a match from an unknown newer patch shows up), the 2 newest patches get
- * their static data ingested if missing, and older patches are deleted (cascading to matches).
+ * their static data ingested if missing, and patches beyond the kept count (`keptPatches`: the
+ * newest and the frozen ones whose statistics are still served) are deleted (cascading to
+ * matches and statistics).
  */
 import {
   type Db,
@@ -21,7 +23,11 @@ import { errorMessage, type Logger, silentLogger } from './log.ts';
  */
 export type PatchVerdict = 'keep' | 'previous' | 'old' | 'too_new';
 
-export const KEPT_PATCHES = 2;
+/** Patches whose static data is ingested: the latest and the previous one. */
+export const INGESTED_PATCHES = 2;
+
+/** Patches kept by default: the newest and two frozen ones (STATS_FROZEN_PATCHES). */
+export const KEPT_PATCHES = 3;
 
 export interface PatchTrackerOptions {
   clock?: Clock;
@@ -30,6 +36,8 @@ export interface PatchTrackerOptions {
   intervalMs?: number;
   /** Minimum delay between two early checks triggered by `requestRefresh` (default 10 min). */
   minRefreshGapMs?: number;
+  /** Newest patches kept; older ones are deleted (default `KEPT_PATCHES`). */
+  keptPatches?: number;
 }
 
 export class PatchTracker {
@@ -116,7 +124,7 @@ export class PatchTracker {
 
   private async doRefresh(): Promise<void> {
     this.lastRefreshAt = this.clock.now();
-    const versions = await this.ddragon.getLatestPatchVersions(KEPT_PATCHES);
+    const versions = await this.ddragon.getLatestPatchVersions(INGESTED_PATCHES);
     if (versions.length === 0) throw new Error('Data Dragon returned no patch version');
     const stored = new Map((await listPatches(this.db)).map((p) => [p.id, p.ddragonVersion]));
     const ingested: PatchId[] = [];
@@ -152,7 +160,7 @@ export class PatchTracker {
    */
   private async cleanup(): Promise<boolean> {
     try {
-      const res = await deleteOldPatches(this.db, KEPT_PATCHES);
+      const res = await deleteOldPatches(this.db, this.options.keptPatches ?? KEPT_PATCHES);
       if (res.deletedPatches.length > 0) {
         this.orphanPurgePending = true;
         this.log.info('old patches deleted', { ...res });

@@ -69,6 +69,20 @@ export async function deleteOldestMatchesOfPatch(
 }
 
 /**
+ * Deletes up to `limit` stored matches of frozen patches (their statistics were copied when they
+ * were frozen, 0041); everything of a match goes with it (the foreign keys cascade). Returns how
+ * many were deleted.
+ */
+export async function deleteMatchesOfFrozenPatches(q: Queryable, limit: number): Promise<number> {
+  if (limit <= 0) return 0;
+  const res = await q`
+    DELETE FROM matches WHERE id IN (
+      SELECT m.id FROM matches m JOIN patches p ON p.id = m.patch
+      WHERE p.frozen_at IS NOT NULL LIMIT ${limit})`;
+  return res.count;
+}
+
+/**
  * Deletes non-tracked players present in no kept match (with their masteries/enrichment), in
  * batches of `batchSize` (default 1000), each in its own short transaction. Safe while matches are
  * being inserted: a player row locked by an in-flight insert is skipped (`SKIP LOCKED`, taken in
