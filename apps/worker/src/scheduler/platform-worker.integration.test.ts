@@ -924,7 +924,15 @@ d('PlatformWorker (Postgres)', () => {
           SELECT champion_id FROM champion_masteries WHERE puuid = ${puuid} ORDER BY 1`
       ).map((r) => r.champion_id);
     const due = async () =>
-      (await playersNeedingDailyRefresh(db, 'EUW1', 10, 24, new Date(NOW))).map((d) => d.puuid);
+      (
+        await playersNeedingDailyRefresh(
+          db,
+          'EUW1',
+          10,
+          { afterGameHours: 24, idleHours: 14 * 24 },
+          new Date(NOW),
+        )
+      ).map((d) => d.puuid);
     const queued = async () =>
       (await db<{ puuid: string }[]>`SELECT puuid FROM player_enrichment_queue`).map(
         (r) => r.puuid,

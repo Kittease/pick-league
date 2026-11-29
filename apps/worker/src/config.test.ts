@@ -87,6 +87,33 @@ describe('loadConfig: MASTERY_REFRESH_DAYS', () => {
   });
 });
 
+describe('loadConfig: MASTERY_IDLE_REFRESH_DAYS', () => {
+  test.each([undefined, '', '14'])('14 days with %p', (value) => {
+    expect(loadConfig({ ...VALID, MASTERY_IDLE_REFRESH_DAYS: value }).masteryIdleRefreshDays).toBe(
+      14,
+    );
+  });
+
+  test('a number of days', () => {
+    expect(loadConfig({ ...VALID, MASTERY_IDLE_REFRESH_DAYS: ' 30 ' }).masteryIdleRefreshDays).toBe(
+      30,
+    );
+  });
+
+  test.each(['0', '-1', '1.5', 'weekly', '1000'])('%p is a configuration error', (value) => {
+    const load = () => loadConfig({ ...VALID, MASTERY_IDLE_REFRESH_DAYS: value });
+    expect(load).toThrow(ConfigError);
+    expect(load).toThrow(/MASTERY_IDLE_REFRESH_DAYS/);
+  });
+
+  test('it cannot be shorter than MASTERY_REFRESH_DAYS', () => {
+    const load = () =>
+      loadConfig({ ...VALID, MASTERY_REFRESH_DAYS: '7', MASTERY_IDLE_REFRESH_DAYS: '5' });
+    expect(load).toThrow(ConfigError);
+    expect(load).toThrow(/at least MASTERY_REFRESH_DAYS/);
+  });
+});
+
 describe('loadConfig: the daily pass is gone', () => {
   test('its start hour, still set in an old .env, is ignored', () => {
     const config = loadConfig({ ...VALID, UNTRACKED_MASTER_LISTING_START_HOUR: 'whatever' });

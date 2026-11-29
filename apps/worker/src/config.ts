@@ -20,8 +20,16 @@ export interface WorkerConfig {
    * host's 3,000 requests an hour goes to the mastery refresh and enrichment.
    */
   outsideMasterChecksPerHour: number;
-  /** Masteries of a tracked player are fetched again after this many days (default 3). */
+  /**
+   * After a stored game, a tracked player's masteries are fetched again once the last fetch is
+   * this many days old (default 3).
+   */
   masteryRefreshDays: number;
+  /**
+   * Without a stored game, they are fetched again once this many days old (default 14): normals,
+   * ARAM and flex also earn points.
+   */
+  masteryIdleRefreshDays: number;
   /** Read each new game build from Community Dragon and store its changes (default true). */
   patchChanges: boolean;
 }
@@ -94,6 +102,20 @@ export function loadConfig(env: Record<string, string | undefined>): WorkerConfi
       `MASTERY_REFRESH_DAYS must be a whole number of days, 1 to 999 (got "${rawMasteryDays}")`,
     );
   }
+  const rawIdleDays = (env.MASTERY_IDLE_REFRESH_DAYS ?? '').trim() || '14';
+  let masteryIdleRefreshDays = 14;
+  if (/^\d{1,3}$/.test(rawIdleDays) && Number(rawIdleDays) >= 1) {
+    masteryIdleRefreshDays = Number(rawIdleDays);
+    if (masteryIdleRefreshDays < masteryRefreshDays) {
+      problems.push(
+        `MASTERY_IDLE_REFRESH_DAYS must be at least MASTERY_REFRESH_DAYS (got ${masteryIdleRefreshDays} < ${masteryRefreshDays})`,
+      );
+    }
+  } else {
+    problems.push(
+      `MASTERY_IDLE_REFRESH_DAYS must be a whole number of days, 1 to 999 (got "${rawIdleDays}")`,
+    );
+  }
 
   const rawPatchChanges = (env.PATCH_CHANGES ?? '').trim().toLowerCase() || 'true';
   let patchChanges = true;
@@ -114,6 +136,7 @@ export function loadConfig(env: Record<string, string | undefined>): WorkerConfi
     listingSkip,
     outsideMasterChecksPerHour,
     masteryRefreshDays,
+    masteryIdleRefreshDays,
     patchChanges,
   };
 }

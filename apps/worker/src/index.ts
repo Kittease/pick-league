@@ -2,7 +2,8 @@
  * PickLeague worker: crawls high-elo ranked games from the Riot API into Postgres.
  * See docs/architecture.md ("Worker"). Config via env: RIOT_API_KEY, DATABASE_URL, PLATFORMS,
  * LOG_LEVEL, COLLECT_PREVIOUS_PATCH, LISTING_SKIP,
- * OUTSIDE_MASTER_CHECKS_PER_HOUR, MASTERY_REFRESH_DAYS, PATCH_CHANGES.
+ * OUTSIDE_MASTER_CHECKS_PER_HOUR, MASTERY_REFRESH_DAYS, MASTERY_IDLE_REFRESH_DAYS,
+ * PATCH_CHANGES.
  */
 import { createDb, migrate } from '@pick-league/db';
 import { createDdragonClient } from '@pick-league/shared';
@@ -41,6 +42,7 @@ log.info('collection settings', {
   listingSkip: config.listingSkip,
   outsideMasterChecksPerHour: config.outsideMasterChecksPerHour,
   masteryRefreshDays: config.masteryRefreshDays,
+  masteryIdleRefreshDays: config.masteryIdleRefreshDays,
   patchChanges: config.patchChanges,
 });
 
@@ -61,6 +63,7 @@ const workers = config.platforms.map(
         diamondMaxTracked: NO_DIAMOND_CEILING,
         outsideCheckMaxPerHour: config.outsideMasterChecksPerHour,
         masteryRefreshIntervalMs: config.masteryRefreshDays * 86_400_000,
+        masteryIdleRefreshIntervalMs: config.masteryIdleRefreshDays * 86_400_000,
       },
     }),
 );

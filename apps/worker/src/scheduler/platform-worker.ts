@@ -217,10 +217,13 @@ export interface SchedulerOptions {
   outsideCheckMaxPerHour: number;
   outsideCheckIntervalMs: number;
   /**
-   * Masteries of a tracked player are fetched again when they are this old (default 3 days), and
-   * at once after a first stored game on a champion.
+   * Masteries of a tracked player are fetched again when they have a stored game since the last
+   * fetch and that fetch is this old (default 3 days), and at once after a first stored game on a
+   * champion.
    */
   masteryRefreshIntervalMs: number;
+  /** Without a stored game since, they are fetched again when the last fetch is this old (14 days). */
+  masteryIdleRefreshIntervalMs: number;
   /**
    * Enrichment does not ask for the rank of a player whose stored rank was refreshed less than
    * this ago (by a ladder, the Diamond sweep, a check or a previous enrichment; default 24 h): it
@@ -338,6 +341,7 @@ export const DEFAULT_SCHEDULER_OPTIONS: SchedulerOptions = {
   outsideCheckMaxPerHour: 1_500,
   outsideCheckIntervalMs: HOUR,
   masteryRefreshIntervalMs: 3 * DAY,
+  masteryIdleRefreshIntervalMs: 14 * DAY,
   enrichmentRankFreshMs: DAY,
   collectPreviousPatch: false,
   listingSkip: 'off',
@@ -891,7 +895,10 @@ export class PlatformWorker {
           this.db,
           this.platform,
           20 + exclude.size + this.dailyCooldown.size,
-          this.opts.masteryRefreshIntervalMs / HOUR,
+          {
+            afterGameHours: this.opts.masteryRefreshIntervalMs / HOUR,
+            idleHours: this.opts.masteryIdleRefreshIntervalMs / HOUR,
+          },
           new Date(now),
         );
         return rows.filter((r) => !exclude.has(r.puuid) && !this.dailyCooldown.has(r.puuid));
@@ -2296,7 +2303,7 @@ export class PlatformWorker {
   // Mastery refresh of tracked players
   // -------------------------------------------------------------------------
 
-  /** Fetches a tracked player's masteries again (due every `masteryRefreshIntervalMs`). */
+  /** Fetches a tracked player's masteries again (due after a stored game and `masteryRefreshIntervalMs`, or after `masteryIdleRefreshIntervalMs`). */
   async dailyRefresh(c: DailyRefreshCandidate, signal?: AbortSignal): Promise<void> {
     let masteries: Awaited<ReturnType<RiotApi['getMasteries']>>;
     try {
