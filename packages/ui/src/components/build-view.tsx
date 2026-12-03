@@ -109,10 +109,10 @@ function ItemList({
 }) {
   if (items.length === 0) return <p className="text-xs text-muted-foreground">—</p>;
   return (
-    <ol className="flex flex-col">
+    <ol className="flex flex-col stacked:grid stacked:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] stacked:gap-x-2">
       {items.map((rec, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: duplicates allowed (2 potions)
-        <li key={`${rec.itemId}-${i}`} className="flex items-center gap-1">
+        <li key={`${rec.itemId}-${i}`} className="flex min-w-0 items-center gap-1">
           {ordered && <span className="num w-3 text-[10px] text-muted-foreground">{i + 1}</span>}
           <ItemTile rec={rec} lookup={lookup} />
         </li>
@@ -174,7 +174,7 @@ function CoreBuilds({
   return (
     <div className="min-w-0">
       <Tabs value={active} onValueChange={(v) => onSelect(Number(v))} className="mb-2 gap-0">
-        <TabsList variant="line" className="h-auto w-full p-0">
+        <TabsList variant="line" className="h-auto w-full p-0 stacked:w-fit">
           {builds.map((b, i) => (
             <TabsTrigger
               // biome-ignore lint/suspicious/noArrayIndexKey: builds are ranked, the index is their id
@@ -303,7 +303,7 @@ function Runes({ build, lookup }: { build: BuildResponse; lookup: StaticLookup |
       <SectionTitle meta={`${percent(r.winRate)} wr · ${compact(r.games)} games`}>
         Runes
       </SectionTitle>
-      <div className="mb-3 flex items-center gap-4 max-md:flex-wrap">
+      <div className="mb-3 flex items-center gap-4 stacked:flex-wrap">
         <div className="flex items-center gap-2">
           <GameIcon src={primary?.iconUrl} alt={primary?.name ?? 'Primary tree'} size={20} round />
           {keystone && rune(keystone, 44)}
@@ -503,8 +503,8 @@ export function BuildView({
   const champ = lookup?.champion(championId);
   const name = champ?.name ?? `#${championId}`;
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-3 border-b border-border px-4 py-3 max-md:flex-wrap">
+    <div className="@container flex min-h-0 flex-1 flex-col">
+      <div className="flex items-center gap-3 border-b border-border px-4 py-3 stacked:flex-wrap">
         {leading}
         <ChampionIcon src={champ?.iconUrl} name={name} size={44} mastery={mastery} />
         <div className="flex min-w-0 flex-col leading-tight">
@@ -576,48 +576,51 @@ export function BuildDetails({
   const active = picked.key === key ? Math.min(picked.index, builds.length - 1) : 0;
   const current = builds[active];
   return (
-    <div className="flex flex-col gap-6 p-4">
-      <LanePhase build={build} lookup={lookup} />
-      <section className="grid grid-cols-[1fr_1fr_1.3fr_1.3fr] gap-4 max-md:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-4">
-          <ItemGroup title="Starting" items={build.items.starting} lookup={lookup} />
-          {build.items.questUpgrade && (
-            <ItemGroup title="Quest upgrade" items={[build.items.questUpgrade]} lookup={lookup} />
-          )}
-        </div>
-        <ItemGroup title="Early" items={build.items.early} lookup={lookup} ordered />
-        <CoreBuilds
-          builds={builds}
-          active={active}
-          onSelect={(index) => setPicked({ key, index })}
-          lookup={lookup}
-        />
-        <div className="min-w-0">
-          <SectionTitle>Situational</SectionTitle>
-          <div className="flex flex-col gap-1">
-            {build.items.situational.length === 0 && (
-              <p className="text-xs text-muted-foreground">No adaptation needed.</p>
+    // Wide: one column per buy stage, left to right. Stacked: the stages read top to bottom.
+    <div className="@container">
+      <div className="flex flex-col gap-6 p-4">
+        <LanePhase build={build} lookup={lookup} />
+        <section className="grid grid-cols-[1fr_1fr_1.3fr_1.3fr] gap-4 stacked:grid-cols-1 stacked:gap-5">
+          <div className="flex min-w-0 flex-col gap-4">
+            <ItemGroup title="Starting" items={build.items.starting} lookup={lookup} />
+            {build.items.questUpgrade && (
+              <ItemGroup title="Quest upgrade" items={[build.items.questUpgrade]} lookup={lookup} />
             )}
-            {build.items.situational.map((rec) => (
-              <ItemTile key={rec.itemId} rec={rec} lookup={lookup} variant="situational" />
-            ))}
           </div>
-        </div>
-      </section>
-      <LateGame late={build.items.late} swaps={build.items.lateSwaps} lookup={lookup} />
-      {current && current.reasons.length > 0 && (
-        <section>
-          <SectionTitle meta={coreBuildMeta(current)}>
-            {builds.length > 1 ? `Core build ${active + 1} of ${builds.length}` : 'Core build'}
-          </SectionTitle>
-          <ReasonList reasons={current.reasons} />
+          <ItemGroup title="Early" items={build.items.early} lookup={lookup} ordered />
+          <CoreBuilds
+            builds={builds}
+            active={active}
+            onSelect={(index) => setPicked({ key, index })}
+            lookup={lookup}
+          />
+          <div className="min-w-0">
+            <SectionTitle>Situational</SectionTitle>
+            <div className="flex flex-col gap-1 stacked:grid stacked:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]">
+              {build.items.situational.length === 0 && (
+                <p className="text-xs text-muted-foreground">No adaptation needed.</p>
+              )}
+              {build.items.situational.map((rec) => (
+                <ItemTile key={rec.itemId} rec={rec} lookup={lookup} variant="situational" />
+              ))}
+            </div>
+          </div>
         </section>
-      )}
-      <div className="grid grid-cols-2 gap-6 max-md:grid-cols-1">
-        <Runes build={build} lookup={lookup} />
-        <div className="flex flex-col gap-6">
-          <Spells build={build} lookup={lookup} mySpells={mySpells} flashKey={flashKey} />
-          <SkillOrder build={build} />
+        <LateGame late={build.items.late} swaps={build.items.lateSwaps} lookup={lookup} />
+        {current && current.reasons.length > 0 && (
+          <section>
+            <SectionTitle meta={coreBuildMeta(current)}>
+              {builds.length > 1 ? `Core build ${active + 1} of ${builds.length}` : 'Core build'}
+            </SectionTitle>
+            <ReasonList reasons={current.reasons} />
+          </section>
+        )}
+        <div className="grid grid-cols-2 gap-6 stacked:grid-cols-1">
+          <Runes build={build} lookup={lookup} />
+          <div className="flex flex-col gap-6">
+            <Spells build={build} lookup={lookup} mySpells={mySpells} flashKey={flashKey} />
+            <SkillOrder build={build} />
+          </div>
         </div>
       </div>
     </div>

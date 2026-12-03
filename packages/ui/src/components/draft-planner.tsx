@@ -319,7 +319,9 @@ function TeamColumn({
         'flex w-[200px] shrink-0 flex-col gap-3 overflow-y-auto border-border py-2',
         // Phones: both teams side by side above the champion grid, the page scrolls.
         'max-md:w-auto max-md:overflow-visible max-md:border-b',
-        team === 'blue' ? 'border-r' : 'border-l',
+        // Portrait window: the same, but only the grid or build below scrolls.
+        'tall:w-auto tall:border-b',
+        team === 'blue' ? 'border-r' : 'border-l tall:border-l-0',
       )}
     >
       <div className="flex items-center gap-2 px-3">
@@ -893,7 +895,7 @@ export function DraftPlanner({
         />
       </div>
 
-      <div className="flex min-h-0 flex-1 max-md:grid max-md:grid-cols-2 max-md:content-start max-md:overflow-y-auto">
+      <div className="flex min-h-0 flex-1 max-md:grid max-md:grid-cols-2 max-md:content-start max-md:overflow-y-auto tall:grid tall:grid-cols-2 tall:grid-rows-[auto_minmax(0,1fr)]">
         <TeamColumn
           team="blue"
           draft={draft}
@@ -908,7 +910,7 @@ export function DraftPlanner({
           onSwap={(from, to) => swap('blue', from, to)}
         />
 
-        <main className="flex min-w-0 flex-1 flex-col max-md:order-last max-md:col-span-2">
+        <main className="flex min-w-0 flex-1 flex-col max-md:order-last max-md:col-span-2 tall:order-last tall:col-span-2 tall:min-h-0">
           {shownBuild ? (
             <BuildView
               championId={shownBuild.request.championId}

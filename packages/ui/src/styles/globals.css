@@ -15,6 +15,28 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * A window taller than wide (vertical monitor) on a screen wider than a phone: panels that sit
+ * side by side are stacked instead. Phones keep their own `max-md:` layouts.
+ */
+@custom-variant tall {
+  @media (orientation: portrait) and (width >= 48rem) {
+    @slot;
+  }
+}
+
+/*
+ * Top-to-bottom build: its panel (nearest `@container`) is narrow, or the window is portrait.
+ */
+@custom-variant stacked {
+  @container (width < 56rem) {
+    @slot;
+  }
+  @media (orientation: portrait) {
+    @slot;
+  }
+}
+
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: "Figtree Variable", sans-serif;

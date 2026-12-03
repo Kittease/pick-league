@@ -87,7 +87,7 @@ function ChampSelect({ state, lookup }: { state: AppState; lookup: StaticLookup 
   const inGame = state.inGame;
   const shown: Tab = !inGame && tab === 'picks' ? 'picks' : 'build';
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="flex min-h-0 flex-1 tall:flex-col">
       <ChampSelectBoard
         view={view}
         lookup={lookup}
@@ -95,7 +95,7 @@ function ChampSelect({ state, lookup }: { state: AppState; lookup: StaticLookup 
         inGame={inGame}
         apiKey={apiDataKey(state)}
       />
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <Tabs value={shown} onValueChange={(v) => setTab(v as Tab)} className="gap-0 px-3 pt-2">
           <TabsList variant="line">
             {!inGame && <TabsTrigger value="picks">Picks</TabsTrigger>}

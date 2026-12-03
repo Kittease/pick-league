@@ -112,8 +112,9 @@ export function ChampSelectBoard({
   );
   const evaluated = evaluation.status === 'idle' ? null : evaluation.data;
   return (
-    <aside className="flex w-[248px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-border p-3">
-      <div className="flex items-baseline justify-between px-1">
+    // Portrait window: a band across the top, both teams side by side, the picks / build below.
+    <aside className="flex w-[248px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-border p-3 tall:grid tall:w-auto tall:grid-cols-2 tall:gap-x-8 tall:overflow-visible tall:border-r-0 tall:border-b">
+      <div className="flex items-baseline justify-between px-1 tall:col-span-2">
         <span
           className={cn(
             'text-[10px] font-semibold tracking-[0.18em] uppercase',
@@ -134,14 +135,14 @@ export function ChampSelectBoard({
         allies={ALLIES}
         enemies={ENEMIES}
         onRetry={retry}
-        className="px-1"
+        className="px-1 tall:col-span-2"
       />
       <GameLengthTakeaway
         gameLength={evaluated?.gameLength}
         allies={ALLIES}
         enemies={ENEMIES}
         own
-        className="-mt-2 px-1"
+        className="-mt-2 px-1 tall:col-span-2"
       />
 
       <section>
@@ -182,8 +183,8 @@ export function ChampSelectBoard({
         <GameLengthLine profile={evaluated?.gameLength?.enemies} className="mt-1.5 px-2.5" />
       </section>
 
-      <section className="flex flex-col gap-2 px-1">
-        <h3 className="text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
+      <section className="flex flex-col gap-2 px-1 tall:col-span-2 tall:grid tall:grid-cols-2 tall:gap-x-8">
+        <h3 className="text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase tall:col-span-2">
           Bans
         </h3>
         <BanRow ids={view.bans.ally} lookup={lookup} />
