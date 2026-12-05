@@ -41,6 +41,8 @@ game_builds ──< patch_change_sets ──< patch_changes   (champion / item c
 
 app_users ──< rank_snapshots          (players who use the desktop app, and their rank over time; no link to players)
 lobby_lookups ──< lobby_players       (lobbies the desktop asked about, and their players' ranks at the start of the game)
+app_users ──< app_user_matches >── history_matches ──< history_participants
+                                      (the ranked history of the app's users; no link to matches / participants)
 ```
 
 ## Enums
@@ -631,7 +633,9 @@ CREATE INDEX lobby_lookups_requested_at_idx ON lobby_lookups (requested_at);
 -- Registration limit: the API counts the distinct lower-cased Riot IDs of an ip_hash's lookups
 -- of the last day; at 3, a Riot ID that is not an app_users row is refused (no row written).
 -- Cleanup (worker, hourly): deleted 2 days after requested_at, already after 1 day when the
--- requester is not an app_users row; lobby_players go with them.
+-- requester is not an app_users row; lobby_players go with them. A lookup whose game is in
+-- history_matches (same platform + game_id) is kept as long as the game (its players are the
+-- ranks at the game); its ip_hash is set to NULL after 2 days.
 
 -- The players of a found lobby as they were at the start of the game (bots and hidden players
 -- left out): the lobby view's answer and the ranks a ranked history shows.
@@ -670,6 +674,72 @@ CREATE INDEX lobby_players_end_check_idx
 -- the flex columns NULL. The game end compares the user's wins + losses of the game's queue with
 -- these columns.
 ```
+
+## Ranked history
+
+`0043_ranked_history.sql`. The ranked solo/duo and flex games of the app's users (docs/architecture.md, Ranked history), from match-v5 without timelines. **Tables of their own**: nothing here references or writes `matches`, `participants` or `players`, so the stats stay high-elo data; a user's game the crawler stored too is stored again here. Kept with no time limit (only registered users, about 20 KB a game).
+
+```sql
+CREATE TABLE history_matches (
+  match_id     text PRIMARY KEY,                -- 'EUW1_1234567890'
+  platform     platform NOT NULL,
+  game_id      bigint NOT NULL,                 -- joins lobby_players: the ranks at the game
+  queue_id     smallint NOT NULL CHECK (queue_id IN (420, 440)),
+  started_at   timestamptz NOT NULL,
+  duration_s   integer NOT NULL,
+  game_version text NOT NULL,
+  remake       boolean NOT NULL                 -- isRemakeMatch: aborted, or an early surrender vote under 5 min
+);
+CREATE UNIQUE INDEX history_matches_game_idx ON history_matches (platform, game_id);
+
+CREATE TABLE history_participants (
+  match_id       text NOT NULL REFERENCES history_matches ON DELETE CASCADE,
+  participant_id smallint NOT NULL,             -- 1..10
+  puuid          text NOT NULL,                 -- never answered by the API
+  game_name      text,
+  tag_line       text,
+  team_id        smallint NOT NULL,
+  win            boolean NOT NULL,
+  champion_id    smallint NOT NULL,
+  champ_level    smallint NOT NULL,
+  spell1_id      smallint NOT NULL,
+  spell2_id      smallint NOT NULL,
+  keystone_id    smallint,
+  primary_style_id smallint,
+  sub_style_id   smallint,
+  items          smallint[] NOT NULL,           -- item0..item6, 0 = empty
+  kills          smallint NOT NULL,
+  deaths         smallint NOT NULL,
+  assists        smallint NOT NULL,
+  damage_to_champions integer NOT NULL,
+  gold_earned    integer NOT NULL,
+  cs             smallint NOT NULL,             -- totalMinionsKilled + neutralMinionsKilled
+  vision_score   smallint NOT NULL,
+  wards_placed   smallint NOT NULL,
+  wards_killed   smallint NOT NULL,
+  control_wards_placed smallint NOT NULL,       -- detectorWardsPlaced
+  PRIMARY KEY (match_id, participant_id)
+);
+
+-- Which stored games are in which user's history (two users of one game share its rows; a
+-- game is only put in the history of a user who played it).
+CREATE TABLE app_user_matches (
+  puuid    text NOT NULL REFERENCES app_users ON DELETE CASCADE,
+  match_id text NOT NULL REFERENCES history_matches ON DELETE CASCADE,
+  PRIMARY KEY (puuid, match_id)
+);
+CREATE INDEX app_user_matches_match_idx ON app_user_matches (match_id);
+
+ALTER TABLE app_users
+  ADD COLUMN matches_synced_until timestamptz,  -- the next listing starts here (2 h before the last one began); NULL = never listed
+  ADD COLUMN backfilled_at timestamptz,         -- the last 20 ranked games were listed (once; NULL = to do, or given up)
+  ADD COLUMN history_sync_at timestamptz,       -- a listing is due then (a counted game end, a games counter that moved; a retry); NULL = none
+  ADD COLUMN history_sync_tries smallint NOT NULL DEFAULT 0;  -- retries of the listing due (no new game: 3 in all; errors: 5)
+CREATE INDEX app_users_history_sync_idx ON app_users (platform, history_sync_at)
+  WHERE history_sync_at IS NOT NULL OR backfilled_at IS NULL;
+```
+
+Nothing derived is stored: the LP of each game and the rank cards' graphs are computed by the API on read from `rank_snapshots` and these games, and each player's rank at the game is read from `lobby_players` (`platform`, `game_id`, `puuid`). A player's data deletion (not built yet) must delete `app_users` (which cascades to `app_user_matches` and `rank_snapshots`) and also that puuid's `history_participants` and `lobby_players` rows in other users' games.
 
 ## Removed tables and columns
 
