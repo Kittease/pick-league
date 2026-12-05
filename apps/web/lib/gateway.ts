@@ -3,6 +3,10 @@ import {
   type ApiErrorCode,
   type ApiErrorResponse,
   GAME_ENDED_ROUTE,
+  HISTORY_ROUTE,
+  historyPlayerSchema,
+  historyRanksRoute,
+  historyRoute,
   LOBBY_ROUTE,
   PATCH_CHANGES_INDEX_ROUTE,
   PATCH_CHANGES_ROUTE,
@@ -53,6 +57,22 @@ function staticRoute(path: string): boolean {
 }
 
 /**
+ * `GET /history/:platform/:gameName/:tagLine[/ranks]`: a Riot ID may hold spaces and any letter,
+ * so its parts are checked against the contract and encoded again for the API.
+ */
+function historyPath(segments: readonly string[]): string | null {
+  const [root, platform, gameName, tagLine, ranks, ...rest] = segments;
+  if (`/${root}` !== HISTORY_ROUTE || rest.length > 0) return null;
+  if (ranks !== undefined && ranks !== 'ranks') return null;
+  const player = historyPlayerSchema.safeParse({ platform, gameName, tagLine });
+  if (!player.success) return null;
+  const p = player.data;
+  return ranks === undefined
+    ? historyRoute(p.platform, p.gameName, p.tagLine)
+    : historyRanksRoute(p.platform, p.gameName, p.tagLine);
+}
+
+/**
  * The API route a gateway request maps to, or null when it is not allowed. `segments`: the path
  * after `/api/v1/` (decoded); `search`: the request's query string (`?…` or empty), kept for GETs.
  */
@@ -61,6 +81,14 @@ export function gatewayRoute(
   segments: readonly string[],
   search: string,
 ): GatewayRoute | null {
+  const history = method === 'GET' || method === 'HEAD' ? historyPath(segments) : null;
+  if (history !== null) {
+    return {
+      method: 'GET',
+      path: `${history}${search === '?' ? '' : search}`,
+      maxAge: REVALIDATE.history,
+    };
+  }
   if (
     segments.length === 0 ||
     segments.some((s) => !/^[A-Za-z0-9._-]+$/.test(s) || /^\.+$/.test(s))

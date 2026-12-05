@@ -71,6 +71,25 @@ describe('gatewayRoute', () => {
     expect(gatewayRoute('GET', seg('games/ended'), '')).toBeNull();
   });
 
+  test('allows the ranked history of a Riot ID, encoded again for the API', () => {
+    expect(gatewayRoute('GET', ['history', 'EUW1', 'Fake Me', 'TEST'], '?queue=420')).toEqual({
+      method: 'GET',
+      path: '/history/EUW1/Fake%20Me/TEST?queue=420',
+      maxAge: 60,
+    });
+    expect(gatewayRoute('GET', ['history', 'EUW1', 'Fäke/Ñame', 'TÉST', 'ranks'], '')?.path).toBe(
+      `/history/EUW1/${encodeURIComponent('Fäke/Ñame')}/${encodeURIComponent('TÉST')}/ranks`,
+    );
+    expect(gatewayRoute('POST', ['history', 'EUW1', 'Fake Me', 'TEST'], '')).toBeNull();
+    expect(gatewayRoute('GET', ['history', 'XX', 'Fake Me', 'TEST'], '')).toBeNull();
+    expect(gatewayRoute('GET', ['history', 'EUW1', 'Fake Me'], '')).toBeNull();
+    expect(gatewayRoute('GET', ['history', 'EUW1', 'Fake Me', 'TEST', 'other'], '')).toBeNull();
+    expect(
+      gatewayRoute('GET', ['history', 'EUW1', 'Fake Me', 'TEST', 'ranks', 'x'], ''),
+    ).toBeNull();
+    expect(gatewayRoute('GET', ['history', 'EUW1', 'x'.repeat(65), 'TEST'], '')).toBeNull();
+  });
+
   test('rejects other paths and wrong methods', () => {
     expect(gatewayRoute('GET', [], '')).toBeNull();
     expect(gatewayRoute('GET', seg('admin'), '')).toBeNull();

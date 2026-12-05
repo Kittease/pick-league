@@ -11,6 +11,8 @@ export const REVALIDATE = {
   tierList: 600,
   tierListChampion: 600,
   patchNotes: 600,
+  /** The ranked history of an app user: new games after each of their games. */
+  history: 60,
 } as const;
 
 /** Cache tags of the API's GET answers (for `revalidateTag`). */
@@ -21,4 +23,5 @@ export const TAGS = {
   static: 'api:static',
   tierList: 'api:tierlist',
   patchNotes: 'api:patch-notes',
+  history: 'api:history',
 } as const;
