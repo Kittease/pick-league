@@ -148,6 +148,9 @@ export interface LanePhaseDiff {
 /** Game-length buckets of the early / late profile: under 25 min, 32 min or more. */
 export const GAME_LENGTH_MINUTES = { earlyUnder: 25, lateFrom: 32 } as const;
 
+/** Minutes summed by each band of a power curve. */
+export const POWER_BAND_MINUTES = { early: [0, 13], mid: [14, 23], late: [24, 35] } as const;
+
 /**
  * How a champion+role does in short and long games: its win rate in games under 25 min (`early`)
  * and of 32 min or more (`late`) minus its overall win rate, each compared with what the role does
