@@ -1,8 +1,9 @@
-import type { PickCandidate, PicksResponse } from '@pick-league/shared';
+import type { PickCandidate, PicksResponse, PowerCurve } from '@pick-league/shared';
 import { ConfidencePips } from '@pick-league/ui/components/confidence-pips';
 import { ConfidenceFilter } from '@pick-league/ui/components/filter-select';
 import { ChampionIcon } from '@pick-league/ui/components/game-icon';
 import { Notice } from '@pick-league/ui/components/notice';
+import { PowerCurveChart } from '@pick-league/ui/components/power-curve-chart';
 import {
   DeltaText,
   ReasonHeadline,
@@ -26,11 +27,52 @@ import {
   percent,
   ROLE_LABEL,
 } from '@pick-league/ui/lib/format';
-
-import { HammerIcon } from 'lucide-react';
+import { bandsText, candidateFits, duoHint } from '@pick-league/ui/lib/power';
+import { HammerIcon, Link2Icon } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { AppState } from '../../../core/app-state.ts';
 import type { StaticLookup } from '../hooks/use-app';
+
+/** The bot-lane partner already picked and what its curve suggests, when it suggests something. */
+interface Duo {
+  name: string;
+  iconUrl: string | undefined;
+  power: PowerCurve;
+  hint: NonNullable<ReturnType<typeof duoHint>>;
+}
+
+const STYLE_TAG = { early: 'Early', late: 'Scales' } as const;
+
+/** The partner's curve and the style it suggests. Explains: the picks keep their order. */
+function DuoCard({ duo }: { duo: Duo }) {
+  return (
+    <section
+      aria-label="Bot lane duo"
+      className="grid grid-cols-[minmax(0,240px)_minmax(0,1fr)] items-start gap-4 border-b border-border px-3 py-2.5"
+    >
+      <PowerCurveChart
+        curve={duo.power}
+        axis="level"
+        width={240}
+        toggle={false}
+        footnote={false}
+        title={{ name: duo.name, iconUrl: duo.iconUrl }}
+      />
+      <div className="flex min-w-0 flex-col gap-1.5 pt-1">
+        <span className="text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
+          Your duo
+        </span>
+        <p className="text-[13px] leading-snug">{duo.hint.text}.</p>
+        <p className="text-[11px] leading-snug text-muted-foreground">
+          Picks marked <Link2Icon aria-hidden="true" className="inline size-3.5 align-[-2px]" />
+          <span className="sr-only">"fits {duo.name}'s plan"</span> fit that plan. A style hint from
+          gold and XP curves: matching styles did not win more in the data, so the picks keep their
+          order.
+        </p>
+      </div>
+    </section>
+  );
+}
 
 function CandidateRow({
   rank,
@@ -39,6 +81,7 @@ function CandidateRow({
   mastery,
   previewing,
   open,
+  duo,
 }: {
   rank: number;
   candidate: PickCandidate;
@@ -46,9 +89,13 @@ function CandidateRow({
   mastery: AppState['mastery'];
   previewing: boolean;
   open: boolean;
+  duo: Duo | null;
 }) {
   const champ = lookup?.champion(candidate.championId);
   const name = champ?.name ?? `#${candidate.championId}`;
+  const power = candidate.power;
+  const style = power && power.bands.style !== 'even' ? power.bands.style : null;
+  const fits = duo && power ? candidateFits(power, duo.hint.wants) : false;
   return (
     <AccordionItem value={name} className="border-b border-border data-open:bg-card">
       <AccordionTrigger className="grid w-full grid-cols-[22px_44px_1fr_64px_80px_60px_16px] items-center gap-3 border-0 px-3 py-2 font-normal hover:bg-accent/60 hover:no-underline focus-visible:ring-0 focus-visible:outline-1 focus-visible:outline-ring">
@@ -60,8 +107,22 @@ function CandidateRow({
           mastery={mastery[candidate.championId]}
         />
         <span className="flex min-w-0 flex-col gap-1.5">
-          <span className="flex items-baseline gap-2">
+          <span className="flex min-w-0 items-baseline gap-2">
             <span className="truncate text-sm font-semibold">{name}</span>
+            {style && power && (
+              <span
+                className="shrink-0 text-[10px] tracking-wider text-muted-foreground uppercase"
+                title={`Power: ${bandsText(power.bands)} win-rate points`}
+              >
+                {STYLE_TAG[style]}
+              </span>
+            )}
+            {fits && duo && (
+              <span className="shrink-0 self-center text-primary" title={duo.hint.text}>
+                <Link2Icon aria-hidden="true" className="size-3.5" />
+                <span className="sr-only">fits {duo.name}'s plan</span>
+              </span>
+            )}
           </span>
           {!open && <ReasonHeadline reasons={candidate.reasons} />}
           <ReasonStrip reasons={candidate.reasons} />
@@ -82,6 +143,15 @@ function CandidateRow({
       </AccordionTrigger>
       <AccordionContent className="pt-0 pb-0">
         <div className="flex flex-col gap-3 pr-3 pb-3 pl-[81px]">
+          {power && (
+            <PowerCurveChart
+              curve={power}
+              axis="level"
+              width={360}
+              name={name}
+              overlay={duo ? { curve: duo.power, name: duo.name } : undefined}
+            />
+          )}
           <ReasonList reasons={candidate.reasons} />
           <div className="flex items-center gap-3">
             <Button
@@ -134,6 +204,15 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
       return map;
     });
   const hidden = (data?.candidates.length ?? 0) - shown.length;
+  const duo = useMemo<Duo | null>(() => {
+    for (const p of data?.partners ?? []) {
+      const champ = lookup?.champion(p.championId);
+      const name = champ?.name ?? `#${p.championId}`;
+      const hint = data ? duoHint({ name, role: p.role, power: p.power }, data.role) : null;
+      if (hint) return { name, iconUrl: champ?.iconUrl, power: p.power, hint };
+    }
+    return null;
+  }, [data, lookup]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -186,6 +265,7 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
             confidence filter to see all {data.candidates.length}.
           </p>
         )}
+        {duo && <DuoCard duo={duo} />}
         {data && shown.length > 0 && (
           <Accordion multiple value={openKeys} onValueChange={onOpenChange} aria-label="Picks">
             {shown.map(({ candidate: c, rank }) => (
@@ -197,6 +277,7 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
                 mastery={state.mastery}
                 previewing={previewId === c.championId}
                 open={openKeys.includes(nameOf(c.championId))}
+                duo={duo}
               />
             ))}
           </Accordion>

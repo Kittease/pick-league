@@ -1,11 +1,11 @@
 import { beforeEach, expect, test } from 'bun:test';
 import type { PickCandidate } from '@pick-league/shared';
 import { page, runAgent } from '@pick-league/ui/test/dom';
-import { act, render } from '@testing-library/react';
+import { act, render, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createAgent } from '@ui-sdk/react/agent';
 import type { AppState } from '../../../core/app-state.ts';
-import { type FakeBridge, fakeState, installFakeBridge } from '../test/fake-app';
+import { type FakeBridge, fakePowerCurve, fakeState, installFakeBridge } from '../test/fake-app';
 import { PicksPanel } from './picks-panel';
 
 const agent = createAgent();
@@ -96,4 +96,96 @@ test('an assistant opens a pick by its champion and previews its build', async (
   ]);
   expect(result.ok, result.error?.message).toBe(true);
   expect(bridge.previews).toEqual([902]);
+});
+
+function duoState(
+  role: 'UTILITY' | 'MIDDLE',
+  partnerStyle: 'early' | 'late' | 'even' = 'late',
+): AppState {
+  const state = fakeState();
+  return {
+    ...state,
+    picks: {
+      status: 'ok',
+      data: {
+        role,
+        patch: '99.1',
+        candidates: [
+          { ...candidate(901, 3), power: fakePowerCurve('early') },
+          { ...candidate(902, 2), power: fakePowerCurve('late') },
+          { ...candidate(903, 1), power: fakePowerCurve('even') },
+          candidate(904, 0.5),
+        ],
+        partners: [{ championId: 950, role: 'BOTTOM', power: fakePowerCurve(partnerStyle) }],
+      },
+    },
+  };
+}
+
+const duoCard = () => page().queryByRole('region', { name: 'Bot lane duo' });
+
+test('a support sees the hint of a scaling bot laner, with its curve', async () => {
+  render(<PicksPanel state={duoState('UTILITY')} lookup={null} />);
+  await act(async () => {});
+  const card = duoCard() as HTMLElement;
+  expect(card).toBeTruthy();
+  expect(card.textContent).toContain(
+    '#950 scales: a partner who keeps the early lane safe fits that plan',
+  );
+  expect(within(card).getByRole('img')).toBeTruthy();
+});
+
+test('no hint outside the bot lane, nor for an even partner', async () => {
+  const { unmount } = render(<PicksPanel state={duoState('MIDDLE')} lookup={null} />);
+  await act(async () => {});
+  expect(duoCard()).toBeNull();
+  expect(page().queryByText(/fits that plan/)).toBeNull();
+  unmount();
+  render(<PicksPanel state={duoState('UTILITY', 'even')} lookup={null} />);
+  await act(async () => {});
+  expect(duoCard()).toBeNull();
+});
+
+test('style tags and the fit marker, in the order the server gave', async () => {
+  render(<PicksPanel state={duoState('UTILITY')} lookup={null} />);
+  await act(async () => {});
+  const headers = page()
+    .getAllByRole('button')
+    .filter((b) => b.hasAttribute('aria-expanded'));
+  expect(headers.map((h) => h.textContent?.match(/#\d+/)?.[0])).toEqual([
+    '#901',
+    '#902',
+    '#903',
+    '#904',
+  ]);
+  const [early, late, even, none] = headers as [HTMLElement, HTMLElement, HTMLElement, HTMLElement];
+  expect(early.textContent).toContain('Early');
+  expect(late.textContent).toContain('Scales');
+  expect(even.textContent).not.toMatch(/Early|Scales/);
+  // A safe partner for a scaling bot laner: not weaker than the role early.
+  expect(early.textContent).toContain("fits #950's plan");
+  expect(late.textContent).not.toContain('fits');
+  expect(even.textContent).toContain("fits #950's plan");
+  expect(none.textContent).not.toContain('fits');
+});
+
+test('an open pick shows its curve with the partner dashed over it, and Tab reaches it', async () => {
+  render(<PicksPanel state={duoState('UTILITY')} lookup={null} />);
+  await act(async () => {});
+  const curve = page().getByRole('group', { name: /^#901 power curve/ });
+  expect(curve.querySelector('[data-slot="power-overlay"]')).toBeTruthy();
+  expect(curve.querySelector('[role="img"]')?.getAttribute('aria-label')).toStartWith(
+    'Stronger early',
+  );
+  const user = userEvent.setup();
+  const header = page()
+    .getAllByRole('button')
+    .find((b) => b.getAttribute('aria-expanded') === 'true') as HTMLElement;
+  header.focus();
+  await user.tab();
+  expect(document.activeElement).toBe(curve);
+  await user.tab();
+  expect(document.activeElement).toBe(
+    page().getByRole('button', { name: 'Preview build for #901' }),
+  );
 });

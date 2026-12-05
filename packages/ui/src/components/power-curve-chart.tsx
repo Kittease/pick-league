@@ -97,6 +97,7 @@ export function PowerCurveChart({
   curve,
   axis,
   title,
+  name,
   overlay,
   width = 300,
   toggle = true,
@@ -107,6 +108,8 @@ export function PowerCurveChart({
   /** 'level' needs `curve.byLevel`; minutes without it. */
   axis: PowerAxis;
   title?: { name: string; iconUrl?: string };
+  /** Whose curve it is, for its label when there is no title. */
+  name?: string;
   /** A partner's curve, dashed and without fill. */
   overlay?: { curve: PowerCurve; name: string };
   /** Width of the drawing; it shrinks with a narrower container, never grows. */
@@ -182,7 +185,9 @@ export function PowerCurveChart({
         <div className="flex min-h-7 items-center gap-2">
           {title && (
             <>
-              <GameIcon src={title.iconUrl} alt="" size={24} />
+              <span aria-hidden="true" className="shrink-0">
+                <GameIcon src={title.iconUrl} alt="" size={24} />
+              </span>
               <span className="min-w-0 truncate text-sm font-semibold">{title.name}</span>
             </>
           )}
@@ -227,7 +232,7 @@ export function PowerCurveChart({
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset groups form controls; this groups a drawing */}
       <div
         role="group"
-        aria-label={`${title ? `${title.name} power curve` : 'Power curve'}, arrow keys read each ${shown === 'level' ? 'level' : 'minute'}`}
+        aria-label={`${name ?? title?.name ?? 'Power'} power curve, arrow keys read each ${shown === 'level' ? 'level' : 'minute'}`}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: the arrow keys read the curve point by point
         tabIndex={0}
         className="relative outline-none focus-visible:ring-1 focus-visible:ring-ring"

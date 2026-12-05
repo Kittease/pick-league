@@ -1,5 +1,22 @@
+import type { PowerBands, PowerCurve } from '@pick-league/shared';
 import type { AppState, Settings } from '../../../core/app-state.ts';
 import type { UpdateState } from '../../../core/update.ts';
+
+/**
+ * A power curve of the given style, minute by minute: strong early then fading, weak early then
+ * scaling, or flat (pts/min / 100).
+ */
+export function fakePowerCurve(style: PowerBands['style']): PowerCurve {
+  const at = (m: number) =>
+    style === 'early' ? 0.008 - m * 0.0004 : style === 'late' ? -0.006 + m * 0.0004 : 0.0005;
+  const byMinute = Array.from({ length: 36 }, (_, m) => at(m));
+  const sum = (from: number, to: number) => byMinute.slice(from, to + 1).reduce((a, b) => a + b, 0);
+  return {
+    byMinute,
+    bands: { early: sum(0, 13), mid: sum(14, 23), late: sum(24, 35), style },
+    games: 4000,
+  };
+}
 
 /** App state with obviously fake values, for renderer component tests. */
 export function fakeState(settings: Partial<Settings> = {}): AppState {
