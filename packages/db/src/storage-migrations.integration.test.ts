@@ -649,6 +649,7 @@ describe.skipIf(!TEST_DATABASE_URL)('storage migrations on a populated database'
         'stats_lanes',
         'stats_participant_swaps',
         'stats_participants',
+        'stats_power_matches',
         'stats_quest_items',
       ]
         .map(
