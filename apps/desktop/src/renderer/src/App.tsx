@@ -16,19 +16,18 @@ import { useEffect, useRef, useState } from 'react';
 import type { AppState } from '../../core/app-state.ts';
 import { BuildPanel } from './components/build-panel';
 import { ChampSelectBoard } from './components/champ-select-board';
-import { LobbyPanel } from './components/lobby-panel';
 import { PicksPanel } from './components/picks-panel';
 import { PostGame, usePostGame } from './components/post-game';
 import { StatusBar } from './components/status-bar';
 import { useAutoView, type View, ViewNav } from './components/view-nav';
 import { type StaticLookup, useAppState, useStatic } from './hooks/use-app';
 
-type Tab = 'picks' | 'build' | 'lobby';
+type Tab = 'picks' | 'build';
 
 const PANEL = 'flex min-h-0 min-w-0 flex-1 outline-none';
 
 function isTab(value: string | null): value is Tab {
-  return value === 'picks' || value === 'build' || value === 'lobby';
+  return value === 'picks' || value === 'build';
 }
 
 function Waiting({
@@ -118,33 +117,35 @@ function ChampSelect({ state, lookup }: { state: AppState; lookup: StaticLookup 
     lastPreview.current = preview;
   }, [target]);
 
-  // The game starts: the lobby first.
-  const inGame = state.inGame;
-  const lastInGame = useRef(false);
-  useEffect(() => {
-    if (inGame && !lastInGame.current) setTab('lobby');
-    lastInGame.current = inGame;
-  }, [inGame]);
-
   if (!view) return null;
-  // In game: no picks, nothing to apply; the lobby, and the build that stays until the game ends.
-  const shown: Tab = inGame
-    ? tab === 'build'
-      ? 'build'
-      : 'lobby'
-    : tab === 'picks'
-      ? 'picks'
-      : 'build';
+  const inGame = state.inGame;
+  const board = (
+    <ChampSelectBoard
+      view={view}
+      lookup={lookup}
+      mastery={state.mastery}
+      inGame={inGame}
+      gameOver={state.gameOver}
+      lobby={state.lobby}
+      apiKey={apiDataKey(state)}
+    />
+  );
+  if (inGame) {
+    // In game: no tabs. The board holds the game; the build (kept from champion select) fills
+    // the rest. Stacked, the whole column scrolls so a short window still reaches the build.
+    return (
+      <div className="flex min-h-0 flex-1 max-[1319px]:flex-col max-[1319px]:overflow-y-auto tall:flex-col tall:overflow-y-auto">
+        {board}
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col max-[1319px]:min-h-[480px] tall:min-h-[480px]">
+          <BuildPanel state={state} lookup={lookup} />
+        </main>
+      </div>
+    );
+  }
+  const shown: Tab = tab === 'picks' ? 'picks' : 'build';
   return (
     <div className="flex min-h-0 flex-1 tall:flex-col">
-      <ChampSelectBoard
-        view={view}
-        lookup={lookup}
-        mastery={state.mastery}
-        inGame={inGame}
-        gameOver={state.gameOver}
-        apiKey={apiDataKey(state)}
-      />
+      {board}
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <Tabs
           value={shown}
@@ -152,20 +153,14 @@ function ChampSelect({ state, lookup }: { state: AppState; lookup: StaticLookup 
           className="min-h-0 flex-1 gap-0"
         >
           <TabsList variant="line" className="mx-3 mt-2">
-            {!inGame && <TabsTrigger value="picks">Picks</TabsTrigger>}
-            {inGame && <TabsTrigger value="lobby">Lobby</TabsTrigger>}
+            <TabsTrigger value="picks">Picks</TabsTrigger>
             <TabsTrigger value="build">
               Build
-              {!inGame && target && !target.preview && (
-                <span className="size-1.5 rounded-full bg-primary" />
-              )}
+              {target && !target.preview && <span className="size-1.5 rounded-full bg-primary" />}
             </TabsTrigger>
           </TabsList>
           <TabsContent value="picks" className={cn(PANEL, 'flex-col')}>
             <PicksPanel state={state} lookup={lookup} />
-          </TabsContent>
-          <TabsContent value="lobby" className={cn(PANEL, 'flex-col')}>
-            <LobbyPanel view={view} lobby={state.lobby} lookup={lookup} gameOver={state.gameOver} />
           </TabsContent>
           <TabsContent value="build" className={cn(PANEL, 'flex-col')}>
             <BuildPanel state={state} lookup={lookup} />
