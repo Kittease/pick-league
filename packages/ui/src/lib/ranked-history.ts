@@ -73,6 +73,24 @@ export function rankAtGameText(rank: HistoryRankAtGame | null): string {
   return rank.wins + rank.losses > 0 ? `${short} · ${Math.round(rank.winRate * 100)}%` : short;
 }
 
+/**
+ * A player's rank at the game in two parts, for a tier pill and the text after it: `G2` + `54%`,
+ * `M 312` + `61%`; `Unranked` or `—` (unknown) with no pill.
+ */
+export function rankAtGameParts(rank: HistoryRankAtGame | null): {
+  pill: string | null;
+  tier: SoloTier | null;
+  rest: string | null;
+} {
+  if (!rank) return { pill: null, tier: null, rest: '—' };
+  if (!rank.tier) return { pill: null, tier: null, rest: 'Unranked' };
+  const pill = isApex(rank.tier)
+    ? `${TIER_SHORT[rank.tier]} ${rank.lp}`
+    : rankShort({ tier: rank.tier, division: rank.division });
+  const rest = rank.wins + rank.losses > 0 ? `${Math.round(rank.winRate * 100)}%` : null;
+  return { pill, tier: rank.tier, rest };
+}
+
 /** `▲ 21 LP`, `▼ 18 LP`, `= 0 LP`. */
 export function lpDeltaText(delta: number): string {
   return `${delta > 0 ? '▲' : delta < 0 ? '▼' : '='} ${Math.abs(delta)} LP`;
@@ -99,7 +117,7 @@ export function lpLine(lp: HistoryLp): {
   if (lp.kind === 'exact') return { text: lpDeltaText(lp.delta), tone, badge, tooltip: null };
   const games = lp.games ?? 0;
   return {
-    text: `${signedLp(lp.delta)} over ${games} games`,
+    text: `${signedLp(lp.delta)} over ${games}`,
     tone,
     badge,
     tooltip: `${signedLp(lp.delta)} over ${games} games: PickLeague saw your rank before and after them, not between them`,
@@ -115,6 +133,35 @@ export function durationText(seconds: number): string {
 /** `(K + A) / D`, to two decimals; `Perfect` without deaths. */
 export function kdaRatio(kills: number, deaths: number, assists: number): string {
   return deaths === 0 ? 'Perfect' : ((kills + assists) / deaths).toFixed(2);
+}
+
+/** How a KDA ratio reads: `great` from 5 (and without deaths), `good` from 3. */
+export function kdaTone(
+  kills: number,
+  deaths: number,
+  assists: number,
+): 'great' | 'good' | 'plain' {
+  if (deaths === 0) return kills + assists > 0 ? 'great' : 'plain';
+  const ratio = (kills + assists) / deaths;
+  return ratio >= 5 ? 'great' : ratio >= 3 ? 'good' : 'plain';
+}
+
+/** Kill participation: the player's kills and assists over their team's kills, `38%`. */
+export function killParticipation(
+  player: { teamId: number; kills: number; assists: number },
+  participants: readonly { teamId: number; kills: number }[],
+): string {
+  const teamKills = participants
+    .filter((p) => p.teamId === player.teamId)
+    .reduce((sum, p) => sum + p.kills, 0);
+  return teamKills > 0
+    ? `${Math.round(((player.kills + player.assists) / teamKills) * 100)}%`
+    : '0%';
+}
+
+/** `14.5k` (gold totals). */
+export function thousands(value: number): string {
+  return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value);
 }
 
 export function csPerMinute(cs: number, durationS: number): string {

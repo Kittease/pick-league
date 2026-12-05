@@ -171,7 +171,7 @@ test('rank cards, games with their LP, and the next page on demand', async () =>
   const user = userEvent.setup();
   await user.click(page().getByRole('button', { name: 'Load more games' }));
   await waitFor(() => expect(games.children).toHaveLength(3));
-  expect(games.textContent).toContain('+42 LP over 3 games');
+  expect(games.textContent).toContain('+42 LP over 3');
   expect(asked).toEqual([{ queue: '420' }, { queue: '420', before: 'EUW1_2' }]);
   expect(page().queryByRole('button', { name: 'Load more games' })).toBeNull();
 });
@@ -213,6 +213,38 @@ test('a game expands into one table per team, with the ranks at the time and vis
   expect(
     within(blue).getByRole('meter', { name: 'Damage to champions of Fake Player 5' }),
   ).toBeTruthy();
+});
+
+test('the blue team is always first, also when the user played on the red side', async () => {
+  // The user on red, and the participants listed red first: the order must not follow either.
+  const participants = Array.from({ length: 10 }, (_, i) => {
+    const id = i + 1;
+    return participant(id, { me: id === 7, teamId: id <= 5 ? 200 : 100, win: id > 5 });
+  });
+  const onRed = game(1, {
+    win: false,
+    me: participants[6] as HistoryParticipant,
+    participants,
+  });
+  const { data } = fakeData({
+    '420:': { player: PLAYER, games: [onRed], nextBefore: null, sync: DONE },
+  });
+  renderPage(data);
+  const games = await page().findByRole('list', { name: 'Games' });
+  const columns = within(games)
+    .getAllByRole('list')
+    .map((l) => l.getAttribute('aria-label'));
+  expect(columns).toEqual(['Blue team', 'Red team']);
+  expect(within(games).getByRole('list', { name: 'Blue team' }).textContent).toContain(
+    'Fake Player 7',
+  );
+
+  await userEvent.setup().click(within(games).getByRole('button', { name: 'Game details' }));
+  await page().findByRole('table', { name: 'Victory (Blue Team)' });
+  const tables = page()
+    .getAllByRole('table')
+    .map((t) => t.getAttribute('aria-label'));
+  expect(tables).toEqual(['Victory (Blue Team)', 'Defeat (Red Team)']);
 });
 
 test('without a known account, it says how to get one', () => {

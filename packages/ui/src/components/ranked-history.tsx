@@ -37,12 +37,15 @@ import {
   durationText,
   HISTORY_QUEUE_NAME,
   kdaRatio,
+  kdaTone,
+  killParticipation,
   lpGrid,
   lpLine,
-  rankAtGameText,
+  rankAtGameParts,
   rankName,
   rankText,
   seriesChange,
+  thousands,
   winRateText,
 } from '@pick-league/ui/lib/ranked-history';
 import type { StaticLookup } from '@pick-league/ui/lib/static-lookup';
@@ -210,7 +213,9 @@ export function RankedHistoryPage({
   const readsKey = `${dataKey}|${refresh}`;
   const fetching = registration === 'asking' || registration === 'pending' || isActive(sync);
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+    // The page is a container: from 880 px the rank cards are a sticky column beside the games,
+    // below it they sit side by side above them. `min-w-0` all the way down: never a sideways scroll.
+    <div className="@container/page flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
       <header className="flex flex-wrap items-baseline gap-x-2 gap-y-1 px-4 pt-3">
         <h1 className="text-lg font-semibold">
           {player.gameName}
@@ -219,7 +224,7 @@ export function RankedHistoryPage({
         <span className="text-xs text-muted-foreground">{player.platform}</span>
         {sync?.state === 'season' && <SeasonProgress sync={sync} />}
       </header>
-      <div className="flex flex-wrap items-start gap-3 p-3">
+      <div className="flex min-w-0 flex-col gap-3 p-3 @min-[880px]/page:flex-row @min-[880px]/page:items-start">
         <RankColumn
           api={api}
           player={player}
@@ -227,7 +232,7 @@ export function RankedHistoryPage({
           fetching={fetching}
           onSync={setSync}
         />
-        <section aria-label="Match History" className="flex min-w-0 flex-1 basis-96 flex-col gap-2">
+        <section aria-label="Match History" className="flex min-w-0 flex-1 flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xs font-semibold tracking-widest uppercase">Match History</h2>
             <SegmentedControl<HistoryQueue>
@@ -274,7 +279,7 @@ function SeasonProgress({ sync }: { sync: HistorySync }) {
       <div className="flex justify-between text-xs text-muted-foreground">
         <ProgressLabel>Fetching this season's games</ProgressLabel>
         {total ? (
-          <span className="num">
+          <span className="tabular-nums">
             {Math.min(sync.games, total)} / {total}
           </span>
         ) : null}
@@ -345,7 +350,10 @@ function RankColumn({
     if (sync) report.current(sync);
   }, [sync]);
   return (
-    <aside aria-label="Ranks" className="flex w-full flex-col gap-3 sm:w-72">
+    <aside
+      aria-label="Ranks"
+      className="grid grid-cols-2 items-start gap-3 @min-[880px]/page:sticky @min-[880px]/page:top-3 @min-[880px]/page:flex @min-[880px]/page:w-72 @min-[880px]/page:items-stretch @min-[880px]/page:shrink-0 @min-[880px]/page:flex-col"
+    >
       {[420, 440].map((queueId) => (
         <RankCard
           key={queueId}
@@ -371,7 +379,7 @@ function RankCard({
   const current = ranks?.current ?? null;
   const change = ranks ? seriesChange(ranks.series) : null;
   return (
-    <Collapsible defaultOpen className="border border-border bg-card">
+    <Collapsible defaultOpen className="min-w-0 border border-border bg-card">
       <CollapsibleTrigger className="group flex w-full items-center justify-between px-3 py-2 text-xs font-semibold tracking-widest uppercase outline-none hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-ring">
         {name}
         <ChevronDownIcon
@@ -385,7 +393,7 @@ function RankCard({
             <TierBadge tier={current.tier} />
             <div className="flex flex-col">
               <span className="font-semibold">{rankName(current)}</span>
-              <span className="num text-xs text-muted-foreground">
+              <span className="text-xs text-muted-foreground tabular-nums">
                 {current.lp} LP · {current.wins}W {current.losses}L ·{' '}
                 {winRateText(current.wins, current.losses)}
               </span>
@@ -404,7 +412,7 @@ function RankCard({
             Last {change.games} {change.games === 1 ? 'game' : 'games'}{' '}
             <span
               className={cn(
-                'num font-semibold',
+                'font-semibold tabular-nums',
                 change.delta > 0 ? 'text-up' : change.delta < 0 ? 'text-down' : 'text-foreground',
               )}
             >
@@ -412,7 +420,13 @@ function RankCard({
             </span>
           </p>
         )}
-        {ranks && ranks.series.length >= 2 && <LpChart queueName={name} series={ranks.series} />}
+        {ranks && ranks.series.length >= 2 ? (
+          <LpChart queueName={name} series={ranks.series} />
+        ) : (
+          !loading && (
+            <p className="text-xs text-muted-foreground">The LP graph fills in as you play.</p>
+          )
+        )}
       </CollapsibleContent>
     </Collapsible>
   );
@@ -456,7 +470,8 @@ export function LpChart({
   };
 
   return (
-    <div className="flex flex-col gap-1">
+    // The graph keeps the size it has in the column when the cards sit above the games, full width.
+    <div className="flex w-full max-w-80 flex-col gap-1">
       <div className="relative">
         <svg
           role="img"
@@ -527,7 +542,7 @@ export function LpChart({
             className="pointer-events-none absolute top-0 flex -translate-x-1/2 flex-col bg-popover px-2 py-1 text-[11px] whitespace-nowrap text-popover-foreground shadow-md ring-1 ring-foreground/10"
             style={{ left: `${(x(hover) / CHART.width) * 100}%` }}
           >
-            <strong className="num">{pointLabel(shown)}</strong>
+            <strong className="tabular-nums">{pointLabel(shown)}</strong>
             <span className="text-muted-foreground">
               {shown.matchId ? 'after a game' : 'LP adjustment'} · {timeAgo(shown.at)}
             </span>
@@ -553,7 +568,7 @@ export function LpChart({
               {series.map((p) => (
                 <tr key={`${p.at}-${p.matchId ?? 'adjustment'}`}>
                   <td>{timeAgo(p.at)}</td>
-                  <td className="num">{pointLabel(p)}</td>
+                  <td className="tabular-nums">{pointLabel(p)}</td>
                   <td className="text-right text-muted-foreground">
                     {p.matchId ? 'game' : 'adjustment'}
                   </td>
@@ -836,25 +851,75 @@ function GameList({
   );
 }
 
-function outcome(game: HistoryGame): { label: string; className: string } {
-  if (game.remake) return { label: 'Remake', className: 'text-muted-foreground' };
-  return game.win
-    ? { label: 'Win', className: 'text-up' }
-    : { label: 'Loss', className: 'text-down' };
+type Result = 'win' | 'loss' | 'remake';
+
+function resultOf(game: HistoryGame): Result {
+  return game.remake ? 'remake' : game.win ? 'win' : 'loss';
 }
+
+/** The result's colours: a strip on the card's left edge, a faint tint of the card, its text. */
+const RESULT_STYLE: Record<
+  Result,
+  { label: string; strip: string; tint: string; text: string; trigger: string }
+> = {
+  win: {
+    label: 'Win',
+    strip: 'border-l-up',
+    tint: 'bg-up/8',
+    text: 'text-up',
+    trigger: 'bg-up/12 text-up hover:bg-up/25',
+  },
+  loss: {
+    label: 'Loss',
+    strip: 'border-l-down',
+    tint: 'bg-down/8',
+    text: 'text-down',
+    trigger: 'bg-down/12 text-down hover:bg-down/25',
+  },
+  remake: {
+    label: 'Remake',
+    strip: 'border-l-muted-foreground/50',
+    tint: 'bg-card',
+    text: 'text-muted-foreground',
+    trigger: 'bg-secondary/60 text-muted-foreground hover:bg-secondary',
+  },
+};
+
+/** Blue side (100) first and red side (200) second, in every game whichever side the user was on. */
+const TEAMS = [
+  { id: 100, name: 'Blue', bar: 'bg-[#5ba4e5]', text: 'text-[#5ba4e5]' },
+  { id: 200, name: 'Red', bar: 'bg-[#e2555f]', text: 'text-[#e2555f]' },
+] as const;
+
+const KDA_TONE = { great: 'text-gold', good: 'text-up', plain: 'text-muted-foreground' } as const;
+
+/** Tier colours of the pills that show a player's rank at the game. */
+const TIER_PILL: Record<SoloTier, string> = {
+  IRON: 'border-[#8a8079]/60 text-[#a99f97]',
+  BRONZE: 'border-[#a8704f]/60 text-[#c98d69]',
+  SILVER: 'border-[#93a3ad]/60 text-[#b4c2ca]',
+  GOLD: 'border-gold/60 text-gold',
+  PLATINUM: 'border-[#4fb3a9]/60 text-[#64c8be]',
+  EMERALD: 'border-[#3fb370]/60 text-[#52c785]',
+  DIAMOND: 'border-[#6f8ef0]/60 text-[#8ea7f5]',
+  MASTER: 'border-[#b06fe0]/60 text-[#c38ced]',
+  GRANDMASTER: 'border-[#e0595f]/60 text-[#ec7a7f]',
+  CHALLENGER: 'border-[#7fd3f0]/60 text-[#9fe0f5]',
+};
 
 function LpLine({ game }: { game: HistoryGame }) {
   const line = lpLine(game.lp);
-  if (!line) return null;
+  // No LP known: the line keeps its place, so the result sits at the same height in every card.
+  if (!line) return <span aria-hidden="true" className="h-4" />;
   const tone =
     line.tone === 'up' ? 'text-up' : line.tone === 'down' ? 'text-down' : 'text-muted-foreground';
   return (
-    <span className="flex items-center gap-1.5 text-xs">
+    <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
       {line.tooltip ? (
         <Tooltip>
           <TooltipTrigger
             className={cn(
-              'num text-left font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'truncate text-left font-semibold tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring',
               tone,
             )}
           >
@@ -863,12 +928,12 @@ function LpLine({ game }: { game: HistoryGame }) {
           <TooltipContent>{line.tooltip}</TooltipContent>
         </Tooltip>
       ) : (
-        <span className={cn('num font-semibold', tone)}>{line.text}</span>
+        <span className={cn('font-semibold tabular-nums', tone)}>{line.text}</span>
       )}
       {line.badge && (
         <span
           className={cn(
-            'num border px-1 text-[10px] font-semibold',
+            'border px-1 text-[10px] leading-3.5 font-semibold tabular-nums',
             line.badge.startsWith('▲') ? 'border-up/50 text-up' : 'border-down/50 text-down',
           )}
         >
@@ -913,19 +978,51 @@ function Loadout({
   );
 }
 
+/** A champion icon with the level it ended the game at, pinned on its corner. */
+function ChampionLevel({
+  championId,
+  level,
+  lookup,
+  size,
+}: {
+  championId: number;
+  level: number;
+  lookup: StaticLookup | null;
+  size: number;
+}) {
+  const champ = lookup?.champion(championId);
+  return (
+    <span className="relative shrink-0">
+      <GameIcon src={champ?.iconUrl} alt={champ?.name ?? 'Champion'} size={size} />
+      <span
+        title={`Level ${level}`}
+        className={cn(
+          'absolute right-0 bottom-0 bg-background/90 text-center font-semibold tabular-nums',
+          size >= 40 ? 'min-w-4.5 px-0.5 text-[11px] leading-4' : 'min-w-3.5 text-[9px] leading-3',
+        )}
+      >
+        {level}
+      </span>
+    </span>
+  );
+}
+
 const ITEM_SLOTS = ['item0', 'item1', 'item2', 'item3', 'item4', 'item5', 'item6'] as const;
 
+/** The seven slots, empty ones drawn as empty squares; `className` sets the grid's columns. */
 function Items({
   items,
   lookup,
   size,
+  className,
 }: {
   items: readonly number[];
   lookup: StaticLookup | null;
   size: number;
+  className?: string;
 }) {
   return (
-    <span className="flex shrink-0 gap-0.5">
+    <span className={cn('grid w-max gap-0.5', className)}>
       {ITEM_SLOTS.map((slot, i) => {
         const id = items[i] ?? 0;
         const item = lookup?.item(id);
@@ -934,7 +1031,7 @@ function Items({
         ) : (
           <span
             key={slot}
-            className="shrink-0 bg-secondary"
+            className="shrink-0 bg-secondary/70"
             style={{ width: size, height: size }}
           />
         );
@@ -947,77 +1044,110 @@ function riotName(p: HistoryParticipant): string {
   return p.gameName ?? 'Unknown player';
 }
 
-function GameCard({ game, lookup }: { game: HistoryGame; lookup: StaticLookup | null }) {
+function visionLabel(p: HistoryParticipant): string {
+  return `Vision score ${p.visionScore}; ${p.wardsPlaced} wards placed, ${p.controlWardsPlaced} control wards placed, ${p.wardsKilled} wards destroyed`;
+}
+
+/*
+ * The game card's one column template per width of the card itself (it is its own container, so
+ * the card looks the same in the history and after a game): every card puts the same element at
+ * the same x whatever the names. Narrow: two rows. From 560 px: one row of fixed tracks, the free
+ * space before the expand strip. From 900 px: the ten players right after the items, at most
+ * 320 px wide, so a wide window spreads nothing apart.
+ */
+const CARD_GRID = cn(
+  'grid min-h-24 gap-x-3',
+  "grid-cols-[112px_104px_minmax(0,1fr)_28px] [grid-template-areas:'meta_champ_score_exp'_'stats_items_items_exp']",
+  "@min-[560px]:h-24 @min-[560px]:grid-cols-[112px_104px_112px_120px_102px_minmax(0,1fr)_28px] @min-[560px]:[grid-template-areas:'meta_champ_score_stats_items_._exp']",
+  "@min-[900px]:grid-cols-[112px_104px_112px_120px_102px_minmax(240px,320px)_minmax(0,1fr)_28px] @min-[900px]:[grid-template-areas:'meta_champ_score_stats_items_players_._exp']",
+);
+
+/**
+ * One ranked game: result, LP, champion, score, stats, items and the ten players, expanding into
+ * both teams' tables. Exported for the desktop's view of the game just played.
+ */
+export function GameCard({
+  game,
+  lookup,
+  defaultOpen = false,
+}: {
+  game: HistoryGame;
+  lookup: StaticLookup | null;
+  defaultOpen?: boolean;
+}) {
   const me = game.me;
-  const champ = lookup?.champion(me.championId);
-  const result = outcome(game);
-  const teams = [100, 200].map((teamId) => game.participants.filter((p) => p.teamId === teamId));
+  const result = resultOf(game);
+  const style = RESULT_STYLE[result];
+  const tone = kdaTone(me.kills, me.deaths, me.assists);
   return (
     <Collapsible
-      className={cn(
-        'border-l-4 border-y border-r border-border bg-card',
-        game.remake ? 'border-l-muted-foreground/40' : game.win ? 'border-l-up' : 'border-l-down',
-      )}
+      defaultOpen={defaultOpen}
+      className={cn('@container border border-l-[5px] border-border', style.strip, style.tint)}
     >
-      <div className="flex flex-wrap items-center gap-3 p-2">
-        <div className="flex w-36 shrink-0 flex-col gap-0.5">
-          <span className="text-xs font-semibold">
+      <div className={CARD_GRID}>
+        <div className="flex min-w-0 flex-col justify-center gap-0.5 py-2 pl-2.5 text-[11px] leading-4 [grid-area:meta]">
+          <span className="truncate text-xs font-semibold">
             {HISTORY_QUEUE_NAME[game.queueId] ?? 'Ranked'}
           </span>
-          <span className="text-[11px] text-muted-foreground">{timeAgo(game.startedAt)}</span>
+          <span className="truncate text-muted-foreground">{timeAgo(game.startedAt)}</span>
           <LpLine game={game} />
-          <span className="text-[11px]">
-            <span className={cn('font-semibold uppercase', result.className)}>{result.label}</span>{' '}
-            <span className="num text-muted-foreground">{durationText(game.durationS)}</span>
-          </span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="relative">
-            <GameIcon src={champ?.iconUrl} alt={champ?.name ?? 'Champion'} size={44} />
-            <span className="num absolute -right-1 -bottom-1 bg-background px-1 text-[10px] font-semibold">
-              {me.champLevel}
+          <span className="whitespace-nowrap">
+            <span className={cn('font-semibold uppercase', style.text)}>{style.label}</span>{' '}
+            <span className="text-muted-foreground tabular-nums">
+              {durationText(game.durationS)}
             </span>
           </span>
-          <Loadout p={me} lookup={lookup} size={20} />
         </div>
-        <div className="flex w-24 shrink-0 flex-col">
-          <span className="num text-sm font-semibold">
-            {me.kills} / <span className="text-down">{me.deaths}</span> / {me.assists}
+        <div className="flex items-center gap-1.5 [grid-area:champ]">
+          <ChampionLevel
+            championId={me.championId}
+            level={me.champLevel}
+            lookup={lookup}
+            size={48}
+          />
+          <Loadout p={me} lookup={lookup} size={22} />
+        </div>
+        <div className="flex min-w-0 flex-col justify-center whitespace-nowrap [grid-area:score]">
+          <span className="text-[15px] font-semibold tabular-nums">
+            {me.kills} <span className="text-muted-foreground">/</span>{' '}
+            <span className="text-down">{me.deaths}</span>{' '}
+            <span className="text-muted-foreground">/</span> {me.assists}
           </span>
-          <span className="num text-[11px] text-muted-foreground">
+          <span className={cn('text-[11px] font-semibold tabular-nums', KDA_TONE[tone])}>
             {kdaRatio(me.kills, me.deaths, me.assists)} KDA
           </span>
-          <span className="num text-[11px] text-muted-foreground">
-            {me.cs} CS ({csPerMinute(me.cs, game.durationS)})
+        </div>
+        <div className="flex min-w-0 flex-col justify-center pb-2 pl-2.5 text-[11px] leading-4 whitespace-nowrap text-muted-foreground tabular-nums [grid-area:stats] @min-[560px]:p-0">
+          <span>
+            P/Kill{' '}
+            <span className="text-foreground">{killParticipation(me, game.participants)}</span>
           </span>
-          <span className="num text-[11px] text-muted-foreground">Vision {me.visionScore}</span>
+          <span>
+            CS <span className="text-foreground">{me.cs}</span> (
+            {csPerMinute(me.cs, game.durationS)})
+          </span>
+          <Tooltip>
+            <TooltipTrigger
+              aria-label={visionLabel(me)}
+              className="w-max text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Vision <span className="text-foreground">{me.visionScore}</span>
+            </TooltipTrigger>
+            <TooltipContent>
+              {me.wardsPlaced} placed · {me.controlWardsPlaced} control · {me.wardsKilled} destroyed
+            </TooltipContent>
+          </Tooltip>
         </div>
-        <Items items={me.items} lookup={lookup} size={24} />
-        <div className="ml-auto grid grid-cols-2 gap-x-3 gap-y-0.5">
-          {teams.map((team, t) => (
-            <ul key={t === 0 ? 'blue' : 'red'} className="flex flex-col gap-0.5">
-              {team.map((p) => {
-                const c = lookup?.champion(p.championId);
-                return (
-                  <li key={p.participantId} className="flex items-center gap-1 text-[11px]">
-                    <GameIcon src={c?.iconUrl} alt={c?.name ?? 'Champion'} size={16} />
-                    <span
-                      className={cn(
-                        'max-w-24 truncate',
-                        p.me ? 'font-bold' : 'text-muted-foreground',
-                      )}
-                    >
-                      {riotName(p)}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          ))}
+        <div className="flex items-center pb-2 [grid-area:items] @min-[560px]:p-0">
+          <Items items={me.items} lookup={lookup} size={24} className="grid-cols-4" />
         </div>
+        <PlayerColumns game={game} lookup={lookup} />
         <CollapsibleTrigger
           aria-label="Game details"
-          className="group grid size-7 shrink-0 place-items-center self-stretch text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className={cn(
+            'group grid place-items-center outline-none [grid-area:exp] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+            style.trigger,
+          )}
         >
           <ChevronDownIcon
             aria-hidden="true"
@@ -1025,14 +1155,67 @@ function GameCard({ game, lookup }: { game: HistoryGame; lookup: StaticLookup | 
           />
         </CollapsibleTrigger>
       </div>
-      <CollapsibleContent className="flex flex-col gap-2 border-t border-border p-2">
-        {teams.map((team) => (
-          <TeamTable key={team[0]?.teamId ?? 'team'} game={game} team={team} lookup={lookup} />
-        ))}
+      <CollapsibleContent className="grid gap-2 border-t border-border bg-background/40 p-2 @min-[1320px]:grid-cols-2">
+        <TeamTable game={game} team={TEAMS[0]} lookup={lookup} />
+        <TeamTotals game={game} />
+        <TeamTable game={game} team={TEAMS[1]} lookup={lookup} />
       </CollapsibleContent>
     </Collapsible>
   );
 }
+
+/** The ten players in two fixed columns of five, blue left and red right; the user in bold. */
+function PlayerColumns({ game, lookup }: { game: HistoryGame; lookup: StaticLookup | null }) {
+  return (
+    <div className="hidden min-w-0 grid-cols-2 gap-x-3 self-center [grid-area:players] @min-[900px]:grid">
+      {TEAMS.map((team) => (
+        <ul
+          key={team.id}
+          aria-label={`${team.name} team`}
+          className="flex min-w-0 flex-col gap-0.5"
+        >
+          {game.participants
+            .filter((p) => p.teamId === team.id)
+            .map((p) => {
+              const c = lookup?.champion(p.championId);
+              return (
+                <li key={p.participantId} className="flex h-4 min-w-0 items-center gap-1.5">
+                  <GameIcon src={c?.iconUrl} alt={c?.name ?? 'Champion'} size={16} />
+                  <span
+                    className={cn(
+                      'truncate text-[11px] leading-4',
+                      p.me ? 'font-bold text-foreground' : 'text-muted-foreground',
+                    )}
+                  >
+                    {riotName(p)}
+                  </span>
+                </li>
+              );
+            })}
+        </ul>
+      ))}
+    </div>
+  );
+}
+
+function RankAtGame({ rank }: { rank: HistoryParticipant['rankAtGame'] }) {
+  const { pill, tier, rest } = rankAtGameParts(rank);
+  return (
+    <span className="flex items-center gap-1 text-[10px] leading-3.5 whitespace-nowrap text-muted-foreground tabular-nums">
+      {pill && tier && (
+        <span className={cn('border px-1 font-semibold', TIER_PILL[tier])}>{pill}</span>
+      )}
+      {pill && rest ? ' · ' : null}
+      {rest}
+    </span>
+  );
+}
+
+/*
+ * The fixed tracks of a team table, the same in both tables so their columns line up. Each table
+ * is its own container: the items fit one row from 720 px, gold and wards show from 640 px.
+ */
+const WIDE_ONLY = 'hidden @min-[640px]:table-cell';
 
 function TeamTable({
   game,
@@ -1040,101 +1223,185 @@ function TeamTable({
   lookup,
 }: {
   game: HistoryGame;
-  team: HistoryParticipant[];
+  team: (typeof TEAMS)[number];
   lookup: StaticLookup | null;
 }) {
-  const first = team[0];
+  const players = game.participants.filter((p) => p.teamId === team.id);
+  const first = players[0];
   if (!first) return null;
   const maxDamage = Math.max(1, ...game.participants.map((p) => p.damageToChampions));
-  const title = `${game.remake ? 'Remake' : first.win ? 'Victory' : 'Defeat'} (${first.teamId === 100 ? 'Blue' : 'Red'} Team)`;
+  const outcomeText = game.remake ? 'Remake' : first.win ? 'Victory' : 'Defeat';
+  const title = `${outcomeText} (${team.name} Team)`;
+  const kills = players.reduce((sum, p) => sum + p.kills, 0);
+  const gold = players.reduce((sum, p) => sum + p.goldEarned, 0);
+  const th = 'px-1 pb-1 text-[10px] font-normal tracking-wide text-muted-foreground uppercase';
   return (
-    <table className="w-full table-fixed text-[11px]">
-      <caption
-        className={cn(
-          'pb-1 text-left text-xs font-semibold',
-          game.remake ? 'text-muted-foreground' : first.win ? 'text-up' : 'text-down',
-        )}
-      >
-        {title}
-      </caption>
-      <thead className="text-muted-foreground">
-        <tr>
-          <th className="w-14 text-left font-normal">Champion</th>
-          <th className="w-10 text-left font-normal">Spells</th>
-          <th className="w-32 text-left font-normal">Player</th>
-          <th className="w-14 text-left font-normal">KDA</th>
-          <th className="w-24 text-left font-normal">Damage</th>
-          <th className="w-14 text-right font-normal">Gold</th>
-          <th className="w-10 text-right font-normal">CS</th>
-          <th className="w-20 pl-2 text-left font-normal">Vision</th>
-          <th className="w-36 text-left font-normal">Items</th>
-        </tr>
-      </thead>
-      <tbody>
-        {team.map((p) => {
-          const c = lookup?.champion(p.championId);
-          return (
-            <tr key={p.participantId} className={cn(p.me && 'bg-primary/10')}>
-              <td className="py-0.5">
-                <span className="flex items-center gap-1">
-                  <GameIcon src={c?.iconUrl} alt={c?.name ?? 'Champion'} size={24} />
-                  <span className="num">{p.champLevel}</span>
-                </span>
-              </td>
-              <td>
-                <Loadout p={p} lookup={lookup} size={12} />
-              </td>
-              <td className="max-w-32">
-                <span className={cn('block truncate', p.me && 'font-bold')}>{riotName(p)}</span>
-                <span className="num block text-muted-foreground">
-                  {rankAtGameText(p.rankAtGame)}
-                </span>
-              </td>
-              <td className="num">
-                {p.kills}/{p.deaths}/{p.assists}
-                <span className="block text-muted-foreground">
-                  {kdaRatio(p.kills, p.deaths, p.assists)}
-                </span>
-              </td>
-              <td className="w-24">
-                <Meter
-                  value={p.damageToChampions}
-                  max={maxDamage}
-                  aria-label={`Damage to champions of ${riotName(p)}`}
-                  format={{ style: 'decimal' }}
-                  className="flex flex-col gap-0.5"
-                >
-                  <span className="num">{p.damageToChampions.toLocaleString()}</span>
-                  <MeterTrack className="h-1.5 w-20 bg-secondary">
-                    <MeterIndicator className="h-full w-(--meter-value) bg-primary" />
-                  </MeterTrack>
-                </Meter>
-              </td>
-              <td className="num text-right">{p.goldEarned.toLocaleString()}</td>
-              <td className="num text-right">{p.cs}</td>
-              <td className="pl-2">
-                <Tooltip>
-                  <TooltipTrigger
-                    aria-label={`Vision score ${p.visionScore}; ${p.wardsPlaced} wards placed, ${p.controlWardsPlaced} control wards placed, ${p.wardsKilled} wards destroyed`}
-                    className="num flex flex-col items-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    <div className="@container min-w-0">
+      <table aria-label={title} className="w-full table-fixed border-collapse text-[11px]">
+        <caption className="pb-1">
+          <span className="flex items-baseline justify-between gap-2 px-1">
+            <span
+              className={cn(
+                'text-xs font-semibold',
+                game.remake ? 'text-muted-foreground' : first.win ? 'text-up' : 'text-down',
+              )}
+            >
+              {outcomeText} <span className={cn('font-normal', team.text)}>({team.name} Team)</span>
+            </span>
+            <span className="text-[11px] text-muted-foreground tabular-nums">
+              <span className="text-foreground">{kills}</span> kills ·{' '}
+              <span className="text-foreground">{thousands(gold)}</span> gold
+            </span>
+          </span>
+        </caption>
+        <colgroup>
+          <col className="w-[72px]" />
+          <col />
+          <col className="w-[72px]" />
+          <col className="w-[104px]" />
+          <col className="hidden w-14 @min-[640px]:table-column" />
+          <col className="w-14" />
+          <col className="hidden w-16 @min-[640px]:table-column" />
+          <col className="w-[94px] @min-[720px]:w-[160px]" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th className={cn(th, 'text-left')}>Champion</th>
+            <th className={cn(th, 'text-left')}>Player</th>
+            <th className={cn(th, 'text-left')}>KDA</th>
+            <th className={cn(th, 'text-left')}>Damage</th>
+            <th className={cn(th, WIDE_ONLY, 'text-right')}>Gold</th>
+            <th className={cn(th, 'text-right')}>CS</th>
+            <th className={cn(th, WIDE_ONLY, 'text-right')}>Wards</th>
+            <th className={cn(th, 'pl-2 text-left')}>Items</th>
+          </tr>
+        </thead>
+        <tbody>
+          {players.map((p) => {
+            const tone = kdaTone(p.kills, p.deaths, p.assists);
+            return (
+              <tr
+                key={p.participantId}
+                className={cn(
+                  'border-t border-border/60',
+                  p.me && 'bg-primary/10 shadow-[inset_2px_0_0_var(--primary)]',
+                )}
+              >
+                <td className="px-1 py-1">
+                  <span className="flex items-center gap-0.5">
+                    <ChampionLevel
+                      championId={p.championId}
+                      level={p.champLevel}
+                      lookup={lookup}
+                      size={32}
+                    />
+                    <Loadout p={p} lookup={lookup} size={15} />
+                  </span>
+                </td>
+                <td className="px-1">
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className={cn('truncate', p.me && 'font-bold')}>{riotName(p)}</span>
+                    <RankAtGame rank={p.rankAtGame} />
+                  </span>
+                </td>
+                <td className="px-1 whitespace-nowrap tabular-nums">
+                  <span className="block">
+                    {p.kills}/<span className="text-down">{p.deaths}</span>/{p.assists}
+                  </span>
+                  <span className={cn('block text-[10px] font-semibold', KDA_TONE[tone])}>
+                    {kdaRatio(p.kills, p.deaths, p.assists)}
+                  </span>
+                </td>
+                <td className="px-1">
+                  <Meter
+                    value={p.damageToChampions}
+                    max={maxDamage}
+                    aria-label={`Damage to champions of ${riotName(p)}`}
+                    format={{ style: 'decimal' }}
+                    className="flex flex-col gap-0.5"
                   >
-                    <span>{p.visionScore}</span>
-                    <span className="text-muted-foreground">
-                      {p.wardsPlaced} · {p.controlWardsPlaced} · {p.wardsKilled}
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    Vision score · wards placed · control wards placed · wards destroyed
-                  </TooltipContent>
-                </Tooltip>
-              </td>
-              <td>
-                <Items items={p.items} lookup={lookup} size={18} />
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+                    <span className="tabular-nums">{p.damageToChampions.toLocaleString()}</span>
+                    <MeterTrack className="h-1.5 w-full bg-secondary">
+                      <MeterIndicator className={cn('h-full w-(--meter-value)', team.bar)} />
+                    </MeterTrack>
+                  </Meter>
+                </td>
+                <td className={cn(WIDE_ONLY, 'px-1 text-right tabular-nums')}>
+                  {thousands(p.goldEarned)}
+                </td>
+                <td className="px-1 text-right whitespace-nowrap tabular-nums">
+                  <span className="block">{p.cs}</span>
+                  <span className="block text-[10px] text-muted-foreground">
+                    {csPerMinute(p.cs, game.durationS)}/m
+                  </span>
+                </td>
+                <td className={cn(WIDE_ONLY, 'px-1 text-right')}>
+                  <Tooltip>
+                    <TooltipTrigger
+                      aria-label={visionLabel(p)}
+                      className="ml-auto flex flex-col items-end whitespace-nowrap tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span>{p.visionScore}</span>
+                      <span className="text-[10px] text-muted-foreground">
+                        {p.wardsPlaced}/{p.controlWardsPlaced}/{p.wardsKilled}
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      Vision score · wards placed / control wards placed / wards destroyed
+                    </TooltipContent>
+                  </Tooltip>
+                </td>
+                <td className="py-1 pr-1 pl-2">
+                  <Items
+                    items={p.items}
+                    lookup={lookup}
+                    size={20}
+                    className="grid-cols-4 @min-[720px]:grid-cols-7"
+                  />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Both teams' kills and gold as two-colour bars, blue left, red right. */
+function TeamTotals({ game }: { game: HistoryGame }) {
+  const sums = TEAMS.map((team) => {
+    const players = game.participants.filter((p) => p.teamId === team.id);
+    return {
+      kills: players.reduce((sum, p) => sum + p.kills, 0),
+      gold: players.reduce((sum, p) => sum + p.goldEarned, 0),
+    };
+  });
+  const [blue, red] = sums as [(typeof sums)[number], (typeof sums)[number]];
+  const rows = [
+    { label: 'Total kills', blue: blue.kills, red: red.kills, text: String },
+    { label: 'Total gold', blue: blue.gold, red: red.gold, text: thousands },
+  ];
+  return (
+    <div className="flex flex-col gap-1 px-1 @min-[1320px]:order-last @min-[1320px]:col-span-2">
+      {rows.map((row) => {
+        const total = row.blue + row.red;
+        const share = total > 0 ? (row.blue / total) * 100 : 50;
+        return (
+          <div
+            key={row.label}
+            className="relative flex h-4 items-center overflow-hidden text-[10px] font-semibold tabular-nums"
+          >
+            <span className={cn('h-full', TEAMS[0].bar)} style={{ width: `${share}%` }} />
+            <span className={cn('h-full flex-1', TEAMS[1].bar)} />
+            <span className="absolute inset-0 flex items-center justify-between px-2 text-[#0f1519]">
+              <span>{row.text(row.blue)}</span>
+              <span className="tracking-wide uppercase">{row.label}</span>
+              <span>{row.text(row.red)}</span>
+            </span>
+          </div>
+        );
+      })}
+    </div>
   );
 }

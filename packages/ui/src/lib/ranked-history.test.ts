@@ -4,8 +4,11 @@ import {
   csPerMinute,
   durationText,
   kdaRatio,
+  kdaTone,
+  killParticipation,
   lpGrid,
   lpLine,
+  rankAtGameParts,
   rankAtGameText,
   rankAtLadderLp,
   rankShort,
@@ -51,6 +54,31 @@ describe('ranked history formatting', () => {
     ).toBe('M 312 · 61%');
   });
 
+  test('the rank at the time of the game, as a tier pill and what follows it', () => {
+    expect(rankAtGameParts(null)).toEqual({ pill: null, tier: null, rest: '—' });
+    expect(
+      rankAtGameParts({ tier: 'GOLD', division: 2, lp: 54, wins: 27, losses: 23, winRate: 0.54 }),
+    ).toEqual({ pill: 'G2', tier: 'GOLD', rest: '54%' });
+    expect(
+      rankAtGameParts({ tier: 'MASTER', division: null, lp: 312, wins: 0, losses: 0, winRate: 0 }),
+    ).toEqual({ pill: 'M 312', tier: 'MASTER', rest: null });
+  });
+
+  test('KDA tone and kill participation', () => {
+    expect(kdaTone(1, 11, 17)).toBe('plain');
+    expect(kdaTone(2, 7, 28)).toBe('good');
+    expect(kdaTone(2, 5, 22)).toBe('good');
+    expect(kdaTone(14, 4, 6)).toBe('great');
+    expect(kdaTone(3, 0, 1)).toBe('great');
+    const team = [
+      { teamId: 100, kills: 10 },
+      { teamId: 100, kills: 6 },
+      { teamId: 200, kills: 30 },
+    ];
+    expect(killParticipation({ teamId: 100, kills: 2, assists: 4 }, team)).toBe('38%');
+    expect(killParticipation({ teamId: 200, kills: 0, assists: 0 }, [])).toBe('0%');
+  });
+
   test('the LP line of a game', () => {
     expect(lpLine(lp({}))).toEqual({ text: '▲ 21 LP', tone: 'up', badge: null, tooltip: null });
     expect(
@@ -60,7 +88,7 @@ describe('ranked history formatting', () => {
       lpLine(lp({ delta: 9, after: { tier: 'GOLD', division: 1, lp: 0 }, promotion: 'up' })),
     ).toMatchObject({ badge: '▲ G1' });
     const combined = lpLine(lp({ kind: 'combined', delta: 42, games: 3 }));
-    expect(combined?.text).toBe('+42 LP over 3 games');
+    expect(combined?.text).toBe('+42 LP over 3');
     expect(combined?.tooltip).toStartWith('+42 LP over 3 games');
     expect(lpLine(lp({ kind: 'placement', delta: null }))?.text).toBe('Placement');
     expect(lpLine(lp({ kind: 'unknown', delta: null }))).toBeNull();
