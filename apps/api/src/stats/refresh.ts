@@ -7,6 +7,8 @@
  * - the additive aggregate tables (`STATS_AGGREGATE_TABLES`, 0037_incremental_aggregates.sql),
  *   sums of what each match brings, only get the new matches' share (`pl_stats_aggregate`); a
  *   patch that lost matches since it was counted is recomputed whole;
+ * - the power curve sums (`stats_champion_power_sums`, 0045_power_curves.sql) the same way, with
+ *   their own bookkeeping (`pl_stats_power`);
  * - the other aggregates are materialized views recomputed from them: served ones are refreshed
  *   CONCURRENTLY, intermediate ones (only read by the refresh itself) plainly. The served names
  *   are plain views over these (`<name>_live`) and the copied rows of the frozen patches
@@ -44,7 +46,19 @@ export interface StatsAggregateStep {
   aggregates: true;
 }
 
-export type StatsRefreshStep = StatsViewStep | StatsIncrementalStep | StatsAggregateStep;
+/**
+ * The power curve sums brought up to date (`pl_stats_power`, 0045_power_curves.sql, until no new
+ * match is left).
+ */
+export interface StatsPowerStep {
+  power: true;
+}
+
+export type StatsRefreshStep =
+  | StatsViewStep
+  | StatsIncrementalStep
+  | StatsAggregateStep
+  | StatsPowerStep;
 
 /**
  * The tables `pl_stats_fill` adds the new matches to, in the order it reports them:
@@ -126,6 +140,11 @@ export const STATS_REFRESH_ORDER: readonly StatsRefreshStep[] = [
   // a patch that lost matches since (the disk guard, its items imported again) is recomputed
   // whole. Right after the per-participant tables, which they read.
   { aggregates: true },
+  // Power curves (0045_power_curves.sql): each match's change of win probability per minute, from
+  // the champion-blind model of stats_wp_model, summed per champion+role. Its own bookkeeping: a
+  // patch that lost matches is emptied and added again in batches. Reads `participants` and
+  // `stats_matches` only.
+  { power: true },
   { view: 'stats_champion_traits_live', concurrent: true },
   { view: 'stats_team_comp', concurrent: false, analyze: true },
   { view: 'stats_comp_thresholds_live', concurrent: true },
@@ -191,6 +210,10 @@ export interface RefreshResult {
    * they were counted, or had never been counted (every patch, after 0037 or a rebuild).
    */
   patchesReaggregated: string[];
+  /** Matches this refresh added to the power curve sums (`pl_stats_power`), backfill included. */
+  matchesPowered: number;
+  /** Patches whose power curve sums this refresh emptied to add their matches again. */
+  patchesRepowered: string[];
   /** Patches this refresh froze (`freeze.ts`): their statistics are copied and never recomputed. */
   patchesFrozen: string[];
 }
@@ -219,8 +242,9 @@ export interface RefreshOptions {
    * (about as long as a refresh took before 0030; implies `force`). The served views keep their
    * rows until they are refreshed from the rebuilt tables. For a doubt about the tables, or after
    * changing what the functions of 0030_incremental_stats.sql compute without emptying them.
-   * Emptying stats_matches also empties stats_aggregated_matches (it hangs from it), which makes
-   * every patch dirty: the aggregate tables are recomputed whole too.
+   * Emptying stats_matches also empties stats_aggregated_matches and stats_power_matches (they
+   * hang from it), which makes every patch dirty: the aggregate tables are recomputed whole too,
+   * and the power curve sums are emptied and filled again in batches.
    */
   rebuild?: boolean;
   /**
@@ -233,6 +257,11 @@ export interface RefreshOptions {
    * transaction (default 100,000). A dirty patch is always recomputed in one call, whatever this.
    */
   aggregateBatchMatches?: number;
+  /**
+   * Matches added to the power curve sums per call of `pl_stats_power`, i.e. per transaction
+   * (default 50,000). A dirty patch is emptied and then added again in calls of this size too.
+   */
+  powerBatchMatches?: number;
   /**
    * Hours after the current patch's detection before the older patches are frozen (`freeze.ts`);
    * null = never. Default `DEFAULT_FREEZE_AFTER_HOURS`, or null when `views` is given, so that a
@@ -338,6 +367,8 @@ const NOTHING_DONE: Omit<RefreshResult, 'reason' | 'matchCount' | 'views'> = {
   matchesRecomputed: 0,
   matchesAggregated: 0,
   patchesReaggregated: [],
+  matchesPowered: 0,
+  patchesRepowered: [],
   patchesFrozen: [],
 };
 
@@ -435,6 +466,50 @@ async function fillAggregateTables(
   return { aggregated, reaggregated };
 }
 
+/**
+ * Brings the power curve sums up to date: `pl_stats_power` (0045_power_curves.sql) until a call
+ * adds fewer new matches than it may take. A call that finds a dirty patch empties it first (its
+ * `patch` column is set) and then adds new matches like the others, so a patch is filled again in
+ * batches; each call is one transaction. The durations are added to `views`, per step.
+ */
+async function fillPowerTables(
+  conn: Queryable,
+  views: Record<string, number>,
+  options: RefreshOptions,
+): Promise<{ powered: number; repowered: string[] }> {
+  const batch = Math.max(1, Math.floor(options.powerBatchMatches ?? 50_000));
+  const spent: Record<string, number> = {};
+  const add = (step: string, ms: number) => {
+    spent[step] = (spent[step] ?? 0) + ms;
+    views[step] = Math.round(spent[step] ?? 0);
+  };
+  let powered = 0;
+  const repowered: string[] = [];
+  for (;;) {
+    const steps = await conn<
+      { step: string; ms: number; row_count: string; patch: string | null }[]
+    >`SELECT step, ms, row_count, patch FROM pl_stats_power(${batch}::int)`;
+    let patch: string | null = null;
+    let taken = 0;
+    for (const s of steps) {
+      add(s.step, s.ms);
+      patch = s.patch;
+      if (s.step === 'stats_power_matches') taken = Number(s.row_count);
+    }
+    powered += taken;
+    if (patch !== null) {
+      repowered.push(patch);
+      continue;
+    }
+    if (taken < batch) break;
+  }
+  // Read by requests: statistics of what it holds now.
+  const t = performance.now();
+  await conn.unsafe('ANALYZE stats_champion_power_sums');
+  add('stats_champion_power_sums', performance.now() - t);
+  return { powered, repowered };
+}
+
 export async function refreshStats(db: Db, options: RefreshOptions = {}): Promise<RefreshResult> {
   const started = performance.now();
   const conn = await db.reserve();
@@ -474,6 +549,7 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
         await conn.unsafe('ANALYZE matches, participants, participant_events');
         const filled = { computed: 0, recomputed: 0 };
         const aggregated = { matches: 0, patches: [] as string[] };
+        const powered = { matches: 0, patches: [] as string[] };
         for (const step of options.views ?? STATS_REFRESH_ORDER) {
           if ('incremental' in step) {
             const done = await fillIncrementalTables(conn, views, options);
@@ -485,6 +561,12 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
             const done = await fillAggregateTables(conn, views, options);
             aggregated.matches += done.aggregated;
             aggregated.patches.push(...done.reaggregated);
+            continue;
+          }
+          if ('power' in step) {
+            const done = await fillPowerTables(conn, views, options);
+            powered.matches += done.powered;
+            powered.patches.push(...done.repowered);
             continue;
           }
           const t = performance.now();
@@ -521,6 +603,8 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
         const matchesRecomputed = filled.recomputed;
         const matchesAggregated = aggregated.matches;
         const patchesReaggregated = aggregated.patches;
+        const matchesPowered = powered.matches;
+        const patchesRepowered = powered.patches;
         options.log?.('stats refreshed', {
           matchCount,
           durationMs,
@@ -528,6 +612,8 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
           matchesRecomputed,
           matchesAggregated,
           patchesReaggregated,
+          matchesPowered,
+          patchesRepowered,
           patchesFrozen,
           views,
         });
@@ -541,6 +627,8 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
           matchesRecomputed,
           matchesAggregated,
           patchesReaggregated,
+          matchesPowered,
+          patchesRepowered,
           patchesFrozen,
         };
       } catch (err) {
