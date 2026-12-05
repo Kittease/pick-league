@@ -52,8 +52,13 @@ export function damageLabel(s: DamageShares): string {
 
 /** A team's early or late sum worth naming (1.5 points). */
 export const GAME_LENGTH_NOTABLE = 0.015;
-/** Gap between the teams' late-minus-early leans that makes a takeaway (4 points). */
-export const GAME_LENGTH_CLEAR = 0.04;
+/**
+ * Gap between the teams' late-minus-early leans that makes a takeaway (18 points of summed deltas):
+ * about the 10 % clearest full drafts on 16.23 (median gap 7.5 points; at 4 points it showed in
+ * 75 % of drafts). The lean only matters once the game's length is known, so it is worded as
+ * "if the game goes long".
+ */
+export const GAME_LENGTH_CLEAR = 0.18;
 
 export type DraftGameLength = NonNullable<DraftEvaluationResponse['gameLength']>;
 
@@ -102,7 +107,8 @@ export function gameLengthVerdict(g: DraftGameLength): 'allies_scale' | 'enemies
 }
 
 /**
- * One-line takeaway, null when neither team clearly outscales. `own`: the allies are the user's
+ * One-line takeaway naming who is favoured if the game goes long, null when neither team clearly
+ * outscales. `own`: the allies are the user's
  * team (champion select); otherwise both sides are named by their labels (draft planner).
  */
 export function gameLengthTakeaway(
@@ -115,8 +121,10 @@ export function gameLengthTakeaway(
   const verdict = gameLengthVerdict(g);
   if (verdict === 'even') return null;
   if (own)
-    return verdict === 'allies_scale' ? 'You outscale: play for late' : 'They outscale: end early';
+    return verdict === 'allies_scale'
+      ? 'You outscale: favoured if the game goes long'
+      : 'They outscale: favoured if the game goes long';
   return verdict === 'allies_scale'
-    ? `${allies} outscales: ${enemies} wants a short game`
-    : `${enemies} outscales: ${allies} wants a short game`;
+    ? `${allies} outscales: favoured if the game goes long`
+    : `${enemies} outscales: favoured if the game goes long`;
 }

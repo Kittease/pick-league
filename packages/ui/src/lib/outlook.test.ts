@@ -59,7 +59,7 @@ describe('team game length text', () => {
 });
 
 describe('game length verdict and takeaway', () => {
-  const scale = { allies: team(-0.02, 0.03), enemies: team(0.02, -0.01) };
+  const scale = { allies: team(-0.06, 0.08), enemies: team(0.06, -0.04) };
   const rush = { allies: scale.enemies, enemies: scale.allies };
   const even = { allies: team(0.01, 0.01), enemies: team(0, 0.01) };
 
@@ -73,6 +73,11 @@ describe('game length verdict and takeaway', () => {
     );
   });
 
+  test('a swing of 17 points is even, 18 points makes a verdict', () => {
+    expect(gameLengthVerdict({ allies: team(0, 0.17), enemies: team(0, 0) })).toBe('even');
+    expect(gameLengthVerdict({ allies: team(0, 0.18), enemies: team(0, 0) })).toBe('allies_scale');
+  });
+
   test('even while a team has no champion with a profile yet', () => {
     expect(gameLengthVerdict({ allies: scale.allies, enemies: team(0, 0, 0) })).toBe('even');
     expect(gameLengthVerdict({ allies: team(0, 0, 0), enemies: rush.enemies })).toBe('even');
@@ -80,14 +85,16 @@ describe('game length verdict and takeaway', () => {
 
   test('takeaway sentences', () => {
     expect(gameLengthTakeaway(scale, 'Your team', 'Enemy', true)).toBe(
-      'You outscale: play for late',
+      'You outscale: favoured if the game goes long',
     );
-    expect(gameLengthTakeaway(rush, 'Your team', 'Enemy', true)).toBe('They outscale: end early');
+    expect(gameLengthTakeaway(rush, 'Your team', 'Enemy', true)).toBe(
+      'They outscale: favoured if the game goes long',
+    );
     expect(gameLengthTakeaway(scale, 'Blue', 'Red', false)).toBe(
-      'Blue outscales: Red wants a short game',
+      'Blue outscales: favoured if the game goes long',
     );
     expect(gameLengthTakeaway(rush, 'Blue', 'Red', false)).toBe(
-      'Red outscales: Blue wants a short game',
+      'Red outscales: favoured if the game goes long',
     );
     expect(gameLengthTakeaway(even, 'Blue', 'Red', false)).toBeNull();
     expect(gameLengthTakeaway(undefined, 'Blue', 'Red', false)).toBeNull();
