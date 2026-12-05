@@ -13,8 +13,11 @@
  * here, so whatever logs or stores a Riot error downstream never sees one.
  */
 import {
+  type AccountDto,
   type ApexLadderTier,
+  accountBaseUrl,
   type ChampionMasteryDto,
+  type CurrentGameInfoDto,
   type Division,
   type LeagueEntryDto,
   type LeagueListDto,
@@ -33,12 +36,18 @@ import { HostLimiter, type HostLimiterOptions, type HostLimiterStats } from './r
 
 /**
  * Priority levels of docs/architecture.md (higher = served first). Each host serves its own
- * waiting requests in this order. The platform hosts: the ladder lists (5), the Diamond sweep
- * (4), the checks of the Masters outside Riot's list (3), the mastery refresh of tracked players
- * (2), enrichment (1). The regional hosts get every match-v5 request, in the order of the three
- * tiers (apex players, Masters outside Riot's list, Diamond players).
+ * waiting requests in this order. The platform hosts: lobby lookups (6: someone is waiting), the
+ * ladder lists (5), the Diamond sweep (4), the mastery refresh of tracked players and the rank
+ * poll of the app's users (2), enrichment (1), the checks of the Masters outside Riot's list (0).
+ * The regional hosts get every match-v5 request, in the order of the three tiers (apex players,
+ * Masters outside Riot's list, Diamond players), after the account-v1 requests of lobby lookups.
  */
 export const PRIORITY = {
+  /**
+   * A lobby the desktop asked about (account-v1, spectator-v5, the players' ranks) and the rank
+   * of a user after their game: above everything, someone is waiting for it.
+   */
+  LOBBY: 6,
   LADDER: 5,
   /**
    * Pages of the Diamond sweep, on the platform host: after the apex ladders, before everything
@@ -50,6 +59,8 @@ export const PRIORITY = {
   MATCH: 3,
   /** The mastery refresh of tracked players, then enrichment (platform host). */
   DAILY_REFRESH: 2,
+  /** The half-hourly rank of the players who use the desktop app (platform host). */
+  RANK_POLL: 2,
   ENRICHMENT: 1,
   /**
    * The solo queue entry of one Master outside Riot's list, on the platform host: last, after
@@ -165,6 +176,21 @@ export interface RiotApi {
     priority: Priority,
     signal?: AbortSignal,
   ): Promise<LeagueEntryDto[] | null>;
+  /** Account by Riot ID (`gameName#tagLine`, regional host); null when there is none (404). */
+  getAccountByRiotId(
+    platform: Platform,
+    gameName: string,
+    tagLine: string,
+    priority: Priority,
+    signal?: AbortSignal,
+  ): Promise<AccountDto | null>;
+  /** The game the player is in (spectator-v5); null when not in one, or not shown yet (404). */
+  getActiveGame(
+    platform: Platform,
+    puuid: string,
+    priority: Priority,
+    signal?: AbortSignal,
+  ): Promise<CurrentGameInfoDto | null>;
 }
 
 export interface RiotClientOptions {
@@ -292,6 +318,35 @@ export class RiotClient implements RiotApi {
       platformBaseUrl(platform),
       'league-v4.entries-by-puuid',
       `/lol/league/v4/entries/by-puuid/${encodeURIComponent(puuid)}`,
+      priority,
+      signal,
+      puuid,
+    );
+  }
+
+  getAccountByRiotId(
+    platform: Platform,
+    gameName: string,
+    tagLine: string,
+    priority: Priority,
+    signal?: AbortSignal,
+  ) {
+    return this.request<AccountDto>(
+      platform,
+      accountBaseUrl(platform),
+      'account-v1.by-riot-id',
+      `/riot/account/v1/accounts/by-riot-id/${encodeURIComponent(gameName)}/${encodeURIComponent(tagLine)}`,
+      priority,
+      signal,
+    );
+  }
+
+  getActiveGame(platform: Platform, puuid: string, priority: Priority, signal?: AbortSignal) {
+    return this.request<CurrentGameInfoDto>(
+      platform,
+      platformBaseUrl(platform),
+      'spectator-v5.active-game',
+      `/lol/spectator/v5/active-games/by-summoner/${encodeURIComponent(puuid)}`,
       priority,
       signal,
       puuid,

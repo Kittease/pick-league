@@ -91,7 +91,8 @@ describe('RiotClient', () => {
     await call(503, (c) => c.getMasteries('EUW1', puuid, PRIORITY.DAILY_REFRESH));
     await call(403, (c) => c.getLeagueEntries('EUW1', puuid, PRIORITY.ENRICHMENT));
     await call('network', (c) => c.getMasteries('EUW1', puuid, PRIORITY.DAILY_REFRESH));
-    expect(errors).toHaveLength(5);
+    await call(403, (c) => c.getActiveGame('EUW1', puuid, PRIORITY.LOBBY));
+    expect(errors).toHaveLength(6);
     expect(errors[0]).toBeInstanceOf(RiotHttpError);
     expect((errors[0] as RiotHttpError).path).toStartWith(
       '/lol/match/v5/matches/by-puuid/<puuid>/ids?',
@@ -109,6 +110,30 @@ describe('RiotClient', () => {
       expect(text).not.toContain(puuid);
       expect(text).not.toContain(encoded);
     }
+  });
+
+  test('lobby lookups: account-v1 on the regional host (asia for VN2), spectator-v5 on the platform host', async () => {
+    const { client, calls } = setup((url) =>
+      url.includes('/accounts/')
+        ? json({ puuid: 'fake-api-puuid', gameName: 'Fake Name', tagLine: 'EUW' })
+        : json({ gameId: 42, mapId: 11, gameQueueConfigId: 420, participants: [] }),
+    );
+    const account = await client.getAccountByRiotId('EUW1', 'Fake Name', 'EUW', PRIORITY.LOBBY);
+    expect(account?.puuid).toBe('fake-api-puuid');
+    await client.getAccountByRiotId('VN2', 'Fake/Name', 'VN2', PRIORITY.LOBBY);
+    const game = await client.getActiveGame('EUW1', 'fake-api-puuid', PRIORITY.LOBBY);
+    expect(game?.gameId).toBe(42);
+    expect(calls.map((c) => c.url)).toEqual([
+      'https://europe.api.riotgames.com/riot/account/v1/accounts/by-riot-id/Fake%20Name/EUW',
+      'https://asia.api.riotgames.com/riot/account/v1/accounts/by-riot-id/Fake%2FName/VN2',
+      'https://euw1.api.riotgames.com/lol/spectator/v5/active-games/by-summoner/fake-api-puuid',
+    ]);
+  });
+
+  test('a player not in a game: spectator-v5 answers 404, the client null', async () => {
+    const { client } = setup(() => new Response('', { status: 404 }));
+    expect(await client.getActiveGame('EUW1', 'fake-api-puuid', PRIORITY.LOBBY)).toBeNull();
+    expect(await client.getAccountByRiotId('EUW1', 'Nobody', 'NONE', PRIORITY.LOBBY)).toBeNull();
   });
 
   test('redactPuuid removes the raw and the URL-encoded puuid', () => {
@@ -280,7 +305,7 @@ describe('RiotClient', () => {
     ]);
   });
 
-  test('platform host: ladder lists, Diamond pages, mastery refresh, enrichment, checks of outside Masters', async () => {
+  test('platform host: lobby lookups, ladder lists, Diamond pages, mastery refresh, enrichment, checks of outside Masters', async () => {
     const { client, clock, calls } = setup(() => json([]), { appLimit: '1:1' });
     await client.getMasteries('EUW1', 'first', PRIORITY.ENRICHMENT);
     // Asked for in the reverse order.
@@ -292,9 +317,12 @@ describe('RiotClient', () => {
     // A list and a page asked for later still go before what was already waiting.
     client.getLeague('EUW1', 'CHALLENGER');
     client.getDiamondEntries('EUW1', 'I', 2);
-    for (let i = 0; i < 7; i++) await clock.advance(1000);
+    // A lobby player's rank goes before all of them.
+    client.getLeagueEntries('EUW1', 'lobby-player', PRIORITY.LOBBY);
+    for (let i = 0; i < 8; i++) await clock.advance(1000);
     expect(calls.map((c) => c.url.split('/').slice(-1)[0])).toEqual([
       'first',
+      'lobby-player',
       'RANKED_SOLO_5x5',
       'RANKED_SOLO_5x5',
       'I?page=1',

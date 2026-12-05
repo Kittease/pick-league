@@ -2,6 +2,9 @@
  * One platform's crawler. Several kinds of work run concurrently and all wait on the same per-host
  * rate limiters, which serve the highest priority first (docs/architecture.md, "Worker").
  *
+ * Above everything, the lobby lookups the desktop asked for and the rank snapshots of its users
+ * (`lobby.ts`; priority 6, and 2 for the half-hourly rank poll): someone is waiting for them.
+ *
  * Platform host, in this order: ladder refresh (hourly, and when Master grows; priority 5), the
  * Diamond sweep (4), the mastery refresh of tracked players (2), enrichment (masteries, and the
  * rank when the stored one is old; 1), then the checks of the Masters outside Riot's list (0, at
@@ -129,6 +132,7 @@ import type { PatchVerdict } from '../patches.ts';
 import { PRIORITY, type Priority, type RiotApi, RiotAuthError } from '../riot/client.ts';
 import { toSoloRank } from '../riot/ranks.ts';
 import { classifyError, DeterministicError } from './errors.ts';
+import { type LobbyCounters, type LobbyOptions, LobbyWork } from './lobby.ts';
 import { WorkSource } from './work-source.ts';
 
 const HOUR = 3_600_000;
@@ -383,6 +387,8 @@ export interface PlatformWorkerDeps {
   /** Requests sent so far for this platform (for `worker_runs`). */
   requestCount?: () => number;
   options?: SchedulerOptionsInput;
+  /** Lobby lookups and rank snapshots (see lobby.ts for the defaults). */
+  lobby?: Partial<LobbyOptions>;
 }
 
 /** Scheduler options to override: any of them, and any part of the grouped ones. */
@@ -436,6 +442,8 @@ export interface PlatformProgress {
   outsideMasters: OutsideMastersProgress | null;
   /** Diamond tracking; null when it is off (`diamondMaxTracked` = 0). */
   diamond: DiamondProgress | null;
+  /** Lobby lookups and rank snapshots since the start (`active`: running now). */
+  lobby: LobbyCounters & { active: number };
 }
 
 export interface OutsideMastersProgress {
@@ -824,6 +832,7 @@ export class PlatformWorker {
   private readonly outsideListSource: WorkSource<string>;
   /** Outside Masters whose listing failed: not listed again before this time. */
   private readonly outsideListCooldown = new Map<string, number>();
+  private readonly lobby: LobbyWork;
 
   private readonly counters = {
     matchesAdded: 0,
@@ -867,6 +876,19 @@ export class PlatformWorker {
       },
     };
     this.checkBudget = { tokens: this.checkBudgetCapacity(), at: this.clock.now() };
+    this.lobby = new LobbyWork({
+      platform: this.platform,
+      db: this.db,
+      riot: this.riot,
+      clock: this.clock,
+      log: this.log,
+      options: deps.lobby,
+      refused: (err, what) => this.playerRequestRefused(err, what),
+      accepted: () => {
+        this.playerRequestsRefused = 0;
+      },
+      onError: (kind, err) => this.recordError(kind, err),
+    });
 
     this.matchSource = new WorkSource(
       async (exclude) => {
@@ -2388,7 +2410,11 @@ export class PlatformWorker {
     await this.loadPendingListings();
     await this.openRun();
     const c = this.opts.concurrency;
-    const loops: Promise<void>[] = [this.heartbeatLoop(signal), this.ladderLoop(signal)];
+    const loops: Promise<void>[] = [
+      this.heartbeatLoop(signal),
+      this.lobbyLoop(signal),
+      this.ladderLoop(signal),
+    ];
     // Skip rule: listings wait for the matches of better-placed players (if anything fetches them).
     const afterMatches = this.opts.listingSkip !== 'off' && c.match > 0;
     for (let i = 0; i < c.listing; i++) {
@@ -2573,7 +2599,33 @@ export class PlatformWorker {
       ...this.counters,
       outsideMasters: await this.outsideMastersProgress(),
       diamond: await this.diamondProgress(),
+      lobby: { ...this.lobby.counters, active: this.lobby.active },
     };
+  }
+
+  /** Starts the due lobby work and waits for it (the loop below does not wait). */
+  async processLobby(signal?: AbortSignal): Promise<void> {
+    await this.lobby.processDue(signal);
+  }
+
+  /**
+   * Looks for due lobby work every `lobby.pollMs` (1 s): a lookup starts as soon as it is seen,
+   * so a new game never waits behind one being read.
+   */
+  private async lobbyLoop(signal: AbortSignal): Promise<void> {
+    while (!signal.aborted) {
+      try {
+        await this.waitForAuth(signal);
+        await this.lobby.tick(signal);
+      } catch (err) {
+        if (isAbortError(err)) break;
+        this.recordError('lobby', err);
+        if (!(await this.sleep(this.opts.idleMs, signal))) break;
+        continue;
+      }
+      if (!(await this.sleep(this.lobby.options.pollMs, signal))) break;
+    }
+    await this.lobby.drain();
   }
 
   /**
@@ -2755,6 +2807,8 @@ export class PlatformWorker {
       getTimeline: (...a) => ok(riot.getTimeline(...a)),
       getMasteries: (...a) => ok(riot.getMasteries(...a)),
       getLeagueEntries: (...a) => ok(riot.getLeagueEntries(...a)),
+      getAccountByRiotId: (...a) => ok(riot.getAccountByRiotId(...a)),
+      getActiveGame: (...a) => ok(riot.getActiveGame(...a)),
     };
   }
 

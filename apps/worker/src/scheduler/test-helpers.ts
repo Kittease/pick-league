@@ -1,8 +1,10 @@
 /** Fakes shared by the scheduler integration tests (a fake Riot API, patches, a fixed clock). */
 import type { Db } from '@pick-league/db';
 import {
+  type AccountDto,
   type ApexLadderTier,
   type ChampionMasteryDto,
+  type CurrentGameInfoDto,
   comparePatches,
   type Division,
   type LeagueEntryDto,
@@ -232,6 +234,55 @@ export class FakeRiot implements RiotApi {
       },
     ];
   }
+
+  /** Accounts by lower-case 'gameName#tagLine' (the others: 404). */
+  accounts = new Map<string, AccountDto>();
+
+  async getAccountByRiotId(_p: Platform, gameName: string, tagLine: string, priority: Priority) {
+    const riotId = `${gameName}#${tagLine}`.toLowerCase();
+    this.calls.push(`account:${riotId}:${priority}`);
+    this.maybeThrow(`account:${riotId}`);
+    return this.accounts.get(riotId) ?? null;
+  }
+
+  /**
+   * Active games by puuid: each answer in turn (null: not shown, 404), the last one repeated;
+   * a player without any is in no game.
+   */
+  activeGames = new Map<string, (CurrentGameInfoDto | null)[]>();
+
+  async getActiveGame(_p: Platform, puuid: string, priority: Priority) {
+    this.calls.push(`spectator:${puuid}:${priority}`);
+    this.maybeThrow(`spectator:${puuid}`);
+    const answers = this.activeGames.get(puuid);
+    if (!answers || answers.length === 0) return null;
+    return (answers.length > 1 ? answers.shift() : answers[0]) ?? null;
+  }
+}
+
+/** A league-v4 entry of either ranked queue. */
+export function queueEntry(
+  puuid: string,
+  queueType: 'RANKED_SOLO_5x5' | 'RANKED_FLEX_SR',
+  tier: LeagueEntryDto['tier'],
+  rank: Division | 'I',
+  leaguePoints: number,
+  wins: number,
+  losses: number,
+): LeagueEntryDto {
+  return {
+    puuid,
+    queueType,
+    tier,
+    rank,
+    leaguePoints,
+    wins,
+    losses,
+    hotStreak: false,
+    veteran: false,
+    freshBlood: false,
+    inactive: false,
+  };
 }
 
 export class FakePatches implements PatchView {

@@ -3,10 +3,11 @@
  * hourly (or sooner when a match from an unknown newer patch shows up), the 2 newest patches get
  * their static data ingested if missing, and patches beyond the kept count (`keptPatches`: the
  * newest and the frozen ones whose statistics are still served) are deleted (cascading to
- * matches and statistics).
+ * matches and statistics). The same hourly cleanup deletes old lobby lookups.
  */
 import {
   type Db,
+  deleteOldLobbyLookups,
   deleteOldPatches,
   listPatches,
   purgeOrphanPlayers,
@@ -28,6 +29,13 @@ export const INGESTED_PATCHES = 2;
 
 /** Patches kept by default: the newest and two frozen ones (STATS_FROZEN_PATCHES). */
 export const KEPT_PATCHES = 3;
+
+/**
+ * Lobby lookups are kept 2 days after they were asked; those whose Riot ID was never registered
+ * (never found in a Summoner's Rift game) only 1 day, with the hash of the IP that asked.
+ */
+export const LOBBY_LOOKUP_KEEP_MS = 2 * 86_400_000;
+export const UNREGISTERED_LOOKUP_KEEP_MS = 86_400_000;
 
 export interface PatchTrackerOptions {
   clock?: Clock;
@@ -154,11 +162,31 @@ export class PatchTracker {
   }
 
   /**
-   * Deletes patches older than the kept ones (with their matches), then the players left orphaned
-   * (only after a deletion, and once at startup). Failures are logged and retried at the next
-   * refresh (5 min later): returns false then.
+   * Deletes old lobby lookups, the patches older than the kept ones (with their matches), then
+   * the players left orphaned (only after a deletion, and once at startup). Failures are logged
+   * and retried at the next refresh (5 min later): returns false then.
    */
   private async cleanup(): Promise<boolean> {
+    const lobbyOk = await this.deleteOldLobbyLookups();
+    return (await this.deletePatches()) && lobbyOk;
+  }
+
+  private async deleteOldLobbyLookups(): Promise<boolean> {
+    try {
+      const now = this.clock.now();
+      const lookups = await deleteOldLobbyLookups(this.db, {
+        before: new Date(now - LOBBY_LOOKUP_KEEP_MS),
+        unconfirmedBefore: new Date(now - UNREGISTERED_LOOKUP_KEEP_MS),
+      });
+      if (lookups > 0) this.log.info('old lobby lookups deleted', { lookups });
+      return true;
+    } catch (err) {
+      this.log.error('lobby lookup cleanup failed, will retry', { error: errorMessage(err) });
+      return false;
+    }
+  }
+
+  private async deletePatches(): Promise<boolean> {
     try {
       const res = await deleteOldPatches(this.db, this.options.keptPatches ?? KEPT_PATCHES);
       if (res.deletedPatches.length > 0) {

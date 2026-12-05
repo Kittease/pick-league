@@ -1,5 +1,13 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
-import { createDb, type Db, listPatches, migrate, upsertPatchStaticData } from '@pick-league/db';
+import {
+  createDb,
+  type Db,
+  listPatches,
+  migrate,
+  registerAppUser,
+  requestLobbyLookup,
+  upsertPatchStaticData,
+} from '@pick-league/db';
 import type { PatchVersion, StaticPatchData } from '@pick-league/shared';
 import { PatchTracker } from './patches.ts';
 
@@ -86,5 +94,36 @@ d('PatchTracker (Postgres)', () => {
     expect([tracker.latest, tracker.previous]).toEqual(['15.24', '15.23']);
     expect(tracker.classify('15.22')).toBe('old');
     expect(await patchIds(db)).toEqual(['15.24', '15.23', '15.22']);
+  });
+
+  test('the hourly cleanup deletes lobby lookups 2 days old, 1 day for a Riot ID never registered', async () => {
+    const now = Date.parse('2026-11-13T12:00:00Z');
+    const clock = {
+      now: () => now,
+      setTimer: () => () => {},
+      sleep: async () => {},
+    };
+    const ask = (gameId: number, gameName: string, ageMs: number) =>
+      requestLobbyLookup(
+        db,
+        { platform: 'EUW1', gameId, gameName, tagLine: 'TEST', ipHash: 'fake-ip-hash' },
+        new Date(now - ageMs),
+      );
+    await registerAppUser(
+      db,
+      { puuid: 'fake-api-puuid-me', platform: 'EUW1', gameName: 'Fake Me', tagLine: 'TEST' },
+      new Date(now - 3 * 86_400_000),
+    );
+    const hour = 3_600_000;
+    await ask(1, 'Fake Me', 25 * hour);
+    await ask(2, 'Fake Me', 49 * hour);
+    await ask(3, 'Fake Other', 23 * hour);
+    await ask(4, 'Fake Other', 25 * hour);
+    await db`UPDATE lobby_lookups SET requester = 'fake-api-puuid-me' WHERE game_name = 'Fake Me'`;
+    await new PatchTracker(db, ddragon, { keptPatches: 2, clock }).refresh();
+    const left = await db<
+      { game_id: string }[]
+    >`SELECT game_id FROM lobby_lookups ORDER BY game_id`;
+    expect(left.map((r) => Number(r.game_id))).toEqual([1, 3]);
   });
 });
