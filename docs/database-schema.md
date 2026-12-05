@@ -38,6 +38,9 @@ worker_status                         (health of each platform loop)
 diamond_tracking                      (how many Diamond players each platform tracks: a target the worker sizes by itself)
 
 game_builds ──< patch_change_sets ──< patch_changes   (champion / item changes per game build, from Community Dragon; 6 patches, no link to patches)
+
+app_users ──< rank_snapshots          (players who use the desktop app, and their rank over time; no link to players)
+lobby_lookups ──< lobby_players       (lobbies the desktop asked about, and their players' ranks at the start of the game)
 ```
 
 ## Enums
@@ -559,6 +562,114 @@ CREATE TABLE patch_changes (
 - **Snapshot.** The values the diff compares (per champion: base stats and each spell object's values, by stable path; per item: its values), so the next build is diffed without re-reading this one's files (Community Dragon has overwritten them by then): about 4.3 MB of JSON, 0.4 MB gzipped (16.23). Kept only for the newest build of the 2 newest patches (what the next hotfix or the next patch is diffed against); the others are set to NULL.
 - **Retention.** Each store deletes the builds (and, by cascade, the sets and rows) of patches older than the 6 newest in `game_builds`. A set has a few dozen rows (backfilled: 16.20 17 champions and 6 items in 46 rows, 16.21 24 and 7 in 117, 16.22 18 and 2 in 132 with Mel's rework, 16.23 13 and 1 in 37).
 - **Readers.** The API's engine reads the champions changed or new in the sets of the stats' current patch (patch diff and hotfixes; `changedChampionIds`) with every request's patch context: their own strength gets a smaller previous-patch prior. `GET /patch-changes` and `GET /patch-changes/index` read the sets and rows; `GET /patch-notes` reads them too, with `stats_champion_traits` (damage splits), `stats_champion_roles` (observed win rates) and `stats_choices` kinds item / boots / starter (who builds the changed items).
+
+## Lobby lookups and app users
+
+`0042_lobby_lookups.sql`. The desktop's lobby view and the ranked history of the app's users (docs/architecture.md, Lobby lookups and rank snapshots). **Tables of their own**: nothing here references or writes `players`, `ladder_entries`, `matches` or `participants` (the stats read only those); `players.solo_*` is only read, to reuse a solo rank refreshed in the last 10 minutes.
+
+```sql
+-- Players who use the desktop app: their rank is polled and their ranked history kept. A Riot ID
+-- becomes a row only once its lookup found it in a Summoner's Rift game (spectator-v5). Public by
+-- Riot ID.
+CREATE TABLE app_users (
+  puuid             text PRIMARY KEY,          -- Riot API puuid (from account-v1, not the client's)
+  platform          platform NOT NULL,
+  game_name         text NOT NULL,             -- Riot's spelling, from the spectator participant
+  tag_line          text NOT NULL,
+  registered_at     timestamptz NOT NULL DEFAULT now(),
+  last_active_at    timestamptz NOT NULL DEFAULT now(),  -- last desktop request (POST /lobby, /games/ended)
+  next_rank_poll_at timestamptz NOT NULL DEFAULT now()   -- 30 min after registration, then 30 min (6 h after 14 idle days)
+);
+CREATE UNIQUE INDEX app_users_riot_id_idx
+  ON app_users (platform, lower(game_name), lower(tag_line));
+CREATE INDEX app_users_rank_poll_idx ON app_users (platform, next_rank_poll_at);
+-- A Riot ID held by another registered puuid is left with it (that row is stale: the Riot ID
+-- changed hands): the new holder is then not registered under it until the old row is fixed.
+
+-- One row per (player, queue) each time the rank changed, and at each game start / end.
+CREATE TABLE rank_snapshots (
+  puuid      text NOT NULL REFERENCES app_users ON DELETE CASCADE,
+  queue      smallint NOT NULL CHECK (queue IN (420, 440)),  -- 420 solo/duo, 440 flex
+  taken_at   timestamptz NOT NULL,             -- when Riot's answer arrived
+  tier       solo_tier,                        -- NULL = unranked / placements
+  division   smallint,                         -- 1..4, NULL for Master+
+  lp         integer,
+  wins       integer NOT NULL,                 -- 0 when unranked
+  losses     integer NOT NULL,
+  source     text NOT NULL CHECK (source IN ('poll', 'game_start', 'game_end')),
+  PRIMARY KEY (puuid, queue, taken_at)
+);
+-- 'poll' and 'game_end': stored only when tier, division, LP, wins or losses differ from the last
+-- snapshot of the queue (an unranked queue only after a ranked one). 'game_start': the user's
+-- answer when their lobby was read, always for the game's ranked queue, as it changed for the
+-- other (a normal game: both as they changed).
+
+-- A lobby the desktop asked about (one per platform + game id), asked by the Riot ID it carries.
+CREATE TABLE lobby_lookups (
+  platform     platform NOT NULL,
+  game_id      bigint NOT NULL,                  -- the League client's (and spectator's) game id
+  game_name    text NOT NULL,                    -- the requester's Riot ID, as the desktop sent it
+  tag_line     text NOT NULL,
+  requester    text,                             -- their Riot API puuid, once known (no foreign key: not registered yet)
+  ip_hash      text,                             -- keyed hash (HMAC) of the IP that asked
+  queue_id     integer,                          -- from spectator
+  status       text NOT NULL DEFAULT 'finding'
+    CHECK (status IN ('finding', 'found', 'done', 'not_found', 'failed')),
+  attempts     smallint NOT NULL DEFAULT 0,      -- finding: 404s and errors (12 at most); found: errors reading ranks (5)
+  last_error   text,
+  requested_at timestamptz NOT NULL DEFAULT now(),
+  next_try_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (platform, game_id)
+);
+CREATE INDEX lobby_lookups_due_idx
+  ON lobby_lookups (platform, next_try_at) WHERE status IN ('finding', 'found');
+CREATE INDEX lobby_lookups_ip_idx ON lobby_lookups (ip_hash, requested_at) WHERE ip_hash IS NOT NULL;
+CREATE INDEX lobby_lookups_requested_at_idx ON lobby_lookups (requested_at);
+-- finding → found (participants stored, requester registered) → done (every player read); or
+-- done without players (not on Summoner's Rift), not_found (spectator 404 twelve times), failed
+-- (unknown Riot ID, errors). The worker leaves alone a lookup asked more than 30 min ago.
+-- Registration limit: the API counts the distinct lower-cased Riot IDs of an ip_hash's lookups
+-- of the last day; at 3, a Riot ID that is not an app_users row is refused (no row written).
+-- Cleanup (worker, hourly): deleted 2 days after requested_at, already after 1 day when the
+-- requester is not an app_users row; lobby_players go with them.
+
+-- The players of a found lobby as they were at the start of the game (bots and hidden players
+-- left out): the lobby view's answer and the ranks a ranked history shows.
+CREATE TABLE lobby_players (
+  platform      platform NOT NULL,
+  game_id       bigint NOT NULL,
+  puuid         text NOT NULL,
+  team_id       smallint NOT NULL,              -- 100 / 200
+  champion_id   smallint NOT NULL,
+  game_name     text,                           -- from the spectator participant's riotId
+  tag_line      text,
+  -- both ranked queues from the same league-v4 answer; NULL tier = unranked
+  solo_tier     solo_tier,
+  solo_division smallint,
+  solo_lp       integer,
+  solo_wins     integer,
+  solo_losses   integer,
+  flex_tier     solo_tier,
+  flex_division smallint,
+  flex_lp       integer,
+  flex_wins     integer,
+  flex_losses   integer,
+  fetched_at    timestamptz,                    -- NULL = not read yet; a reused solo rank: its players.rank_refreshed_at
+  rank_failed   boolean NOT NULL DEFAULT false, -- Riot refused this player's rank (fetched_at set)
+  -- POST /games/ended of a registered user of the game: their rank is read again until the game
+  -- is counted (+60 s, +3 min, +10 min)
+  end_requested_at  timestamptz,
+  end_checks        smallint NOT NULL DEFAULT 0,
+  next_end_check_at timestamptz,                -- NULL: nothing (more) to check
+  PRIMARY KEY (platform, game_id, puuid),
+  FOREIGN KEY (platform, game_id) REFERENCES lobby_lookups ON DELETE CASCADE
+);
+CREATE INDEX lobby_players_end_check_idx
+  ON lobby_players (platform, next_end_check_at) WHERE next_end_check_at IS NOT NULL;
+-- A reused solo rank (a solo queue game, players.rank_refreshed_at under 10 minutes old) leaves
+-- the flex columns NULL. The game end compares the user's wins + losses of the game's queue with
+-- these columns.
+```
 
 ## Removed tables and columns
 
