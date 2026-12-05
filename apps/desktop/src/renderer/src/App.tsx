@@ -1,22 +1,31 @@
+import { AgentBridge } from '@pick-league/ui/components/agent-bridge';
 import { PickLeagueDataProvider } from '@pick-league/ui/components/data-provider';
 import { type DraftHandle, DraftPlanner } from '@pick-league/ui/components/draft-planner';
 import { PatchNotesPage } from '@pick-league/ui/components/patch-notes';
 import { type TierListHandle, TierListPage } from '@pick-league/ui/components/tier-list';
-import { Tabs, TabsList, TabsTrigger } from '@pick-league/ui/components/ui/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@pick-league/ui/components/ui/tabs';
 import { Toaster, toast } from '@pick-league/ui/components/ui/toast';
 import { apiDataKey } from '@pick-league/ui/hooks/use-api-call';
 import { useShortcuts } from '@pick-league/ui/hooks/use-shortcuts';
 import { draftEscapeAction, escapeAction } from '@pick-league/ui/lib/shortcuts';
+import { cn } from '@pick-league/ui/lib/utils';
+import { TabsPanel, Tabs as ViewTabs } from '@ui-sdk/react/tabs';
 import { useEffect, useRef, useState } from 'react';
 import type { AppState } from '../../core/app-state.ts';
 import { BuildPanel } from './components/build-panel';
 import { ChampSelectBoard } from './components/champ-select-board';
 import { PicksPanel } from './components/picks-panel';
 import { StatusBar } from './components/status-bar';
-import { useAutoView, ViewNav } from './components/view-nav';
+import { useAutoView, type View, ViewNav } from './components/view-nav';
 import { type StaticLookup, useAppState, useStatic } from './hooks/use-app';
 
 type Tab = 'picks' | 'build';
+
+const PANEL = 'flex min-h-0 min-w-0 flex-1 outline-none';
+
+function isTab(value: string | null): value is Tab {
+  return value === 'picks' || value === 'build';
+}
 
 function Waiting({ state }: { state: AppState }) {
   const connected = state.lcu.state === 'connected';
@@ -94,8 +103,12 @@ function ChampSelect({ state, lookup }: { state: AppState; lookup: StaticLookup 
         apiKey={apiDataKey(state)}
       />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <Tabs value={shown} onValueChange={(v) => setTab(v as Tab)} className="gap-0 px-3 pt-2">
-          <TabsList variant="line">
+        <Tabs
+          value={shown}
+          onValueChange={(v) => isTab(v) && setTab(v)}
+          className="min-h-0 flex-1 gap-0"
+        >
+          <TabsList variant="line" className="mx-3 mt-2">
             {!inGame && <TabsTrigger value="picks">Picks</TabsTrigger>}
             <TabsTrigger value="build">
               Build
@@ -104,12 +117,13 @@ function ChampSelect({ state, lookup }: { state: AppState; lookup: StaticLookup 
               )}
             </TabsTrigger>
           </TabsList>
+          <TabsContent value="picks" className={cn(PANEL, 'flex-col')}>
+            <PicksPanel state={state} lookup={lookup} />
+          </TabsContent>
+          <TabsContent value="build" className={cn(PANEL, 'flex-col')}>
+            <BuildPanel state={state} lookup={lookup} />
+          </TabsContent>
         </Tabs>
-        {shown === 'picks' ? (
-          <PicksPanel state={state} lookup={lookup} />
-        ) : (
-          <BuildPanel state={state} lookup={lookup} />
-        )}
       </main>
     </div>
   );
@@ -178,15 +192,15 @@ export function App() {
     <PickLeagueDataProvider value={window.pickleague}>
       <div className="flex h-full flex-col bg-background text-foreground">
         <StatusBar state={state} />
-        <div className="flex min-h-0 flex-1">
-          <ViewNav
-            view={view}
-            onChange={setView}
-            liveSelect={state.champSelect !== null}
-            inGame={state.inGame}
-          />
+        <ViewTabs<View>
+          value={view}
+          onValueChange={(v) => v && setView(v)}
+          orientation="vertical"
+          className="flex min-h-0 flex-1"
+        >
+          <ViewNav liveSelect={state.champSelect !== null} inGame={state.inGame} />
           {/* Kept mounted so role, filters and selection survive a trip to champ select. */}
-          <div className={view === 'tierlist' ? 'flex min-h-0 min-w-0 flex-1' : 'hidden'}>
+          <TabsPanel value="tierlist" keepMounted className={PANEL}>
             <TierListPage
               lookup={lookup}
               dataKey={apiDataKey(state)}
@@ -197,9 +211,9 @@ export function App() {
               onBusyChange={setBusy}
               handleRef={tierList}
             />
-          </div>
+          </TabsPanel>
           {/* Kept mounted too: the draft survives a trip to the other views. */}
-          <div className={view === 'draft' ? 'flex min-h-0 min-w-0 flex-1' : 'hidden'}>
+          <TabsPanel value="draft" keepMounted className={PANEL}>
             <DraftPlanner
               lookup={lookup}
               dataKey={apiDataKey(state)}
@@ -207,25 +221,22 @@ export function App() {
               flashKey={state.settings.flashKey}
               handleRef={draft}
             />
-          </div>
+          </TabsPanel>
           {/* Mounted on its first visit, then kept: the selected patch survives the other views. */}
-          {(view === 'patches' || patchesVisited) && (
-            <div className={view === 'patches' ? 'flex min-h-0 min-w-0 flex-1' : 'hidden'}>
-              <PatchNotesPage lookup={lookup} dataKey={apiDataKey(state)} />
-            </div>
-          )}
-          {view === 'select' && (
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-              {state.champSelect ? (
-                <ChampSelect state={state} lookup={lookup} />
-              ) : (
-                <Waiting state={state} />
-              )}
-            </div>
-          )}
-        </div>
+          <TabsPanel value="patches" keepMounted={patchesVisited} className={PANEL}>
+            <PatchNotesPage lookup={lookup} dataKey={apiDataKey(state)} />
+          </TabsPanel>
+          <TabsPanel value="select" className={cn(PANEL, 'flex-col')}>
+            {state.champSelect ? (
+              <ChampSelect state={state} lookup={lookup} />
+            ) : (
+              <Waiting state={state} />
+            )}
+          </TabsPanel>
+        </ViewTabs>
       </div>
       <Toaster side="bottom" align="end" />
+      <AgentBridge />
     </PickLeagueDataProvider>
   );
 }
