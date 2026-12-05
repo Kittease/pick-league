@@ -41,7 +41,7 @@ import { HostLimiter, type HostLimiterOptions, type HostLimiterStats } from './r
  * poll of the app's users (2), enrichment (1), the checks of the Masters outside Riot's list (0).
  * The regional hosts get every match-v5 request, in the order of the three tiers (apex players,
  * Masters outside Riot's list, Diamond players), after the account-v1 requests of lobby lookups
- * and the ranked history of the app's users (5; their backfill at registration: 1).
+ * and the ranked history of the app's users (5; the rest of their season: 1).
  */
 export const PRIORITY = {
   /**
@@ -51,11 +51,15 @@ export const PRIORITY = {
   LOBBY: 6,
   LADDER: 5,
   /**
-   * The ranked history of an app user after their game (regional host: one listing and the
-   * matches not stored yet): someone looks at it, but it is less urgent than a lobby.
+   * The ranked history of an app user after their game, their last 20 games at registration
+   * and the season page their history view reached the end of (regional host): someone looks at
+   * it, but it is less urgent than a lobby.
    */
   HISTORY: 5,
-  /** The last 20 ranked games of a new app user (regional host): below tier 1's listings. */
+  /**
+   * The rest of an app user's season, after their last 20 games (regional host): below tier 1's
+   * listings and matches, one request at a time, so the crawl of the apex players goes first.
+   */
   HISTORY_BACKFILL: 1,
   /**
    * Pages of the Diamond sweep, on the platform host: after the apex ladders, before everything
@@ -191,6 +195,13 @@ export interface RiotApi {
     platform: Platform,
     gameName: string,
     tagLine: string,
+    priority: Priority,
+    signal?: AbortSignal,
+  ): Promise<AccountDto | null>;
+  /** Account by puuid (its current Riot ID, regional host); null when there is none (404). */
+  getAccountByPuuid(
+    platform: Platform,
+    puuid: string,
     priority: Priority,
     signal?: AbortSignal,
   ): Promise<AccountDto | null>;
@@ -349,6 +360,18 @@ export class RiotClient implements RiotApi {
       `/riot/account/v1/accounts/by-riot-id/${encodeURIComponent(gameName)}/${encodeURIComponent(tagLine)}`,
       priority,
       signal,
+    );
+  }
+
+  getAccountByPuuid(platform: Platform, puuid: string, priority: Priority, signal?: AbortSignal) {
+    return this.request<AccountDto>(
+      platform,
+      accountBaseUrl(platform),
+      'account-v1.by-puuid',
+      `/riot/account/v1/accounts/by-puuid/${encodeURIComponent(puuid)}`,
+      priority,
+      signal,
+      puuid,
     );
   }
 

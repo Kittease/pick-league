@@ -2,21 +2,32 @@
  * Ranked history of the app's users (docs/architecture.md, "Ranked history").
  *
  * A user's ranked games are listed (match-v5, regional host: one request with `type=ranked`,
- * which covers solo/duo and flex) when a listing is due: after their game end was counted, or
- * when a read of their rank (poll, game start) saw their games counter move (games played
- * without the app). Every listed game not stored yet is fetched (no timeline) and stored in the
- * history's own tables, at `PRIORITY.HISTORY`. A new user gets the last 20 ranked games once, at
- * `PRIORITY.HISTORY_BACKFILL`, below the apex players' listings.
+ * which covers solo/duo and flex) when a listing is due: their registration (the last 20 games),
+ * after their game end was counted, or when a read of their rank (poll, game start) saw their
+ * games counter move (games played without the app). Every listed game not stored yet is fetched
+ * (no timeline) and stored in the history's own tables, at `PRIORITY.HISTORY`.
+ *
+ * Then the rest of the season comes in the background (`PRIORITY.HISTORY_BACKFILL`, one page of
+ * up to 100 ids at a time, the users in turn): backward from the newest game, until the stored
+ * games cover the `wins + losses` of the user's latest snapshots (both queues), a page comes
+ * back empty, or `seasonCap` games were listed. A history page that reached the end of the
+ * stored games asks for the next page: its first `pageGames` games come at `PRIORITY.HISTORY`,
+ * and a page of another user running at the low priority stops early to let it through.
  *
  * Nothing here writes the crawler's tables: a user's game the crawler stored too is fetched
  * again (the crawler keeps other fields). Puuids are never logged.
  */
 import {
   claimHistorySyncs,
+  claimSeasonBackfills,
   type Db,
   finishHistorySync,
+  finishSeasonPage,
   type HistorySync,
   linkAppUserMatches,
+  type SeasonBackfill,
+  seasonPagesAsked,
+  seasonProgress,
   storedHistoryMatchIds,
   storeHistoryMatch,
 } from '@pick-league/db';
@@ -33,8 +44,17 @@ const HOUR = 60 * MINUTE;
 export interface HistoryOptions {
   /** Listings at a time (default 1): nobody waits on the second. */
   concurrency: number;
-  /** Games a new user's backfill lists (default 20). */
+  /** Games a new user's first listing holds (default 20). */
   backfillGames: number;
+  /** Season pages at a time (default 1): a lane of their own, so they never hold up a listing. */
+  seasonConcurrency: number;
+  /**
+   * The season backfill stops once this many games were listed (default 600): a player whose
+   * stored games never reach their counters (games Riot no longer serves) stops there.
+   */
+  seasonCap: number;
+  /** Games of an asked season page fetched at `PRIORITY.HISTORY` (default 20: a history page). */
+  pageGames: number;
   /** Ids per listing page, and pages at most (default 100, 5). */
   pageSize: number;
   maxPages: number;
@@ -59,6 +79,9 @@ export interface HistoryOptions {
 export const DEFAULT_HISTORY_OPTIONS: HistoryOptions = {
   concurrency: 1,
   backfillGames: 20,
+  seasonConcurrency: 1,
+  seasonCap: 600,
+  pageGames: 20,
   pageSize: 100,
   maxPages: 5,
   overlapMs: 2 * HOUR,
@@ -89,6 +112,10 @@ export interface HistoryCounters {
   matchesStored: number;
   matchesLinked: number;
   syncsFailed: number;
+  /** Season pages listed, those that stopped early for an asked page, and backfills ended. */
+  seasonPages: number;
+  seasonYields: number;
+  seasonsDone: number;
 }
 
 export class HistoryWork {
@@ -99,38 +126,60 @@ export class HistoryWork {
     matchesStored: 0,
     matchesLinked: 0,
     syncsFailed: 0,
+    seasonPages: 0,
+    seasonYields: 0,
+    seasonsDone: 0,
   };
   private readonly running = new Map<string, Promise<void>>();
+  private readonly seasons = new Map<string, Promise<void>>();
 
   constructor(private readonly deps: HistoryDeps) {
     this.options = { ...DEFAULT_HISTORY_OPTIONS, ...deps.options };
   }
 
   get active(): number {
-    return this.running.size;
+    return this.running.size + this.seasons.size;
   }
 
-  /** Starts the due listings that fit (each finishes on its own). */
+  /** Starts the due listings and season pages that fit (each finishes on its own). */
   async tick(signal?: AbortSignal): Promise<void> {
-    const room = this.options.concurrency - this.running.size;
-    if (room <= 0) return;
     const { db, platform, clock } = this.deps;
-    const due = await claimHistorySyncs(
-      db,
-      platform,
-      new Date(clock.now()),
-      room + this.running.size,
-    );
-    for (const u of due) {
-      if (this.running.size >= this.options.concurrency) break;
-      if (this.running.has(u.puuid)) continue;
-      const run = this.runSync(u, signal).finally(() => this.running.delete(u.puuid));
-      this.running.set(u.puuid, run);
+    const room = this.options.concurrency - this.running.size;
+    if (room > 0) {
+      const due = await claimHistorySyncs(
+        db,
+        platform,
+        new Date(clock.now()),
+        room + this.running.size,
+      );
+      for (const u of due) {
+        if (this.running.size >= this.options.concurrency) break;
+        if (this.running.has(u.puuid)) continue;
+        const run = this.runSync(u, signal).finally(() => this.running.delete(u.puuid));
+        this.running.set(u.puuid, run);
+      }
+    }
+    const seasonRoom = this.options.seasonConcurrency - this.seasons.size;
+    if (seasonRoom > 0) {
+      const due = await claimSeasonBackfills(
+        db,
+        platform,
+        new Date(clock.now()),
+        seasonRoom + this.seasons.size,
+      );
+      for (const u of due) {
+        if (this.seasons.size >= this.options.seasonConcurrency) break;
+        if (this.seasons.has(u.puuid)) continue;
+        const run = this.runSeasonPage(u, signal).finally(() => this.seasons.delete(u.puuid));
+        this.seasons.set(u.puuid, run);
+      }
     }
   }
 
   async drain(): Promise<void> {
-    while (this.running.size > 0) await Promise.allSettled([...this.running.values()]);
+    while (this.active > 0) {
+      await Promise.allSettled([...this.running.values(), ...this.seasons.values()]);
+    }
   }
 
   /** Starts what is due and waits for it, until nothing is due (tests and one-off runs). */
@@ -194,8 +243,8 @@ export class HistoryWork {
   private async runSync(u: HistorySync, signal?: AbortSignal): Promise<void> {
     const { db, riot, platform, clock, log } = this.deps;
     const startedAt = new Date(clock.now());
-    const asked = u.requestedAt !== null;
-    const priority = asked ? PRIORITY.HISTORY : PRIORITY.HISTORY_BACKFILL;
+    // Someone waits for every listing: a game they just played, or their first 20 games.
+    const priority = PRIORITY.HISTORY;
     try {
       const ids = await this.listIds(u, priority, signal);
       const stored = await storedHistoryMatchIds(db, ids);
@@ -229,7 +278,11 @@ export class HistoryWork {
         await this.failed(u, startedAt, retry);
         return;
       }
-      const missing = asked && added === 0 && u.tries + 1 < this.options.missingTries;
+      const missing =
+        u.expectsGame &&
+        u.matchesSyncedUntil !== null &&
+        added === 0 &&
+        u.tries + 1 < this.options.missingTries;
       await finishHistorySync(db, u.puuid, {
         startedAt,
         syncedUntil,
@@ -246,6 +299,161 @@ export class HistoryWork {
     } catch (err) {
       if (classifyError(err) === 'abort') return;
       await this.failed(u, startedAt, err);
+    }
+  }
+
+  /**
+   * One page of a user's season backfill: up to `pageSize` ids from `offset`, and the fetch of
+   * the games not stored yet. Never rejects.
+   */
+  private async runSeasonPage(u: SeasonBackfill, signal?: AbortSignal): Promise<void> {
+    const { db, riot, platform, clock, log } = this.deps;
+    const startedAt = new Date(clock.now());
+    const opts = this.options;
+    let asked = u.askedAt !== null;
+    // The asks of a history page this page serves: those made before it started, or before it
+    // saw one of this user's while running.
+    let served: Date | null = asked ? startedAt : null;
+    try {
+      const before = await seasonProgress(db, u.puuid);
+      if (
+        (before.target !== null && before.stored >= before.target) ||
+        u.offset >= opts.seasonCap
+      ) {
+        await this.seasonDone(u, startedAt, null);
+        return;
+      }
+      const count = Math.min(opts.pageSize, opts.seasonCap - u.offset);
+      const ids = await this.aboutPlayer('ranked season listing', () =>
+        riot.getMatchIds(
+          platform,
+          u.puuid,
+          {
+            queue: null,
+            start: u.offset,
+            count,
+            priority: asked ? PRIORITY.HISTORY : PRIORITY.HISTORY_BACKFILL,
+          },
+          signal,
+        ),
+      );
+      const stored = await storedHistoryMatchIds(db, ids);
+      this.counters.matchesLinked += await linkAppUserMatches(db, u.puuid, [...stored]);
+      let urgent = asked ? opts.pageGames : 0;
+      let processed = 0;
+      let yielded = false;
+      let retry: unknown;
+      for (const id of ids) {
+        if (!stored.has(id)) {
+          if (urgent === 0) {
+            // A history page asked for a season page: one running at the low priority lets it
+            // through (this user's own: the rest of this page comes sooner instead).
+            const wanted = await seasonPagesAsked(db, platform, new Date(clock.now()));
+            if (wanted.has(u.puuid) && !asked) {
+              asked = true;
+              served = new Date(clock.now());
+              urgent = opts.pageGames;
+            } else if ([...wanted].some((p) => p !== u.puuid)) {
+              yielded = true;
+              break;
+            }
+          }
+          const priority = urgent > 0 ? PRIORITY.HISTORY : PRIORITY.HISTORY_BACKFILL;
+          try {
+            const match = await riot.getMatch(platform, id, signal, priority);
+            const parsed = match ? parseHistoryMatch(match) : null;
+            if (parsed) {
+              await storeHistoryMatch(db, parsed, u.puuid);
+              this.counters.matchesStored++;
+            }
+          } catch (err) {
+            const kind = classifyError(err);
+            if (kind === 'abort' || kind === 'auth') throw err;
+            if (kind === 'deterministic') {
+              log.warn('ranked history game skipped', { matchId: id, error: errorMessage(err) });
+            } else {
+              retry = err;
+              break;
+            }
+          }
+          if (urgent > 0) urgent--;
+        }
+        processed++;
+      }
+      const offset = u.offset + processed;
+      if (retry !== undefined) {
+        // The games fetched stay; the page starts again from the one that failed.
+        await this.seasonFailed(u, startedAt, retry, offset);
+        return;
+      }
+      this.counters.seasonPages++;
+      if (yielded) this.counters.seasonYields++;
+      const after = await seasonProgress(db, u.puuid);
+      const done =
+        (!yielded && ids.length < count) ||
+        offset >= opts.seasonCap ||
+        (after.target !== null && after.stored >= after.target);
+      if (done) {
+        await this.seasonDone(u, startedAt, offset);
+      } else {
+        await finishSeasonPage(db, u.puuid, {
+          startedAt,
+          offset,
+          done: false,
+          nextAt: new Date(clock.now()),
+          served,
+          failed: false,
+        });
+      }
+      log.info('ranked season page listed', {
+        games: ids.length,
+        offset,
+        stored: after.stored,
+        target: after.target,
+        done,
+        yielded,
+      });
+    } catch (err) {
+      if (classifyError(err) === 'abort') return;
+      await this.seasonFailed(u, startedAt, err, null);
+    }
+  }
+
+  private async seasonDone(u: SeasonBackfill, startedAt: Date, offset: number | null) {
+    await finishSeasonPage(this.deps.db, u.puuid, {
+      startedAt,
+      offset,
+      done: true,
+      nextAt: null,
+      served: startedAt,
+      failed: false,
+    });
+    this.counters.seasonsDone++;
+  }
+
+  /** A season page that hit an error: tried again later; the backfill ends after `errorTries`. */
+  private async seasonFailed(
+    u: SeasonBackfill,
+    startedAt: Date,
+    err: unknown,
+    offset: number | null,
+  ): Promise<void> {
+    const { db, clock, log } = this.deps;
+    this.deps.onError('ranked season', err);
+    const giveUp = u.tries + 1 >= this.options.errorTries || classifyError(err) === 'deterministic';
+    const wait = Math.min(this.options.errorRetryMs * 2 ** Math.min(u.tries, 10), 30 * MINUTE);
+    try {
+      await finishSeasonPage(db, u.puuid, {
+        startedAt,
+        offset,
+        done: giveUp,
+        nextAt: giveUp ? null : new Date(clock.now() + wait),
+        served: null,
+        failed: !giveUp,
+      });
+      if (giveUp) this.counters.seasonsDone++;
+    } catch (dbErr) {
+      log.warn('ranked season failure not recorded', { error: errorMessage(dbErr) });
     }
   }
 

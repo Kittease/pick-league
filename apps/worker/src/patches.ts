@@ -7,6 +7,7 @@
  */
 import {
   type Db,
+  deleteOldHistoryRegistrations,
   deleteOldLobbyLookups,
   deleteOldPatches,
   listPatches,
@@ -34,7 +35,8 @@ export const KEPT_PATCHES = 3;
  * Lobby lookups are kept 2 days after they were asked; those whose Riot ID was never registered
  * (never found in a Summoner's Rift game) only 1 day, with the hash of the IP that asked. A lookup
  * whose game is in a ranked history is kept with it (its players are the ranks at the game), its
- * IP hash dropped after 2 days.
+ * IP hash dropped after 2 days. Registration requests (the History tab, `history_registrations`)
+ * are kept 1 day too.
  */
 export const LOBBY_LOOKUP_KEEP_MS = 2 * 86_400_000;
 export const UNREGISTERED_LOOKUP_KEEP_MS = 86_400_000;
@@ -181,6 +183,14 @@ export class PatchTracker {
         unconfirmedBefore: new Date(now - UNREGISTERED_LOOKUP_KEEP_MS),
       });
       if (lookups > 0) this.log.info('old lobby lookups deleted', { lookups });
+      // Registration requests only count the Riot IDs an IP brings in a day.
+      const registrations = await deleteOldHistoryRegistrations(
+        this.db,
+        new Date(now - UNREGISTERED_LOOKUP_KEEP_MS),
+      );
+      if (registrations > 0) {
+        this.log.info('old history registrations deleted', { registrations });
+      }
       return true;
     } catch (err) {
       this.log.error('lobby lookup cleanup failed, will retry', { error: errorMessage(err) });

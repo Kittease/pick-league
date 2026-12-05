@@ -135,15 +135,18 @@ d('PlatformWorker: ranked history of the app users (Postgres)', () => {
         SELECT match_id FROM app_user_matches WHERE puuid = ${puuid} ORDER BY match_id`
     ).map((r) => r.match_id);
 
-  /** A user whose backfill is done: the next listing starts 2 h before `t`. */
+  /**
+   * A user whose first listing and season backfill are done: the next listing starts 2 h before
+   * `t`.
+   */
   const backfilled = async (puuid = ME) => {
     await db`
       UPDATE app_users SET backfilled_at = ${new Date(t)},
-        matches_synced_until = ${new Date(t - 2 * HOUR)}
+        matches_synced_until = ${new Date(t - 2 * HOUR)}, season_done_at = ${new Date(t)}
       WHERE puuid = ${puuid}`;
   };
 
-  test('a new user gets their last 20 ranked games once, below the apex listings', async () => {
+  test('a new user gets their last 20 ranked games once, above the crawl', async () => {
     await register();
     riot.matchIds.set(ME, ['EUW1_9000000003', 'EUW1_9000000002', 'EUW1_9000000001']);
     riot.matches.set(
@@ -159,11 +162,9 @@ d('PlatformWorker: ranked history of the app users (Postgres)', () => {
     const worker = makeWorker();
 
     await worker.processHistory();
-    expect(riot.idQueries).toEqual([
-      { queue: null, count: 20, priority: PRIORITY.HISTORY_BACKFILL },
-    ]);
+    expect(riot.idQueries).toEqual([{ queue: null, count: 20, priority: PRIORITY.HISTORY }]);
     for (const id of ['EUW1_9000000003', 'EUW1_9000000002', 'EUW1_9000000001']) {
-      expect(riot.matchPriorities.get(id)).toBe(PRIORITY.HISTORY_BACKFILL);
+      expect(riot.matchPriorities.get(id)).toBe(PRIORITY.HISTORY);
     }
     // No timeline: end-of-game figures only.
     expect(riot.calls.filter((c) => c.startsWith('timeline:'))).toEqual([]);
@@ -182,10 +183,21 @@ d('PlatformWorker: ranked history of the app users (Postgres)', () => {
       expect(await count(db, table)).toBe(0);
     }
 
-    // Done once.
+    // Done once. The season backfill then lists from the newest game at the low priority: a
+    // short page is the end of the list.
     t += HOUR;
+    riot.calls = [];
     await worker.processHistory();
-    expect(riot.idQueries).toHaveLength(1);
+    expect(riot.idQueries.slice(1)).toEqual([
+      { queue: null, start: 0, count: 100, priority: PRIORITY.HISTORY_BACKFILL },
+    ]);
+    // The other queue's game is not stored: asked again.
+    expect(riot.calls.filter((c) => c.startsWith('match:'))).toEqual(['match:EUW1_9000000001']);
+    expect(
+      (await db`SELECT season_done_at FROM app_users WHERE puuid = ${ME}`)[0]?.season_done_at,
+    ).toEqual(new Date(t));
+    await worker.processHistory();
+    expect(riot.idQueries).toHaveLength(2);
   });
 
   test('a counted game end lists the games since the last listing; a stored game is not fetched again', async () => {
@@ -306,9 +318,16 @@ d('PlatformWorker: ranked history of the app users (Postgres)', () => {
     await register();
     await backfilled();
     riot.matchIds.set(ME, []);
+    // Not after a game (the History tab opened): listed once.
     await db`UPDATE app_users SET history_sync_at = ${new Date(t)} WHERE puuid = ${ME}`;
     const worker = makeWorker();
+    await worker.processHistory();
+    expect(await userRow()).toMatchObject({ history_sync_at: null, history_sync_tries: 0 });
+    riot.calls = [];
 
+    await db`
+      UPDATE app_users SET history_sync_at = ${new Date(t)}, history_expects_game = true
+      WHERE puuid = ${ME}`;
     await worker.processHistory();
     expect(await userRow()).toMatchObject({
       history_sync_at: new Date(t + 2 * MIN),

@@ -130,11 +130,13 @@ describe('RiotClient', () => {
     const account = await client.getAccountByRiotId('EUW1', 'Fake Name', 'EUW', PRIORITY.LOBBY);
     expect(account?.puuid).toBe('fake-api-puuid');
     await client.getAccountByRiotId('VN2', 'Fake/Name', 'VN2', PRIORITY.LOBBY);
+    await client.getAccountByPuuid('EUW1', 'fake-api-puuid', PRIORITY.LOBBY);
     const game = await client.getActiveGame('EUW1', 'fake-api-puuid', PRIORITY.LOBBY);
     expect(game?.gameId).toBe(42);
     expect(calls.map((c) => c.url)).toEqual([
       'https://europe.api.riotgames.com/riot/account/v1/accounts/by-riot-id/Fake%20Name/EUW',
       'https://asia.api.riotgames.com/riot/account/v1/accounts/by-riot-id/Fake%2FName/VN2',
+      'https://europe.api.riotgames.com/riot/account/v1/accounts/by-puuid/fake-api-puuid',
       'https://euw1.api.riotgames.com/lol/spectator/v5/active-games/by-summoner/fake-api-puuid',
     ]);
   });

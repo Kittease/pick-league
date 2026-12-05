@@ -245,6 +245,12 @@ export class FakeRiot implements RiotApi {
     return this.accounts.get(riotId) ?? null;
   }
 
+  async getAccountByPuuid(_p: Platform, puuid: string, priority: Priority) {
+    this.calls.push(`account-by-puuid:${puuid}:${priority}`);
+    this.maybeThrow(`account-by-puuid:${puuid}`);
+    return [...this.accounts.values()].find((a) => a.puuid === puuid) ?? null;
+  }
+
   /**
    * Active games by puuid: each answer in turn (null: not shown, 404), the last one repeated;
    * a player without any is in no game.

@@ -4,8 +4,9 @@
  *
  * Above everything, the lobby lookups the desktop asked for and the rank snapshots of its users
  * (`lobby.ts`; priority 6, and 2 for the half-hourly rank poll): someone is waiting for them. The
- * same loop lists the ranked history of those users (`history.ts`; regional host, priority 5, and
- * 1 for a new user's backfill).
+ * same loop registers the Riot IDs the History tab asks for (priority 6) and lists the ranked
+ * history of those users (`history.ts`; regional host, priority 5, and 1 for the rest of their
+ * season).
  *
  * Platform host, in this order: ladder refresh (hourly, and when Master grows; priority 5), the
  * Diamond sweep (4), the mastery refresh of tracked players (2), enrichment (masteries, and the
@@ -2825,6 +2826,7 @@ export class PlatformWorker {
       getMasteries: (...a) => ok(riot.getMasteries(...a)),
       getLeagueEntries: (...a) => ok(riot.getLeagueEntries(...a)),
       getAccountByRiotId: (...a) => ok(riot.getAccountByRiotId(...a)),
+      getAccountByPuuid: (...a) => ok(riot.getAccountByPuuid(...a)),
       getActiveGame: (...a) => ok(riot.getActiveGame(...a)),
     };
   }

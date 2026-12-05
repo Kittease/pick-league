@@ -8,6 +8,13 @@
  * the game and every participant's puuid, league-v4 each participant's ranks in both ranked
  * queues. A user found in a Summoner's Rift game is registered (`app_users`).
  *
+ * A Riot ID the desktop asked to register when its History tab opened (`POST /history/register`,
+ * a `history_registrations` row) is served at the same level: account-v1 gives the puuid (a 404
+ * fails it at once), the user is registered under Riot's spelling of the Riot ID, their rank is
+ * read right away (a `register` snapshot) and their last 20 ranked games are listed (`history.ts`).
+ * A Riot ID still held by another registered puuid means that player renamed: their current Riot
+ * ID is asked for (account-v1 by puuid) and stored first.
+ *
  * The registered users' ranks are kept as snapshots (`rank_snapshots`): their answer at a game
  * start, after a game the desktop says is over (until the game is counted), and a poll every
  * 30 minutes (6 h for an install not used for 14 days) that stores only what changed. A game end
@@ -21,13 +28,16 @@
 import {
   appUsersToPoll,
   claimGameEndChecks,
+  claimHistoryRegistrations,
   claimLobbyLookups,
   completeLobbyLookup,
   type Db,
   failLobbyPlayerRanks,
   findAppUserByRiotId,
+  finishHistoryRegistration,
   finishLobbyLookup,
   type GameEndCheck,
+  type HistoryRegistration,
   type LobbyLookup,
   type LobbyLookupStatus,
   type LobbyParticipantInput,
@@ -36,7 +46,10 @@ import {
   type QueueRanks,
   type RankSnapshotInput,
   recordGameEndCheck,
+  registerAppUser,
+  renameAppUser,
   requestHistorySync,
+  retryHistoryRegistration,
   retryLobbyLookup,
   setLobbyRequester,
   setNextRankPoll,
@@ -144,6 +157,9 @@ export interface LobbyCounters {
   snapshots: number;
   /** Ranked history listings asked for (a counted game end, a games counter that moved). */
   historyRequests: number;
+  /** Riot IDs registered when the desktop's History tab opened, and those that failed. */
+  registrations: number;
+  registrationsFailed: number;
 }
 
 /** 'Name#TAG' → its two parts (the tag after the last '#'); nulls when it has no '#'. */
@@ -191,6 +207,24 @@ export function gamesMoved(last: ReadonlyMap<number, number>, ranks: QueueRanks)
   });
 }
 
+/**
+ * A user's snapshots right after their registration: each ranked queue, an unranked one only
+ * after a ranked one (the starting point of the history's LP).
+ */
+export function registerSnapshots(ranks: QueueRanks): RankSnapshotInput[] {
+  return RANKED_QUEUE_IDS.map((queue) => {
+    const rank = queue === RANKED_SOLO_QUEUE_ID ? ranks.solo : ranks.flex;
+    return { queue, rank, mode: rank ? 'always' : 'changed' };
+  });
+}
+
+const sameRiotId = (
+  a: { gameName?: string; tagLine?: string },
+  b: { gameName: string; tagLine: string },
+) =>
+  a.gameName?.toLowerCase() === b.gameName.toLowerCase() &&
+  a.tagLine?.toLowerCase() === b.tagLine.toLowerCase();
+
 /** Both queues, each stored when it changed (polls, game ends). */
 function changedSnapshots(ranks: QueueRanks): RankSnapshotInput[] {
   return [
@@ -212,8 +246,11 @@ export class LobbyWork {
     rankPolls: 0,
     snapshots: 0,
     historyRequests: 0,
+    registrations: 0,
+    registrationsFailed: 0,
   };
   private readonly lookups = new Map<number, Promise<void>>();
+  private readonly registrations = new Map<string, Promise<void>>();
   private readonly endChecks = new Map<string, Promise<void>>();
   private readonly polls = new Map<string, Promise<void>>();
 
@@ -221,9 +258,9 @@ export class LobbyWork {
     this.options = { ...DEFAULT_LOBBY_OPTIONS, ...deps.options };
   }
 
-  /** Lookups, game-end checks and rank polls running now. */
+  /** Lookups, registrations, game-end checks and rank polls running now. */
   get active(): number {
-    return this.lookups.size + this.endChecks.size + this.polls.size;
+    return this.lookups.size + this.registrations.size + this.endChecks.size + this.polls.size;
   }
 
   /** Starts every due piece of work that is not running yet (each finishes on its own). */
@@ -239,6 +276,18 @@ export class LobbyWork {
       if (this.lookups.has(l.gameId)) continue;
       const run = this.runLookup(l, signal).finally(() => this.lookups.delete(l.gameId));
       this.lookups.set(l.gameId, run);
+    }
+    const registrations = await claimHistoryRegistrations(
+      db,
+      platform,
+      new Date(now),
+      5 + this.registrations.size,
+    );
+    for (const r of registrations) {
+      const key = `${r.gameName}#${r.tagLine}`.toLowerCase();
+      if (this.registrations.has(key)) continue;
+      const run = this.runRegistration(r, signal).finally(() => this.registrations.delete(key));
+      this.registrations.set(key, run);
     }
     const checks = await claimGameEndChecks(db, platform, new Date(now), 10 + this.endChecks.size);
     for (const c of checks) {
@@ -264,6 +313,7 @@ export class LobbyWork {
     while (this.active > 0) {
       await Promise.allSettled([
         ...this.lookups.values(),
+        ...this.registrations.values(),
         ...this.endChecks.values(),
         ...this.polls.values(),
       ]);
@@ -524,6 +574,109 @@ export class LobbyWork {
 
   private backoff(attempts: number): number {
     return Math.min(this.options.retryMs * 2 ** Math.min(attempts, 10), MINUTE);
+  }
+
+  // -------------------------------------------------------------------------
+  // Registrations (the desktop's History tab opened)
+  // -------------------------------------------------------------------------
+
+  /**
+   * One try of a registration request: the puuid, the user registered, their rank read, their
+   * first listing due. Never rejects.
+   */
+  private async runRegistration(r: HistoryRegistration, signal?: AbortSignal): Promise<void> {
+    const { db, riot, platform, clock, log } = this.deps;
+    try {
+      const account = await this.aboutPlayer('account of a history registration', () =>
+        riot.getAccountByRiotId(platform, r.gameName, r.tagLine, PRIORITY.LOBBY, signal),
+      );
+      if (!account?.puuid) {
+        await finishHistoryRegistration(db, r, 'failed', 'not_found: no account with this Riot ID');
+        this.counters.registrationsFailed++;
+        log.warn('history registration failed: unknown Riot ID');
+        return;
+      }
+      const puuid = account.puuid;
+      const riotId = {
+        platform,
+        gameName: account.gameName || r.gameName,
+        tagLine: account.tagLine || r.tagLine,
+      };
+      const holder = await findAppUserByRiotId(db, platform, riotId.gameName, riotId.tagLine);
+      if (holder && holder.puuid !== puuid) {
+        // Riot gives this Riot ID to another account now: the registered player who held it
+        // renamed. Their current Riot ID frees this one; their history stays theirs.
+        const current = await this.aboutPlayer('account of a renamed app user', () =>
+          riot.getAccountByPuuid(platform, holder.puuid, PRIORITY.LOBBY, signal),
+        );
+        const moved =
+          current?.gameName &&
+          current.tagLine &&
+          !sameRiotId(current, riotId) &&
+          (await renameAppUser(db, holder.puuid, {
+            platform,
+            gameName: current.gameName,
+            tagLine: current.tagLine,
+          }));
+        if (!moved) {
+          await finishHistoryRegistration(
+            db,
+            r,
+            'failed',
+            'conflict: the Riot ID is held by another registered player',
+          );
+          this.counters.registrationsFailed++;
+          log.warn('history registration failed: Riot ID held by another registered player');
+          return;
+        }
+        log.info('app user renamed', { reason: 'Riot ID taken by another account' });
+      }
+      const registered = await registerAppUser(
+        db,
+        { puuid, ...riotId },
+        new Date(clock.now()),
+        new Date(clock.now() + this.options.activePollMs),
+      );
+      if (!registered) throw new Error('registration not stored: Riot ID taken meanwhile');
+      const entries = await this.aboutPlayer('rank of a registered user', () =>
+        riot.getLeagueEntries(platform, puuid, PRIORITY.LOBBY, signal),
+      );
+      const takenAt = new Date(clock.now());
+      const ranks = toQueueRanks(entries ?? []);
+      await this.historyIfMoved(puuid, ranks, takenAt);
+      this.counters.snapshots += await storeRankSnapshots(
+        db,
+        puuid,
+        takenAt,
+        'register',
+        registerSnapshots(ranks),
+      );
+      // The last 20 games of a new user (an existing one: the games since the last listing).
+      await requestHistorySync(db, puuid, takenAt, { expectsGame: false });
+      await finishHistoryRegistration(db, r, 'registered');
+      this.counters.registrations++;
+      log.info('history registration done');
+    } catch (err) {
+      await this.registrationFailed(r, err);
+    }
+  }
+
+  private async registrationFailed(r: HistoryRegistration, err: unknown): Promise<void> {
+    const kind = classifyError(err);
+    if (kind === 'abort') return;
+    this.deps.onError('history registration', err);
+    try {
+      const status = await retryHistoryRegistration(this.deps.db, r, {
+        error: `${kind}: ${errorMessage(err)}`,
+        nextTryAt: new Date(this.deps.clock.now() + this.backoff(r.attempts)),
+        maxAttempts: kind === 'deterministic' ? 1 : this.options.rankAttempts,
+      });
+      if (status === 'failed') this.counters.registrationsFailed++;
+    } catch (dbErr) {
+      this.deps.log.warn('history registration failure not recorded', {
+        error: errorMessage(dbErr),
+      });
+    }
   }
 
   // -------------------------------------------------------------------------
