@@ -76,3 +76,30 @@ test('a hidden player is a row saying Hidden and nothing else; a pending record 
   expect(pending.textContent).toContain('…');
   expect(within(pending).queryByRole('meter')).toBeNull();
 });
+
+test('mastery badges, a loading player, and a client rank without a season record', async () => {
+  await renderPanel('blue', {
+    [LOCAL_CELL]: done('Fake Me', 61),
+    5: done('Fake Five', null),
+    6: { status: 'loading' },
+  });
+  const ours = page().getByRole('table', { name: 'Blue team' });
+  const theirs = page().getByRole('table', { name: 'Red team' });
+  expect(ours.querySelector('[title="Your mastery: level 7 · 85,000 pts"]')).not.toBeNull();
+  const [five, six] = within(theirs).getAllByRole('row').slice(1) as [HTMLElement, HTMLElement];
+  expect(five.querySelector('[title="Mastery: level 7 · 85,000 pts"]')).not.toBeNull();
+  // The client's rank only, and no server to wait for: no season record.
+  expect(five.textContent).toContain('Gold I');
+  expect([...five.querySelectorAll('td')].map((td) => td.textContent)[3]).toBe('—');
+  expect(within(six).getAllByRole('cell')[1]?.textContent).toBe('…');
+});
+
+test('nothing about a hidden player is shown', async () => {
+  await renderPanel('blue', { 5: { status: 'hidden' } });
+  const theirs = page().getByRole('table', { name: 'Red team' });
+  const hidden = within(theirs).getAllByRole('row')[1] as HTMLElement;
+  expect(hidden.textContent).not.toContain('TEST');
+  expect(hidden.querySelector('[title*="astery"]')).toBeNull();
+  expect(within(hidden).queryByRole('meter')).toBeNull();
+  expect(hidden.querySelector('img[src^="data:"]')).toBeNull();
+});
