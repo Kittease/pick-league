@@ -8,10 +8,11 @@ import type {
 } from '@pick-league/shared';
 import { ReasonList } from '@pick-league/ui/components/reasons';
 import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from '@pick-league/ui/components/ui/hover-card';
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@pick-league/ui/components/ui/popover';
 import { compact, patchesText } from '@pick-league/ui/lib/format';
 import {
   damageLabel,
@@ -25,6 +26,7 @@ import {
 import type { StaticLookup } from '@pick-league/ui/lib/static-lookup';
 import type { Loadable } from '@pick-league/ui/lib/types';
 import { cn } from '@pick-league/ui/lib/utils';
+import { Button } from '@ui-sdk/react/button';
 import { Loader2Icon } from 'lucide-react';
 
 /** Draft reasons read better with their own names. */
@@ -73,9 +75,9 @@ export function WinProbability({
         <span className="text-[10px] font-semibold tracking-[0.18em] uppercase">Win chance</span>
         <span>unavailable</span>
         {onRetry && (
-          <button type="button" className="underline hover:text-foreground" onClick={onRetry}>
+          <Button className="underline hover:text-foreground" onClick={onRetry}>
             retry
-          </button>
+          </Button>
         )}
       </div>
     );
@@ -84,18 +86,13 @@ export function WinProbability({
   const mine = Math.round(p * 1000) / 10;
   const theirs = Math.round((100 - mine) * 10) / 10;
   return (
-    <HoverCard delay={250}>
-      <HoverCardTrigger
-        render={
-          <button
-            type="button"
-            aria-label={`Win chance: ${allies.label} ${mine}%, ${enemies.label} ${theirs}%`}
-            className={cn(
-              'flex w-full items-center gap-2 text-left outline-none focus-visible:ring-1 focus-visible:ring-ring',
-              className,
-            )}
-          />
-        }
+    <Popover openOnHover delay={250} closeDelay={150}>
+      <PopoverTrigger
+        aria-label={`Win chance: ${allies.label} ${mine}%, ${enemies.label} ${theirs}%`}
+        className={cn(
+          'flex w-full items-center gap-2 text-left outline-none focus-visible:ring-1 focus-visible:ring-ring',
+          className,
+        )}
       >
         <span className="shrink-0 text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
           Win chance
@@ -121,14 +118,14 @@ export function WinProbability({
           {data ? `${theirs.toFixed(1)}%` : '—'}
         </span>
         {loading && <Loader2Icon className="size-3 shrink-0 animate-spin text-muted-foreground" />}
-      </HoverCardTrigger>
+      </PopoverTrigger>
       {data && (
-        <HoverCardContent className="w-[460px]" side="bottom" align="start">
+        <PopoverContent className="w-[460px] gap-0" side="bottom" align="start">
           <div className="flex flex-col gap-3">
             <div className="flex items-baseline gap-2">
-              <span className={cn('text-sm font-semibold', allies.text)}>
+              <PopoverTitle className={cn('text-sm font-semibold', allies.text)}>
                 {allies.label} {mine.toFixed(1)}%
-              </span>
+              </PopoverTitle>
               <span className="text-[10px] tracking-wider text-muted-foreground uppercase">
                 win chance · patch {patchesText(data.patchesUsed)}
               </span>
@@ -140,9 +137,9 @@ export function WinProbability({
             </p>
             <ReasonList reasons={data.reasons} kindLabels={DRAFT_KIND_LABELS} />
           </div>
-        </HoverCardContent>
+        </PopoverContent>
       )}
-    </HoverCard>
+    </Popover>
   );
 }
 

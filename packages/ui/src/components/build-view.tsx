@@ -13,10 +13,11 @@ import { ChampionIcon, GameIcon } from '@pick-league/ui/components/game-icon';
 import { Notice } from '@pick-league/ui/components/notice';
 import { DeltaText, LanePhaseLine, ReasonList } from '@pick-league/ui/components/reasons';
 import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from '@pick-league/ui/components/ui/hover-card';
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@pick-league/ui/components/ui/popover';
 import { Skeleton } from '@pick-league/ui/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@pick-league/ui/components/ui/tabs';
 import {
@@ -33,6 +34,10 @@ import type { Loadable, MasteryEntry } from '@pick-league/ui/lib/types';
 import { cn } from '@pick-league/ui/lib/utils';
 import { ArrowRightIcon } from 'lucide-react';
 import { useState } from 'react';
+
+/** An item's reasons open after the pointer rests this long (ms), like the hover cards before. */
+const REASONS_DELAY = 600;
+const REASONS_CLOSE_DELAY = 300;
 
 function SectionTitle({ children, meta }: { children: React.ReactNode; meta?: React.ReactNode }) {
   return (
@@ -62,17 +67,12 @@ function ItemTile({
   const replaced = rec.replacesItemId ? lookup?.item(rec.replacesItemId) : undefined;
   const top = strongest(rec.reasons);
   return (
-    <HoverCard>
-      <HoverCardTrigger
-        render={
-          <button
-            type="button"
-            className={cn(
-              'flex w-full items-start gap-2 p-1.5 text-left outline-none hover:bg-accent/60 focus-visible:ring-1 focus-visible:ring-ring',
-              variant === 'situational' && 'bg-card',
-            )}
-          />
-        }
+    <Popover openOnHover delay={REASONS_DELAY} closeDelay={REASONS_CLOSE_DELAY}>
+      <PopoverTrigger
+        className={cn(
+          'flex w-full items-start gap-2 p-1.5 text-left outline-none hover:bg-accent/60 focus-visible:ring-1 focus-visible:ring-ring',
+          variant === 'situational' && 'bg-card',
+        )}
       >
         <GameIcon src={item?.iconUrl} alt={item?.name ?? `Item ${rec.itemId}`} size={34} />
         <span className="flex min-w-0 flex-col gap-0.5 leading-tight">
@@ -89,12 +89,14 @@ function ItemTile({
             </span>
           )}
         </span>
-      </HoverCardTrigger>
-      <HoverCardContent className="w-[420px]" side="top">
-        <p className="mb-2 text-xs font-semibold">{item?.name ?? `Item ${rec.itemId}`}</p>
+      </PopoverTrigger>
+      <PopoverContent className="w-[420px] gap-2" side="top">
+        <PopoverTitle className="text-xs font-semibold">
+          {item?.name ?? `Item ${rec.itemId}`}
+        </PopoverTitle>
         <ReasonList reasons={rec.reasons} />
-      </HoverCardContent>
-    </HoverCard>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -232,15 +234,8 @@ function LateGame({
                 const name = item?.name ?? `Item ${rec.itemId}`;
                 return (
                   <li key={rec.itemId}>
-                    <HoverCard>
-                      <HoverCardTrigger
-                        render={
-                          <button
-                            type="button"
-                            className="flex items-center gap-2 bg-card py-1 pr-2.5 pl-1 text-left outline-none hover:bg-accent/60 focus-visible:ring-1 focus-visible:ring-ring"
-                          />
-                        }
-                      >
+                    <Popover openOnHover delay={REASONS_DELAY} closeDelay={REASONS_CLOSE_DELAY}>
+                      <PopoverTrigger className="flex items-center gap-2 bg-card py-1 pr-2.5 pl-1 text-left outline-none hover:bg-accent/60 focus-visible:ring-1 focus-visible:ring-ring">
                         <GameIcon src={item?.iconUrl} alt={name} size={28} />
                         <span className="flex min-w-0 flex-col leading-tight">
                           <span className="max-w-36 truncate text-xs font-medium">{name}</span>
@@ -248,12 +243,12 @@ function LateGame({
                             built by {percent(rec.share, 0)}
                           </span>
                         </span>
-                      </HoverCardTrigger>
-                      <HoverCardContent className="w-[420px]" side="top">
-                        <p className="mb-2 text-xs font-semibold">{name}</p>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-[420px] gap-2" side="top">
+                        <PopoverTitle className="text-xs font-semibold">{name}</PopoverTitle>
                         <ReasonList reasons={rec.reasons} />
-                      </HoverCardContent>
-                    </HoverCard>
+                      </PopoverContent>
+                    </Popover>
                   </li>
                 );
               })}
