@@ -11,7 +11,7 @@
  */
 
 import { z } from 'zod';
-import { POSITIONS, type Position } from './domain.ts';
+import { POSITIONS, type Position, type SoloTier } from './domain.ts';
 import type { PatchId } from './patch.ts';
 import { PLATFORMS, type Platform } from './platform.ts';
 import type {
@@ -1131,4 +1131,172 @@ export interface PatchNotesResponse extends PatchChangeSetSummary {
   observedPatches: { current: PatchId; previous: PatchId } | null;
   /** The thresholds behind `itemUsers` and `observed`. */
   thresholds: { minItemShare: number; minRoleGames: number; minObservedGames: number };
+}
+
+// ---------------------------------------------------------------------------
+// POST /lobby and POST /games/ended
+// The season record of the ten players of the user's game, for the desktop's lobby view. Only
+// once the game has started (never in champion select, where Riot hides who the players are).
+// The API only queues the work: the worker finds the game from the user's own Riot ID
+// (account-v1, then spectator-v5, whose participants carry the Riot API puuids: the League
+// client's player ids are not the API's), then reads each player's ranks (league-v4). The
+// desktop repeats the same request every `LOBBY_POLL_MS` until a final status, for at most
+// `LOBBY_POLL_MAX_MS`. Never cached. No player id goes in or comes out: players are named by
+// team and champion, answered by their index in the request.
+//
+// A Riot ID is registered (its rank polled, its ranked history kept) only once its lookup found
+// it in a Summoner's Rift game; an IP may bring at most `LOBBY_NEW_RIOT_IDS_PER_IP_PER_DAY` new
+// Riot IDs a day (`refused` beyond that).
+// ---------------------------------------------------------------------------
+
+export const LOBBY_ROUTE = '/lobby';
+export const GAME_ENDED_ROUTE = '/games/ended';
+
+/** The desktop asks again this often… */
+export const LOBBY_POLL_MS = 3_000;
+/** …for at most this long. */
+export const LOBBY_POLL_MAX_MS = 5 * 60_000;
+/** Riot IDs not registered yet that one IP may ask about in a day. */
+export const LOBBY_NEW_RIOT_IDS_PER_IP_PER_DAY = 3;
+
+export const LOBBY_TEAMS = ['ally', 'enemy'] as const;
+export type LobbyTeam = (typeof LOBBY_TEAMS)[number];
+
+/** The user's own Riot ID (`gameName#tagLine`), as the League client shows it. */
+export const riotIdSchema = z.object({
+  gameName: z.string().trim().min(1).max(64),
+  tagLine: z.string().trim().min(1).max(16),
+});
+export type RiotId = z.infer<typeof riotIdSchema>;
+
+/** The game in progress (League client `gameData.gameId`). */
+export const gameIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+
+export const lobbyPlayerRequestSchema = z.object({
+  /** Champion the player has in this game (identifies the player within its team). */
+  championId: championIdSchema,
+  /** Relative to the user. */
+  team: z.enum(LOBBY_TEAMS),
+});
+
+export const lobbyRequestSchema = z.object({
+  /** The user's platform (from the League client). */
+  platform: z.enum(PLATFORMS),
+  gameId: gameIdSchema,
+  /** The user, to find the game (spectator-v5 by the user's account). */
+  me: riotIdSchema,
+  /** The players of the game (the user included): at most 10, each team + champion once. */
+  players: z
+    .array(lobbyPlayerRequestSchema)
+    .min(1)
+    .max(10)
+    .refine((list) => new Set(list.map((p) => `${p.team}:${p.championId}`)).size === list.length, {
+      message: 'each champion at most once per team',
+    }),
+});
+export type LobbyPlayerRequest = z.infer<typeof lobbyPlayerRequestSchema>;
+export type LobbyRequest = z.infer<typeof lobbyRequestSchema>;
+
+export const LOBBY_STATUSES = [
+  /** The worker is finding the game (Riot's spectator data can lag the client by a minute). */
+  'finding',
+  /** Found: the players' ranks are being read. */
+  'found',
+  /** Every player is in (or the game is not on Summoner's Rift: no players). Final. */
+  'done',
+  /** Riot does not show this game (custom games, some queues). Final. */
+  'not_found',
+  /** Unknown Riot ID, or Riot kept failing. Final. */
+  'failed',
+  /** No worker collects this platform: nothing is queued. Final. */
+  'unsupported',
+  /** This IP asked about too many new Riot IDs today: nothing is queued. Final. */
+  'refused',
+] as const;
+export type LobbyStatus = (typeof LOBBY_STATUSES)[number];
+
+/** Statuses after which nothing changes: the desktop stops asking. */
+export const LOBBY_FINAL_STATUSES: readonly LobbyStatus[] = [
+  'done',
+  'not_found',
+  'failed',
+  'unsupported',
+  'refused',
+];
+
+/** Whether the worker can serve the lookups of this platform right now. */
+export const LOBBY_WORKER_STATES = [
+  'ok',
+  /** No heartbeat for `COLLECTION_STALL_MS`: the worker is not running. */
+  'stalled',
+  /** Riot rejects the API key. */
+  'key_rejected',
+  /** The worker does not run this platform (`PLATFORMS`). */
+  'unsupported',
+] as const;
+export type LobbyWorkerState = (typeof LOBBY_WORKER_STATES)[number];
+
+/** A player's rank in one ranked queue this season. */
+export interface LobbyQueueRank {
+  tier: SoloTier;
+  /** 1..4; null for Master+. */
+  division: number | null;
+  lp: number;
+  wins: number;
+  losses: number;
+  /** wins / (wins + losses); 0 without games. */
+  winRate: number;
+}
+
+/** Both ranked queues, from the same league-v4 answer; null = unranked in that queue. */
+export interface LobbyPlayerRank {
+  solo: LobbyQueueRank | null;
+  flex: LobbyQueueRank | null;
+}
+
+export interface LobbyPlayerResult {
+  /** Index of the player in the request. */
+  index: number;
+  /** Matched to a player of the game Riot shows (same team and champion). */
+  matched: boolean;
+  /** Nothing more will come for this player (rank read, Riot refused it, or not in the game). */
+  loaded: boolean;
+  /** Null while unknown (not read yet, refused, not matched). */
+  rank: LobbyPlayerRank | null;
+}
+
+export interface LobbyResponse {
+  status: LobbyStatus;
+  worker: LobbyWorkerState;
+  /** Queue of the game as Riot shows it (420 solo/duo, 440 flex…); null until found. */
+  queueId: number | null;
+  /** Same order as the request. */
+  players: LobbyPlayerResult[];
+}
+
+/**
+ * `POST /games/ended`: the user's game is over (League client gameflow `PreEndOfGame`,
+ * `WaitingForStats` or `EndOfGame`). For a registered user's ranked game (420 / 440), the
+ * worker reads the user's rank again until the game is counted (`game_end` rank snapshots).
+ * Idempotent.
+ */
+export const gameEndedRequestSchema = z.object({
+  platform: z.enum(PLATFORMS),
+  gameId: gameIdSchema,
+  me: riotIdSchema,
+});
+export type GameEndedRequest = z.infer<typeof gameEndedRequestSchema>;
+
+export const GAME_ENDED_STATUSES = [
+  /** The worker will read the user's rank after the game. */
+  'scheduled',
+  /** Nothing to do: not a registered user, no lookup of this game, or not a ranked queue. */
+  'ignored',
+  /** No worker collects this platform. */
+  'unsupported',
+] as const;
+export type GameEndedStatus = (typeof GAME_ENDED_STATUSES)[number];
+
+export interface GameEndedResponse {
+  status: GameEndedStatus;
 }

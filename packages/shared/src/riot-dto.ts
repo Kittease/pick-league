@@ -72,6 +72,45 @@ export interface ChampionMasteryDto {
 }
 
 // ---------------------------------------------------------------------------
+// account-v1
+// ---------------------------------------------------------------------------
+
+/** `GET /riot/account/v1/accounts/by-riot-id/{gameName}/{tagLine}` (regional host). */
+export interface AccountDto {
+  /** The Riot API puuid (encrypted for this key: not the League client's). */
+  puuid: string;
+  gameName?: string;
+  tagLine?: string;
+}
+
+// ---------------------------------------------------------------------------
+// spectator-v5
+// ---------------------------------------------------------------------------
+
+/** Player of `GET /lol/spectator/v5/active-games/by-summoner/{puuid}`. */
+export interface CurrentGameParticipantDto {
+  championId: number;
+  /** 100 (blue) or 200 (red). */
+  teamId: number;
+  /** The Riot API puuid; null when Riot hides the player, absent for bots. */
+  puuid?: string | null;
+  /** 'gameName#tagLine'. */
+  riotId?: string;
+  bot?: boolean;
+}
+
+/** `GET /lol/spectator/v5/active-games/by-summoner/{puuid}` (404 when not in a game). */
+export interface CurrentGameInfoDto {
+  gameId: number;
+  /** 11 = Summoner's Rift. */
+  mapId?: number;
+  gameMode?: string;
+  /** Queue id: 420 solo/duo, 440 flex, 400/430/490 normals… */
+  gameQueueConfigId?: number;
+  participants: CurrentGameParticipantDto[];
+}
+
+// ---------------------------------------------------------------------------
 // match-v5: match
 // ---------------------------------------------------------------------------
 

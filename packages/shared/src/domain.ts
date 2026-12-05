@@ -62,6 +62,11 @@ export function divisionToNumber(tier: SoloTier, rank: string | undefined): numb
 
 export const RANKED_SOLO_QUEUE = 'RANKED_SOLO_5x5';
 export const RANKED_SOLO_QUEUE_ID = 420;
+export const RANKED_FLEX_QUEUE = 'RANKED_FLEX_SR';
+export const RANKED_FLEX_QUEUE_ID = 440;
+/** The two ranked queues of Summoner's Rift (queue ids), whose rank league-v4 gives. */
+export const RANKED_QUEUE_IDS = [RANKED_SOLO_QUEUE_ID, RANKED_FLEX_QUEUE_ID] as const;
+export type RankedQueueId = (typeof RANKED_QUEUE_IDS)[number];
 
 export const TEAM_IDS = [100, 200] as const;
 export type TeamId = (typeof TEAM_IDS)[number];
