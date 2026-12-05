@@ -13,7 +13,7 @@ import { usePickLeagueData } from '@pick-league/ui/components/data-provider';
 import { ChampionIcon, GameIcon } from '@pick-league/ui/components/game-icon';
 import { Notice } from '@pick-league/ui/components/notice';
 import { DeltaText } from '@pick-league/ui/components/reasons';
-import { Label } from '@pick-league/ui/components/ui/label';
+import { SwitchField } from '@pick-league/ui/components/switch-field';
 import {
   Select,
   SelectContent,
@@ -22,7 +22,6 @@ import {
   SelectValue,
 } from '@pick-league/ui/components/ui/select';
 import { Skeleton } from '@pick-league/ui/components/ui/skeleton';
-import { Switch } from '@pick-league/ui/components/ui/switch';
 import { useApiCall } from '@pick-league/ui/hooks/use-api-call';
 import { compact, percent, ROLE_LABEL } from '@pick-league/ui/lib/format';
 import {
@@ -644,10 +643,14 @@ function PatchNotesContent({
             Item changes by champion ({notes.itemUsers.length})
           </JumpLink>
           {technical > 0 && (
-            <Label className="ml-auto flex items-center gap-2 text-xs font-normal text-muted-foreground">
-              <Switch size="sm" checked={showTechnical} onCheckedChange={setShowTechnical} />
-              Show technical values ({technical})
-            </Label>
+            <SwitchField
+              label={`Show technical values (${technical})`}
+              size="sm"
+              checked={showTechnical}
+              onCheckedChange={setShowTechnical}
+              className="ml-auto"
+              labelClassName="text-xs font-normal tracking-wide text-muted-foreground uppercase"
+            />
           )}
         </div>
       </header>

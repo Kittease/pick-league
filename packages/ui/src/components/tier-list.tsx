@@ -20,12 +20,11 @@ import { ConfidenceFilter, FilterSelect } from '@pick-league/ui/components/filte
 import { ChampionIcon } from '@pick-league/ui/components/game-icon';
 import { Notice } from '@pick-league/ui/components/notice';
 import { DeltaText } from '@pick-league/ui/components/reasons';
+import { SwitchField } from '@pick-league/ui/components/switch-field';
 import { ChampionRelations } from '@pick-league/ui/components/tier-list-relations';
 import { Button } from '@pick-league/ui/components/ui/button';
 import { Input } from '@pick-league/ui/components/ui/input';
-import { Label } from '@pick-league/ui/components/ui/label';
 import { Skeleton } from '@pick-league/ui/components/ui/skeleton';
-import { Switch } from '@pick-league/ui/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger } from '@pick-league/ui/components/ui/tabs';
 import { useMinConfidence } from '@pick-league/ui/hooks/use-min-confidence';
 import { IS_MAC } from '@pick-league/ui/hooks/use-shortcuts';
@@ -794,12 +793,7 @@ export function TierListPage({
         </div>
         <div className="ml-auto flex items-center gap-4">
           {owned && (
-            <span className="flex items-center gap-2">
-              <Switch id="tier-owned" checked={ownedOnly} onCheckedChange={setOwnedOnly} />
-              <Label htmlFor="tier-owned" className="text-xs">
-                Owned only
-              </Label>
-            </span>
+            <SwitchField label="Owned only" checked={ownedOnly} onCheckedChange={setOwnedOnly} />
           )}
           <span className="flex items-center gap-2">
             <SearchIcon className="size-3.5 text-muted-foreground" />

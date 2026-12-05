@@ -31,6 +31,7 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from '@pick-league/ui/components/segmented-control';
+import { SwitchField } from '@pick-league/ui/components/switch-field';
 import { Button } from '@pick-league/ui/components/ui/button';
 import {
   HoverCard,
@@ -38,7 +39,6 @@ import {
   HoverCardTrigger,
 } from '@pick-league/ui/components/ui/hover-card';
 import { Input } from '@pick-league/ui/components/ui/input';
-import { Label } from '@pick-league/ui/components/ui/label';
 import {
   Select,
   SelectContent,
@@ -46,7 +46,6 @@ import {
   SelectTrigger,
 } from '@pick-league/ui/components/ui/select';
 import { Skeleton } from '@pick-league/ui/components/ui/skeleton';
-import { Switch } from '@pick-league/ui/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger } from '@pick-league/ui/components/ui/tabs';
 import { useApiCall } from '@pick-league/ui/hooks/use-api-call';
 import { useMinConfidence } from '@pick-league/ui/hooks/use-min-confidence';
@@ -805,35 +804,19 @@ export function DraftPlanner({
         {/* DOM order = Tab order: the search comes last, so Tab from it goes to the grid. */}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {competitive && (
-            <span
-              className="flex items-center gap-2"
+            <SwitchField
+              label="Blue first pick"
               title="Off: blue side takes the side and leaves first pick to red, who then bans and picks first (R1 B1 B2 R2 …). Changing it starts a new draft."
-            >
-              <Switch
-                id="draft-blue-first"
-                checked={(draft.firstPick ?? 'blue') === 'blue'}
-                onCheckedChange={changeFirstPick}
-                aria-label="Blue side has first pick"
-              />
-              <Label htmlFor="draft-blue-first" className="text-xs">
-                Blue first pick
-              </Label>
-            </span>
-          )}
-          <span
-            className="flex items-center gap-2"
-            title="Tournament draft: 3 bans each, picks B1 R1 R2 B2 B3 R3, 2 bans each, picks R4 B4 B5 R5 (with blue first pick). Changing it starts a new draft."
-          >
-            <Switch
-              id="draft-competitive"
-              checked={competitive}
-              onCheckedChange={changeFormat}
-              aria-label="Competitive draft"
+              checked={(draft.firstPick ?? 'blue') === 'blue'}
+              onCheckedChange={changeFirstPick}
             />
-            <Label htmlFor="draft-competitive" className="text-xs">
-              Competitive
-            </Label>
-          </span>
+          )}
+          <SwitchField
+            label="Competitive"
+            title="Tournament draft: 3 bans each, picks B1 R1 R2 B2 B3 R3, 2 bans each, picks R4 B4 B5 R5 (with blue first pick). Changing it starts a new draft."
+            checked={competitive}
+            onCheckedChange={changeFormat}
+          />
           <Button
             size="xs"
             variant="outline"
