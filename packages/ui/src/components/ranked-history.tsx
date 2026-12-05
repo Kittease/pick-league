@@ -26,6 +26,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@pick-league/ui/compone
 import { useApiCall } from '@pick-league/ui/hooks/use-api-call';
 import type { PickLeagueData } from '@pick-league/ui/lib/data';
 import { timeAgo } from '@pick-league/ui/lib/format';
+import { RANKED_EMBLEMS } from '@pick-league/ui/lib/ranked-emblems';
 import {
   csPerMinute,
   durationText,
@@ -37,7 +38,6 @@ import {
   rankName,
   rankText,
   seriesChange,
-  TIER_SHORT,
   winRateText,
 } from '@pick-league/ui/lib/ranked-history';
 import type { StaticLookup } from '@pick-league/ui/lib/static-lookup';
@@ -48,35 +48,31 @@ import { type PointerEvent, useCallback, useEffect, useRef, useState } from 'rea
 
 /*
  * The ranked history of a player who uses the desktop app: rank cards with an LP graph for both
- * ranked queues on the left, their ranked games on the right. Tier emblems are coloured text
- * badges: the licence of Riot's emblem images for this use is not clear.
+ * ranked queues on the left, their ranked games on the right, with Riot's tier emblems.
  */
 
-const TIER_BADGE: Record<SoloTier, string> = {
-  IRON: 'border-[#7d7470] bg-[#7d7470]/20',
-  BRONZE: 'border-[#a7714f] bg-[#a7714f]/20',
-  SILVER: 'border-[#9aa7b0] bg-[#9aa7b0]/20',
-  GOLD: 'border-[#d9b46a] bg-[#d9b46a]/20',
-  PLATINUM: 'border-[#4fb3a9] bg-[#4fb3a9]/20',
-  EMERALD: 'border-[#3fae6a] bg-[#3fae6a]/20',
-  DIAMOND: 'border-[#6f8fe0] bg-[#6f8fe0]/20',
-  MASTER: 'border-[#b06fd8] bg-[#b06fd8]/20',
-  GRANDMASTER: 'border-[#d8584f] bg-[#d8584f]/20',
-  CHALLENGER: 'border-[#e8c56a] bg-[#e8c56a]/20',
-};
-
+/** The tier's emblem; unranked shows a muted dash in the same space. Decorative: the rank is written next to it. */
 function TierBadge({ tier, className }: { tier: SoloTier | null; className?: string }) {
+  if (!tier) {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn(
+          'grid size-12 shrink-0 place-items-center text-sm font-bold text-muted-foreground',
+          className,
+        )}
+      >
+        –
+      </span>
+    );
+  }
   return (
-    <span
+    <img
+      src={RANKED_EMBLEMS[tier]}
+      alt=""
       aria-hidden="true"
-      className={cn(
-        'grid size-10 shrink-0 place-items-center border-2 text-sm font-bold text-foreground',
-        tier ? TIER_BADGE[tier] : 'border-border bg-secondary text-muted-foreground',
-        className,
-      )}
-    >
-      {tier ? TIER_SHORT[tier] : '–'}
-    </span>
+      className={cn('size-12 shrink-0 object-contain', className)}
+    />
   );
 }
 
