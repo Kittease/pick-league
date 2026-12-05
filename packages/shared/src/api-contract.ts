@@ -1300,3 +1300,176 @@ export type GameEndedStatus = (typeof GAME_ENDED_STATUSES)[number];
 export interface GameEndedResponse {
   status: GameEndedStatus;
 }
+
+// ---------------------------------------------------------------------------
+// GET /history/:platform/:gameName/:tagLine and GET /history/:platform/:gameName/:tagLine/ranks
+// The ranked history (solo/duo and flex) of a player who uses the desktop app, public by Riot ID
+// (matched case-insensitively). Games come from match-v5 after each game (and the last 20 at
+// registration); the LP of each game is computed on read from the player's rank snapshots
+// (`lp-timeline.ts`), and every player's rank at the time of the game from the lobby lookup made
+// when it started. Games the snapshots or lookups do not cover show without them.
+// ---------------------------------------------------------------------------
+
+export const HISTORY_ROUTE = '/history';
+
+/** `/history/EUW1/Fake%20Name/TEST`: the Riot ID parts are URL-encoded. */
+export function historyRoute(platform: Platform, gameName: string, tagLine: string): string {
+  return `${HISTORY_ROUTE}/${platform}/${encodeURIComponent(gameName)}/${encodeURIComponent(tagLine)}`;
+}
+
+/** The rank cards of the same player. */
+export function historyRanksRoute(platform: Platform, gameName: string, tagLine: string): string {
+  return `${historyRoute(platform, gameName, tagLine)}/ranks`;
+}
+
+/** Games a history page holds by default, and at most. */
+export const HISTORY_PAGE_SIZE = 20;
+export const HISTORY_MAX_PAGE_SIZE = 50;
+/** Games with a known rank after them on a rank card's graph. */
+export const HISTORY_SERIES_GAMES = 50;
+
+export const HISTORY_QUEUES = ['420', '440', 'all'] as const;
+export type HistoryQueue = (typeof HISTORY_QUEUES)[number];
+
+/** A match-v5 id such as 'EUW1_7234567890'. */
+export const matchIdSchema = z.string().regex(/^[A-Z0-9]{2,6}_\d{1,20}$/, 'expected a match id');
+
+export const historyQuerySchema = z.object({
+  /** Solo/duo (420), flex (440) or both. */
+  queue: z.enum(HISTORY_QUEUES).default('all'),
+  /** The page after this game (the last one of the previous page). */
+  before: matchIdSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(HISTORY_MAX_PAGE_SIZE).default(HISTORY_PAGE_SIZE),
+});
+export type HistoryQuery = z.infer<typeof historyQuerySchema>;
+export type HistoryQueryInput = z.input<typeof historyQuerySchema>;
+
+/** The Riot ID and platform of a history request (the path). */
+export const historyPlayerSchema = riotIdSchema.extend({ platform: z.enum(PLATFORMS) });
+export type HistoryPlayer = z.infer<typeof historyPlayerSchema>;
+
+/** A rank in one queue: tier, division (1..4, null for Master and above) and LP. */
+export interface HistoryRank {
+  tier: SoloTier;
+  division: number | null;
+  lp: number;
+}
+
+/** A player's record in the game's queue when it started; `tier` null = unranked then. */
+export interface HistoryRankAtGame {
+  tier: SoloTier | null;
+  division: number | null;
+  lp: number;
+  wins: number;
+  losses: number;
+  /** wins / (wins + losses); 0 without games. */
+  winRate: number;
+}
+
+/**
+ * The LP the game gave or took. `exact`: this game alone; `combined`: `games` games between the
+ * same two snapshots share `delta`; `placement`: no rank before or after it; `unknown`: not
+ * covered by the snapshots.
+ */
+export interface HistoryLp {
+  kind: 'exact' | 'combined' | 'placement' | 'unknown';
+  delta: number | null;
+  /** How many games share `delta` (1 for `exact`). */
+  games: number | null;
+  before: HistoryRank | null;
+  after: HistoryRank | null;
+  /** A change of tier or division ('up' to `after`). */
+  promotion: 'up' | 'down' | null;
+}
+
+export interface HistoryParticipant {
+  /** 1..10. */
+  participantId: number;
+  /** The player whose history this is. */
+  me: boolean;
+  gameName: string | null;
+  tagLine: string | null;
+  /** 100 (blue) or 200 (red). */
+  teamId: number;
+  win: boolean;
+  championId: number;
+  champLevel: number;
+  spell1Id: number;
+  spell2Id: number;
+  keystoneId: number | null;
+  primaryStyleId: number | null;
+  subStyleId: number | null;
+  /** item0..item6 (the trinket last); 0 = empty slot. */
+  items: number[];
+  kills: number;
+  deaths: number;
+  assists: number;
+  damageToChampions: number;
+  goldEarned: number;
+  /** Lane minions + monsters. */
+  cs: number;
+  visionScore: number;
+  wardsPlaced: number;
+  wardsKilled: number;
+  controlWardsPlaced: number;
+  /** Rank in the game's queue when the game started; null when no lookup read it. */
+  rankAtGame: HistoryRankAtGame | null;
+}
+
+export interface HistoryGame {
+  matchId: string;
+  /** 420 solo/duo or 440 flex. */
+  queueId: number;
+  /** ISO time the game started. */
+  startedAt: string;
+  durationS: number;
+  win: boolean;
+  remake: boolean;
+  lp: HistoryLp;
+  /** The player's own participant (also in `participants`). */
+  me: HistoryParticipant;
+  /** All ten, by participant id. */
+  participants: HistoryParticipant[];
+}
+
+export interface HistoryPlayerInfo {
+  /** Riot's spelling of the Riot ID. */
+  gameName: string;
+  tagLine: string;
+  platform: Platform;
+}
+
+export interface HistoryResponse {
+  player: HistoryPlayerInfo;
+  /** Newest first. */
+  games: HistoryGame[];
+  /** `before` of the next page; null when this page is the last one. */
+  nextBefore: string | null;
+}
+
+/** A point of a rank card's graph: the rank after a game (`matchId`) or an adjustment (null). */
+export interface HistorySeriesPoint {
+  /** ISO time. */
+  at: string;
+  /** One scale across tiers (`ladderLp`): Iron IV 0, +100 a division, +400 a tier. */
+  ladderLp: number;
+  tier: SoloTier;
+  division: number | null;
+  lp: number;
+  matchId: string | null;
+}
+
+export interface HistoryQueueRanks {
+  /** 420 or 440. */
+  queueId: number;
+  /** From the latest snapshot; null when unranked or never read. */
+  current: (HistoryRank & { wins: number; losses: number; winRate: number }) | null;
+  /** The last `HISTORY_SERIES_GAMES` games with a known rank after them, and adjustments. */
+  series: HistorySeriesPoint[];
+}
+
+export interface HistoryRanksResponse {
+  player: HistoryPlayerInfo;
+  /** Solo/duo, then flex. */
+  queues: HistoryQueueRanks[];
+}
