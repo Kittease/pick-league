@@ -35,6 +35,14 @@ export {
 } from './mastery.ts';
 export * from './math.ts';
 export { type PicksData, recommendPicks, sideTraits } from './picks.ts';
+export {
+  championPower,
+  indexPower,
+  type PowerIndex,
+  type PowerStyleCuts,
+  roleStyleCuts,
+  teamPower,
+} from './power.ts';
 export * from './roles.ts';
 export * from './skills.ts';
 export {

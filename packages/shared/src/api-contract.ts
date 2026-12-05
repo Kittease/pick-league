@@ -505,6 +505,8 @@ export interface PickCandidate {
   winRate: number;
   /** Ordered by importance (matchup, duo, vs_comp, with_comp, …). */
   reasons: Reason[];
+  /** Power curve of champion+role (current and previous patch summed). Explains, never changes `score`. */
+  power?: PowerCurve;
 }
 
 export interface PicksResponse {
@@ -512,6 +514,11 @@ export interface PicksResponse {
   /** Current patch at request time (candidates may add the previous one, see `PickCandidate.patchesUsed`). */
   patch: PatchId;
   candidates: PickCandidate[];
+  /**
+   * The request's allies in a duo role of `role` whose champion is known and has a power curve,
+   * with that curve (to compare a candidate's timing with its duo's).
+   */
+  partners?: { championId: number; role: Position; power: PowerCurve }[];
 }
 
 // ---------------------------------------------------------------------------
@@ -729,6 +736,11 @@ export interface DraftEvaluationResponse {
    * champions' play rates among the roles left. Absent from servers older than this field.
    */
   roles?: { allies: DraftRole[]; enemies: DraftRole[] };
+  /**
+   * Each team's early / mid / late power: the sums of its champions' power bands in their given or
+   * guessed roles. Explains, never changes `winProbability`.
+   */
+  power?: { allies: TeamPower; enemies: TeamPower };
 }
 
 /** A drafted champion's role in the evaluation. */
@@ -904,6 +916,12 @@ export interface TierListChampionResponse {
    * both deltas lack games.
    */
   gameLength?: GameLengthProfile;
+  /**
+   * Power curve of champion+role (current and previous patch summed, or the requested patch
+   * alone). Omitted with server/rank filters (unfiltered data only) and under
+   * `power.minGames` games.
+   */
+  powerCurve?: PowerCurve;
 }
 
 // ---------------------------------------------------------------------------

@@ -9,21 +9,26 @@ import type {
   PatchId,
   PicksRequest,
   PicksResponse,
+  Position,
 } from '@pick-league/shared';
 import {
+  championPower,
   DUO_ROLES,
   draftPairs,
   draftRoles,
   ENGINE_CONFIG,
   evaluateDraft,
+  indexPower,
   LANE_ROLES,
   type PatchChoice,
   patchesUsedFor,
   previousWeight,
   recommendBuild,
   recommendPicks,
+  roleStyleCuts,
   sideTraits,
   sumWeighted,
+  teamPower,
 } from '../engine/index.ts';
 import { ApiError } from '../errors.ts';
 import * as repo from '../stats/repository.ts';
@@ -67,6 +72,14 @@ export async function picks(q: Queryable, req: PicksRequest): Promise<PicksRespo
   const ctx = await patchContext(q, req.patch);
   const enemyIds = req.enemies.filter((e): e is number => e !== null);
   const allyIds = req.allies.flatMap((a) => (a.championId !== null ? [a.championId] : []));
+  // Allies in a duo role of the requested one, champion known: their curves go with the
+  // candidates' (one query for the role and theirs).
+  const partnerAllies = req.allies.flatMap((a): { championId: number; role: Position }[] =>
+    a.championId !== null && a.role !== null && DUO_ROLES[req.role].includes(a.role)
+      ? [{ championId: a.championId, role: a.role }]
+      : [],
+  );
+  const powerRoles = [req.role, ...new Set(partnerAllies.map((a) => a.role))];
   const [
     roleStats,
     vs,
@@ -78,6 +91,7 @@ export async function picks(q: Queryable, req: PicksRequest): Promise<PicksRespo
     names,
     mastery,
     experience,
+    powerRows,
   ] = await Promise.all([
     repo.loadRoleStats(q, ctx.patches),
     repo.loadVsByEnemies(q, ctx.patches, req.role, enemyIds),
@@ -91,11 +105,12 @@ export async function picks(q: Queryable, req: PicksRequest): Promise<PicksRespo
     req.masteries ? repo.loadMasteryRows(q, ctx.patches) : undefined,
     // Same for the recent games: only the desktop's champion select sends them.
     req.experience ? repo.loadExperienceRows(q, ctx.patches) : undefined,
+    repo.loadPower(q, ctx.patches, powerRoles),
   ]);
   if (!roleStats.some((r) => r.position === req.role)) {
     throw new ApiError('NO_DATA', `No stats for role ${req.role} yet`);
   }
-  return recommendPicks(req, {
+  const response = recommendPicks(req, {
     currentPatch: ctx.current,
     previousPatch: ctx.previous,
     changedChampions: ctx.changedChampions,
@@ -110,6 +125,30 @@ export async function picks(q: Queryable, req: PicksRequest): Promise<PicksRespo
     experience,
     names,
   });
+  return withPower(response, powerRows, partnerAllies);
+}
+
+/**
+ * The picks with their power curves: each candidate's, and the duo partners' among the allies.
+ * Explains only: the scores and their order are those of `recommendPicks`.
+ */
+function withPower(
+  response: PicksResponse,
+  rows: Awaited<ReturnType<typeof repo.loadPower>>,
+  partnerAllies: readonly { championId: number; role: Position }[],
+): PicksResponse {
+  if (rows.length === 0) return response;
+  const index = indexPower(rows);
+  const cuts = roleStyleCuts(index, response.role);
+  const candidates = response.candidates.map((c) => {
+    const power = championPower(index, response.role, c.championId, cuts);
+    return power ? { ...c, power } : c;
+  });
+  const partners = partnerAllies.flatMap((a) => {
+    const power = championPower(index, a.role, a.championId);
+    return power ? [{ championId: a.championId, role: a.role, power }] : [];
+  });
+  return { ...response, candidates, ...(partners.length ? { partners } : {}) };
 }
 
 export async function build(q: Queryable, req: BuildRequest): Promise<BuildResponse> {
@@ -237,15 +276,16 @@ export async function draft(q: Queryable, req: DraftRequest): Promise<DraftEvalu
   const roles = draftRoles(req, roleStats);
   const pairs = draftPairs(roles);
   const ids = [...req.allies, ...req.enemies].map((p) => p.championId);
-  const [vs, withRows, championTraits, sides, names, gameLength] = await Promise.all([
+  const [vs, withRows, championTraits, sides, names, gameLength, powerRows] = await Promise.all([
     repo.loadVsPairs(q, ctx.patches, pairs.vs),
     repo.loadWithPairs(q, ctx.patches, pairs.with),
     repo.loadChampionTraits(q, ctx.patches, ids),
     repo.loadSideWins(q, ctx.patches),
     repo.loadNames(q, ctx.patches),
     repo.loadGameLength(q, ctx.patches),
+    repo.loadPower(q, ctx.patches),
   ]);
-  return evaluateDraft(
+  const evaluation = evaluateDraft(
     req,
     {
       currentPatch: ctx.current,
@@ -261,4 +301,11 @@ export async function draft(q: Queryable, req: DraftRequest): Promise<DraftEvalu
     },
     roles,
   );
+  // Each team's early / mid / late power: explains, never changes the probability.
+  if (powerRows.length === 0) return evaluation;
+  const index = indexPower(powerRows);
+  return {
+    ...evaluation,
+    power: { allies: teamPower(index, roles.allies), enemies: teamPower(index, roles.enemies) },
+  };
 }

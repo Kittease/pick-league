@@ -12,6 +12,7 @@
  */
 import type { Queryable } from '@pick-league/db';
 import type { CompTrait, PatchId, Platform, Position } from '@pick-league/shared';
+import { ENGINE_CONFIG } from '../engine/config.ts';
 import type { SideRow } from '../engine/draft.ts';
 import type { BanRow, PatchMatchesRow } from '../engine/tierlist.ts';
 import type {
@@ -31,6 +32,7 @@ import type {
   LanePhaseRow,
   MasteryRow,
   NameLookup,
+  PowerRow,
   RoleStatRow,
   VsRow,
   WithRow,
@@ -991,6 +993,53 @@ export async function loadGameLength(
             bucket: r.bucket,
             games: r.games,
             wins: r.wins,
+          },
+        ]
+      : [],
+  );
+}
+
+/**
+ * Power curve sums (stats_champion_power_sums, 0045) of every champion of `positions` (every role
+ * when omitted) on `patches`: a curve is relative to its whole role. The level axis only when
+ * level curves are served (`power.serveLevels`), so it is not read for nothing.
+ */
+export async function loadPower(
+  q: Queryable,
+  patches: PatchId[],
+  positions?: readonly Position[],
+  levels: boolean = ENGINE_CONFIG.power.serveLevels,
+): Promise<PowerRow[]> {
+  if (positions?.length === 0) return [];
+  const rows = await q<
+    {
+      patch: string;
+      position: Position;
+      champion_id: number;
+      axis: number;
+      x: number;
+      games: number;
+      steps: number;
+      dwp_sum: string;
+    }[]
+  >`
+    SELECT patch, position, champion_id, axis, x, games, steps, dwp_sum
+    FROM stats_champion_power_sums
+    WHERE patch IN ${q(patches)}
+      ${positions ? q`AND position IN ${q(positions)}` : q``}
+      ${levels ? q`` : q`AND axis = 0`}`;
+  return rows.flatMap((r) =>
+    r.axis === 0 || r.axis === 1
+      ? [
+          {
+            patch: r.patch,
+            position: r.position,
+            championId: r.champion_id,
+            axis: r.axis,
+            x: r.x,
+            games: r.games,
+            steps: r.steps,
+            dwpSum: Number(r.dwp_sum),
           },
         ]
       : [],

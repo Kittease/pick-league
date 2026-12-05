@@ -17,7 +17,13 @@ import type {
   TierListEntry,
   TierListResponse,
 } from '@pick-league/shared';
-import { DUO_ROLES, ENGINE_CONFIG, LANE_ROLES } from '../engine/index.ts';
+import {
+  championPower,
+  DUO_ROLES,
+  ENGINE_CONFIG,
+  indexPower,
+  LANE_ROLES,
+} from '../engine/index.ts';
 import { buildTierList } from '../engine/tierlist.ts';
 import { silentLogger } from '../logger.ts';
 import { refreshStats } from '../stats/refresh.ts';
@@ -1269,6 +1275,78 @@ describe.skipIf(!API_TEST_DATABASE_URL)('API endpoints (Postgres)', () => {
     const support = expectedGameLength('UTILITY').get(allies[0]?.championId as number);
     const bottom = expectedGameLength('BOTTOM').get(222);
     expect(g?.allies.early as number).toBeCloseTo((support?.early ?? 0) + (bottom?.early ?? 0), 4);
+  });
+
+  test('power curves: champion detail, picks (candidates and duo partners) and draft', async () => {
+    const busiest = async (position: Position) =>
+      (
+        await db<{ champion_id: number }[]>`
+          SELECT champion_id FROM stats_champion_power_sums
+          WHERE position = ${position} AND axis = 0 AND x = 0
+          GROUP BY champion_id ORDER BY sum(games) DESC, champion_id LIMIT 1`
+      )[0]?.champion_id as number;
+    const support = await busiest('UTILITY');
+    const bottom = await busiest('BOTTOM');
+    expect(support).toBeNumber();
+    // The synthetic patches are too small for a curve (power.minGames): every sum ×20 keeps each
+    // ratio and gives the busy champions enough games. Undone at the end.
+    const scale = (f: number) => db`
+      UPDATE stats_champion_power_sums
+      SET games = games * ${f}::int, steps = steps * ${f}::int, dwp_sum = dwp_sum * ${f}::int`;
+    const unscale = () => db`
+      UPDATE stats_champion_power_sums
+      SET games = games / 20, steps = steps / 20, dwp_sum = dwp_sum / 20`;
+    await scale(20);
+    cache.clear();
+    try {
+      const index = indexPower(await repo.loadPower(db, [CUR, PREV], ['UTILITY', 'BOTTOM']));
+      const expected = championPower(index, 'UTILITY', support);
+      expect(expected?.byMinute).toHaveLength(36);
+
+      const url = `/tierlist/champion?role=UTILITY&championId=${support}`;
+      const detail = (await (await get(url)).json()) as TierListChampionResponse;
+      expect(detail.powerCurve).toEqual(expected as NonNullable<typeof expected>);
+      expect(detail.powerCurve).not.toHaveProperty('byLevel');
+      const filtered = (await (await get(`${url}&platform=KR`)).json()) as TierListChampionResponse;
+      expect(filtered).not.toHaveProperty('powerCurve');
+
+      const res = await post('/recommendations/picks', {
+        role: 'UTILITY',
+        allies: [{ championId: bottom, role: 'BOTTOM' }],
+        enemies: [],
+      });
+      expect(res.status).toBe(200);
+      const picks = (await res.json()) as PicksResponse;
+      expect(picks.partners).toEqual([
+        {
+          championId: bottom,
+          role: 'BOTTOM',
+          power: championPower(index, 'BOTTOM', bottom) as never,
+        },
+      ]);
+      const withCurve = picks.candidates.filter((c) => c.power);
+      expect(withCurve.length).toBeGreaterThan(0);
+      for (const c of withCurve) {
+        expect(c.power).toEqual(championPower(index, 'UTILITY', c.championId) as never);
+      }
+
+      const draft = await post('/recommendations/draft', {
+        allies: [
+          { championId: support, role: 'UTILITY' },
+          { championId: bottom, role: 'BOTTOM' },
+        ],
+        enemies: [],
+      });
+      const body = (await draft.json()) as DraftEvaluationResponse;
+      expect(body.power?.allies.champions).toBe(2);
+      expect(body.power?.enemies).toEqual({ early: 0, mid: 0, late: 0, champions: 0 });
+      const s = championPower(index, 'UTILITY', support)?.bands;
+      const b = championPower(index, 'BOTTOM', bottom)?.bands;
+      expect(body.power?.allies.late as number).toBeCloseTo((s?.late ?? 0) + (b?.late ?? 0), 3);
+    } finally {
+      await unscale();
+      cache.clear();
+    }
   });
 
   test('item swaps view: the swaps replayed from the generated events, per patch', async () => {
