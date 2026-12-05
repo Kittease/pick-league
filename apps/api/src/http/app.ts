@@ -6,6 +6,9 @@ import {
   draftRequestSchema,
   GAME_ENDED_ROUTE,
   gameEndedRequestSchema,
+  HISTORY_ROUTE,
+  historyPlayerSchema,
+  historyQuerySchema,
   LOBBY_ROUTE,
   lobbyRequestSchema,
   MAX_REQUEST_BODY_BYTES,
@@ -25,6 +28,7 @@ import { bodyLimit } from 'hono/body-limit';
 import type { z } from 'zod';
 import { ApiError } from '../errors.ts';
 import type { Logger } from '../logger.ts';
+import * as history from '../services/history.ts';
 import * as lobby from '../services/lobby.ts';
 import * as meta from '../services/meta.ts';
 import * as patchChanges from '../services/patch-changes.ts';
@@ -36,7 +40,7 @@ import {
   buildCacheKey,
   draftCacheKey,
   picksCacheKey,
-  type TtlCache,
+  TtlCache,
   tierListCacheKey,
 } from './cache.ts';
 import type { TokenBucketLimiter } from './rate-limit.ts';
@@ -58,7 +62,12 @@ export interface AppDeps {
    * gateway's), and the client IP is the visitor's the gateway sends in `X-Client-IP`.
    */
   apiToken?: string;
+  /** Ranked history answers (default: kept `HISTORY_CACHE_TTL_MS`). */
+  historyCache?: TtlCache<unknown>;
 }
+
+/** Ranked history answers change after each game of the player: kept a minute. */
+export const HISTORY_CACHE_TTL_MS = 60_000;
 
 interface BunServerLike {
   requestIP?: (req: Request) => { address: string } | null;
@@ -169,8 +178,14 @@ export function createApp(deps: AppDeps): Hono<Env> {
   });
   app.use('*', (c, next) => (c.req.method === 'POST' ? limitBody(c, next) : next()));
 
-  const cached = async <T>(c: Context<Env>, key: string, compute: () => Promise<T>) => {
-    const { value, hit } = await cache.getOrCompute(key, compute);
+  const historyCache = deps.historyCache ?? new TtlCache<unknown>(HISTORY_CACHE_TTL_MS);
+  const cached = async <T>(
+    c: Context<Env>,
+    key: string,
+    compute: () => Promise<T>,
+    from: TtlCache<unknown> = cache,
+  ) => {
+    const { value, hit } = await from.getOrCompute(key, compute);
     c.set('cache', hit ? 'hit' : 'miss');
     return c.json(value as T);
   };
@@ -233,6 +248,38 @@ export function createApp(deps: AppDeps): Hono<Env> {
     const query = parsed.data;
     return cached(c, `patch-notes|${JSON.stringify(query)}`, () =>
       patchNotes.patchNotes(db, query),
+    );
+  });
+
+  // Ranked history, public by Riot ID (matched case-insensitively: so is the cache key).
+  const historyPlayer = (c: Context<Env>) => {
+    const parsed = historyPlayerSchema.safeParse({
+      platform: c.req.param('platform'),
+      gameName: c.req.param('gameName'),
+      tagLine: c.req.param('tagLine'),
+    });
+    if (!parsed.success) throw new ApiError('BAD_REQUEST', 'Invalid Riot ID', parsed.error.issues);
+    const p = parsed.data;
+    return {
+      player: p,
+      key: JSON.stringify([p.platform, p.gameName.toLowerCase(), p.tagLine.toLowerCase()]),
+    };
+  };
+  app.get(`${HISTORY_ROUTE}/:platform/:gameName/:tagLine/ranks`, (c) => {
+    const { player, key } = historyPlayer(c);
+    return cached(c, `history-ranks|${key}`, () => history.historyRanks(db, player), historyCache);
+  });
+  app.get(`${HISTORY_ROUTE}/:platform/:gameName/:tagLine`, (c) => {
+    const { player, key } = historyPlayer(c);
+    const parsed = historyQuerySchema.safeParse(c.req.query());
+    if (!parsed.success)
+      throw new ApiError('BAD_REQUEST', 'Invalid query string', parsed.error.issues);
+    const query = parsed.data;
+    return cached(
+      c,
+      `history|${key}|${JSON.stringify(query)}`,
+      () => history.history(db, player, query),
+      historyCache,
     );
   });
 
