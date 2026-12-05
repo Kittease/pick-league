@@ -29,6 +29,8 @@ export function fakeState(settings: Partial<Settings> = {}): AppState {
     unsupportedQueue: null,
     lobby: null,
     inGame: false,
+    gameOver: false,
+    lastGame: null,
     mastery: {},
     experience: null,
     availableCount: null,

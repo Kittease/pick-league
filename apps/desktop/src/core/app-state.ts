@@ -94,6 +94,17 @@ export interface AppState {
    */
   inGame: boolean;
   /**
+   * The game on the board is over (gameflow `PreEndOfGame` / `WaitingForStats`): the board stays
+   * up, headed "Game over", until the end of game screen clears it.
+   */
+  gameOver: boolean;
+  /**
+   * The user's last finished game the server was told about (`POST /games/ended`): the waiting
+   * view shows it from the ranked history once the history lists it, until the next champion
+   * select starts. Null before any game, or for a game the server cannot list.
+   */
+  lastGame: { player: HistoryPlayer; matchId: string; endedAt: number } | null;
+  /**
    * The players of the game in progress, keyed by the board's `cellId`: Riot ID, mastery on
    * their champion, rank and season record of the game's ranked queue (League client, then the
    * server's `POST /lobby`). Only for a Summoner's Rift game, read once it started (never in

@@ -255,6 +255,8 @@ export class Controller {
       champSelect: null,
       unsupportedQueue: null,
       inGame: false,
+      gameOver: false,
+      lastGame: null,
       lobby: null,
       mastery: {},
       experience: null,
@@ -558,6 +560,9 @@ export class Controller {
     }
     const next = nextLobby(prev, event);
     this.lobby = next;
+    if (next.stage === 'game' && this.state.inGame && !this.state.gameOver && this.gameIsOver()) {
+      this.patch({ gameOver: true });
+    }
     if (next.stage !== 'leaving' && this.leavingTimer) {
       clearTimeout(this.leavingTimer);
       this.leavingTimer = null;
@@ -602,6 +607,8 @@ export class Controller {
       this.patch({
         apply: { state: 'idle', messages: [], auto: false, championId: null, at: null },
       });
+      // A new game is on its way: the last one's result is no longer the news.
+      if (this.state.lastGame) this.patch({ lastGame: null });
       // Owned champions / mastery may have changed since the last game.
       void this.loadAccount();
       this.queue = 'checking';
@@ -648,10 +655,19 @@ export class Controller {
       this.cancelAutoApplyRetry();
     }
     const view = deriveChampSelect(session, this.state.settings.fallbackRole);
-    this.patch({ champSelect: view, inGame: true, picks: { status: 'idle' } });
+    this.patch({
+      champSelect: view,
+      inGame: true,
+      gameOver: this.gameIsOver(),
+      picks: { status: 'idle' },
+    });
     // Same request as the last build of champion select → nothing is fetched again.
     this.scheduleBuild();
     if (entering) void this.startLobby();
+  }
+
+  private gameIsOver(): boolean {
+    return this.lobby.phase !== null && GAME_END_PHASES.has(this.lobby.phase);
   }
 
   private clearSelect(): void {
@@ -667,6 +683,7 @@ export class Controller {
       champSelect: null,
       unsupportedQueue: null,
       inGame: false,
+      gameOver: false,
       lobby: null,
       picks: { status: 'idle' },
       build: { status: 'idle' },
@@ -954,6 +971,13 @@ export class Controller {
     this.showLobby();
     const request = run.request;
     if (!request) return;
+    this.patch({
+      lastGame: {
+        player: { platform: request.platform, ...request.me },
+        matchId: `${request.platform}_${request.gameId}`,
+        endedAt: Date.now(),
+      },
+    });
     this.api
       .gameEnded({ platform: request.platform, gameId: request.gameId, me: request.me })
       .catch((e) => this.deps.log(`game end not sent: ${errorInfo(e).message}`));

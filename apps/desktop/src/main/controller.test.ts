@@ -1059,15 +1059,30 @@ describe('controller: in-game lobby', () => {
     await toGame(lcu);
     lcu.phase('InProgress');
     expect(ended).toEqual([]);
+    expect(state().gameOver).toBe(false);
     lcu.phase('PreEndOfGame');
     lcu.phase('WaitingForStats');
-    // The board stays up until the end of game screen.
+    // The board stays up, as the game that is over, until the end of game screen.
     expect(state().lobby).not.toBeNull();
+    expect(state()).toMatchObject({ inGame: true, gameOver: true });
     lcu.phase('EndOfGame');
     await settle();
     expect(ended).toEqual([
       { platform: 'EUW1', gameId: 1, me: { gameName: 'FakePlayer', tagLine: 'TEST' } },
     ]);
+    // The finished game is kept for the waiting view until the next champion select.
+    expect(state()).toMatchObject({
+      inGame: false,
+      gameOver: false,
+      lastGame: {
+        player: { platform: 'EUW1', gameName: 'FakePlayer', tagLine: 'TEST' },
+        matchId: 'EUW1_1',
+      },
+    });
+    lcu.phase('ChampSelect');
+    lcu.session(champSelectSession());
+    await settle();
+    expect(state().lastGame).toBeNull();
   });
 
   test('started in game: the lobby is read from the game in progress', async () => {
