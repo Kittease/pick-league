@@ -833,6 +833,8 @@ d('PlatformWorker (Postgres)', () => {
         maxTransientBackoffMs: 3_000,
         concurrency: { listing: 0, match: 1, daily: 0, enrichment: 0 },
       },
+      // The lobby loop's own pauses must not look like back-offs.
+      lobby: { pollMs: 10 },
     });
     const ids = Array.from({ length: 4 }, (_, i) => `EUW1_70000008${String(i).padStart(2, '0')}`);
     for (const id of ids) riot.errors.set(`match:${id}`, [new RiotHttpError(503, 'm', '/x')]);

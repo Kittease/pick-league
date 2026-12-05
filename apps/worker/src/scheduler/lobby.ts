@@ -263,16 +263,17 @@ export class LobbyWork {
 
   /** One try of a lookup: the game if it is not found yet, then the ranks. Never rejects. */
   private async runLookup(l: LobbyLookup, signal?: AbortSignal): Promise<void> {
+    let lookup = l;
     try {
-      let queueId = l.queueId;
-      if (l.status === 'finding') {
-        const found = await this.findGame(l, signal);
+      if (lookup.status === 'finding') {
+        const found = await this.findGame(lookup, signal);
         if (found === null) return;
-        queueId = found.queueId;
+        // Found: the ranks are read right away, with a fresh count of tries.
+        lookup = { ...lookup, status: 'found', queueId: found.queueId, attempts: 0 };
       }
-      await this.readRanks(l, queueId, signal);
+      await this.readRanks(lookup, lookup.queueId, signal);
     } catch (err) {
-      await this.lookupFailed(l, err);
+      await this.lookupFailed(lookup, err);
     }
   }
 
