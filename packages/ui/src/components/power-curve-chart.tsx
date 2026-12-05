@@ -102,6 +102,7 @@ export function PowerCurveChart({
   width = 300,
   toggle = true,
   footnote = true,
+  caption = true,
   className,
 }: {
   curve: PowerCurve;
@@ -118,6 +119,8 @@ export function PowerCurveChart({
   toggle?: boolean;
   /** The muted line saying where the curve comes from. */
   footnote?: boolean;
+  /** The summary and band lines under the chart (the summary stays its accessible name). */
+  caption?: boolean;
   className?: string;
 }) {
   const [chosen, setChosen] = useState<PowerAxis>(axis);
@@ -191,6 +194,14 @@ export function PowerCurveChart({
               <span className="min-w-0 truncate text-sm font-semibold">{title.name}</span>
             </>
           )}
+          {overlay && !title && (
+            <span className="flex min-w-0 items-center gap-1.5 text-[10px] text-muted-foreground">
+              <svg aria-hidden="true" width="14" height="4" className="shrink-0">
+                <line x1="0" x2="14" y1="2" y2="2" className="stroke-primary" strokeWidth={2} />
+              </svg>
+              <span className="truncate">{name ?? 'This pick'}</span>
+            </span>
+          )}
           {overlay && (
             <span className="flex min-w-0 items-center gap-1.5 text-[10px] text-muted-foreground">
               <svg aria-hidden="true" width="14" height="4" className="shrink-0">
@@ -240,6 +251,16 @@ export function PowerCurveChart({
         onFocus={() => setActive((a) => a ?? known[0] ?? null)}
         onBlur={() => setActive(null)}
       >
+        {/* Its own line above the plot, so it never covers the curve or the axis labels. */}
+        <div
+          aria-hidden="true"
+          className={cn(
+            'h-4 truncate pl-[34px] text-[11px] leading-4 tabular-nums',
+            active === null && 'text-[10px] text-muted-foreground/70',
+          )}
+        >
+          {readout || 'Hover or focus and use ← → to read a point'}
+        </div>
         <svg
           role="img"
           aria-label={summary}
@@ -404,34 +425,24 @@ export function PowerCurveChart({
             </g>
           )}
         </svg>
-        {active !== null && (
-          <div
-            aria-hidden="true"
-            className={cn(
-              'pointer-events-none absolute top-0 bg-popover px-2 py-1 text-[11px] whitespace-nowrap text-popover-foreground tabular-nums shadow-md ring-1 ring-foreground/10',
-              g.x(axisValue(active, shown)) > g.width / 2 ? '-translate-x-full' : '',
-            )}
-            style={{ left: `${(g.x(axisValue(active, shown)) / g.width) * 100}%` }}
-          >
-            {readout}
-          </div>
-        )}
         <span className="sr-only" aria-live="polite">
           {readout}
         </span>
       </div>
-      <figcaption className="flex flex-col gap-0.5 text-[11px] leading-snug">
-        <span className="text-muted-foreground">{summary}</span>
-        <span className="tabular-nums" title={bandsTitle()}>
-          {bandsText(curve.bands)}
-          <span className="text-muted-foreground"> win-rate points</span>
-        </span>
-        {footnote && (
-          <span className="text-[10px] text-muted-foreground">
-            From team gold and XP minute by minute, vs the role's average. Not part of the score.
+      {caption && (
+        <figcaption className="flex flex-col gap-0.5 text-[11px] leading-snug">
+          <span className="text-muted-foreground">{summary}</span>
+          <span className="tabular-nums" title={bandsTitle()}>
+            {bandsText(curve.bands)}
+            <span className="text-muted-foreground"> win-rate points</span>
           </span>
-        )}
-      </figcaption>
+          {footnote && (
+            <span className="text-[10px] text-muted-foreground">
+              From team gold and XP minute by minute, vs the role's average. Not part of the score.
+            </span>
+          )}
+        </figcaption>
+      )}
     </figure>
   );
 }

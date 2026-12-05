@@ -426,15 +426,21 @@ export function ChampionRelations({
     // columns follow the width the panel gives them.
     <div key={`${role}-${championId}`} className="@container flex flex-col gap-5">
       {d.powerCurve ? (
-        <PowerCurveChart
-          curve={d.powerCurve}
-          axis="level"
-          width={420}
-          title={{
-            name: lookup?.champion(championId)?.name ?? `#${championId}`,
-            iconUrl: lookup?.champion(championId)?.iconUrl,
-          }}
-        />
+        // The details header above already names the champion: the chart only gets a heading.
+        <section className="flex flex-col gap-1.5">
+          <h3 className="flex min-w-0 items-baseline gap-2 text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
+            Power curve
+            <span className="truncate font-normal tracking-normal normal-case">
+              vs the role's average
+            </span>
+          </h3>
+          <PowerCurveChart
+            curve={d.powerCurve}
+            axis="level"
+            width={420}
+            name={lookup?.champion(championId)?.name ?? `#${championId}`}
+          />
+        </section>
       ) : (
         d.gameLength && <GameLengthStats profile={d.gameLength} />
       )}

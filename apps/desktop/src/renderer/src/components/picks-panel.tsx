@@ -27,7 +27,7 @@ import {
   percent,
   ROLE_LABEL,
 } from '@pick-league/ui/lib/format';
-import { bandsText, candidateFits, duoHint } from '@pick-league/ui/lib/power';
+import { bandsText, candidateFits, duoHint, powerSummary } from '@pick-league/ui/lib/power';
 import { HammerIcon, Link2Icon } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { AppState } from '../../../core/app-state.ts';
@@ -56,6 +56,7 @@ function DuoCard({ duo }: { duo: Duo }) {
         width={240}
         toggle={false}
         footnote={false}
+        caption={false}
         title={{ name: duo.name, iconUrl: duo.iconUrl }}
       />
       <div className="flex min-w-0 flex-col gap-1.5 pt-1">
@@ -63,6 +64,9 @@ function DuoCard({ duo }: { duo: Duo }) {
           Your duo
         </span>
         <p className="text-[13px] leading-snug">{duo.hint.text}.</p>
+        <p className="text-[11px] leading-snug">
+          {duo.name}: {powerSummary(duo.power, 'level')}
+        </p>
         <p className="text-[11px] leading-snug text-muted-foreground">
           Picks marked <Link2Icon aria-hidden="true" className="inline size-3.5 align-[-2px]" />
           <span className="sr-only">"fits {duo.name}'s plan"</span> fit that plan. A style hint from
