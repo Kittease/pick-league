@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { ipHash, lobbyWorkerState, matchPlayer, toQueueRank } from './lobby.ts';
+import { ipHash, lobbyWorkerState, matchPlayer, requesterTeam, toQueueRank } from './lobby.ts';
 
 const NOW = new Date('2026-12-05T12:00:00Z');
 
@@ -48,5 +48,18 @@ describe('lobby service', () => {
     expect(h).not.toContain('203');
     expect(ipHash('203.0.113.7', 'key-a')).toBe(h);
     expect(ipHash('203.0.113.7', 'key-b')).not.toBe(h);
+  });
+});
+
+describe('requesterTeam', () => {
+  const players = [
+    { puuid: 'fake-a', teamId: 100, gameName: 'Fake A', tagLine: 'TEST' },
+    { puuid: 'fake-b', teamId: 200, gameName: null, tagLine: null },
+  ];
+
+  test("the request's own Riot ID first (any case), else the lookup's requester", () => {
+    expect(requesterTeam(players, { gameName: 'fake a', tagLine: 'test' }, 'fake-b')).toBe(100);
+    expect(requesterTeam(players, { gameName: 'Fake C', tagLine: 'TEST' }, 'fake-b')).toBe(200);
+    expect(requesterTeam(players, { gameName: 'Fake C', tagLine: 'TEST' }, null)).toBeNull();
   });
 });

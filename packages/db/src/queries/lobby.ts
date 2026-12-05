@@ -32,6 +32,9 @@ export interface LobbyPlayer {
   puuid: string;
   teamId: number;
   championId: number;
+  /** Riot ID from the spectator participant (null when Riot did not give it). */
+  gameName: string | null;
+  tagLine: string | null;
   /** Null while not read yet. */
   ranks: QueueRanks | null;
   fetchedAt: Date | null;
@@ -313,6 +316,8 @@ export async function getLobbyPlayers(
       puuid: string;
       team_id: number;
       champion_id: number;
+      game_name: string | null;
+      tag_line: string | null;
       solo_tier: SoloRankInput['tier'] | null;
       solo_division: number | null;
       solo_lp: number | null;
@@ -327,7 +332,7 @@ export async function getLobbyPlayers(
       rank_failed: boolean;
     }[]
   >`
-    SELECT puuid, team_id, champion_id, solo_tier, solo_division, solo_lp, solo_wins, solo_losses,
+    SELECT puuid, team_id, champion_id, game_name, tag_line, solo_tier, solo_division, solo_lp, solo_wins, solo_losses,
       flex_tier, flex_division, flex_lp, flex_wins, flex_losses, fetched_at, rank_failed
     FROM lobby_players WHERE platform = ${platform} AND game_id = ${gameId}
     ORDER BY team_id, puuid`;
@@ -335,6 +340,8 @@ export async function getLobbyPlayers(
     puuid: r.puuid,
     teamId: r.team_id,
     championId: r.champion_id,
+    gameName: r.game_name,
+    tagLine: r.tag_line,
     ranks:
       r.fetched_at === null || r.rank_failed
         ? null

@@ -42,8 +42,9 @@ const PARTICIPANTS = [
     puuid: player(100 + c),
     teamId: 100,
     championId: c,
-    gameName: null,
-    tagLine: null,
+    // Another user of the app, on the other team.
+    gameName: c === 6 ? 'Fake Rival' : null,
+    tagLine: c === 6 ? 'TEST' : null,
   })),
 ];
 
@@ -208,6 +209,46 @@ describe.skipIf(!URL_)('POST /lobby and /games/ended (Postgres)', () => {
       { index: 4, matched: false, loaded: true, rank: null },
     ]);
     expect(JSON.stringify(json)).not.toContain('fake-api-puuid');
+  });
+
+  test('two app users on opposite teams of one game both get their players matched', async () => {
+    await post<LobbyResponse>('/lobby', body());
+    await workerFindsGame();
+    const solo = (lp: number) => ({
+      solo: { tier: 'GOLD' as const, division: 1, lp, wins: 1, losses: 1 },
+      flex: null,
+    });
+    // Champion 2 is on both teams: its rank says which player was matched.
+    await storeLobbyPlayerRanks(db, 'EUW1', GAME_ID, player(2), solo(20), new Date());
+    await storeLobbyPlayerRanks(db, 'EUW1', GAME_ID, player(102), solo(102), new Date());
+    const lpOf = (r: LobbyResponse, index: number) => r.players[index]?.rank?.solo?.lp ?? null;
+
+    // The first requester (team 200).
+    const mine = await post<LobbyResponse>('/lobby', body());
+    expect(lpOf(mine.json, 1)).toBe(20);
+    expect(lpOf(mine.json, 2)).toBe(102);
+
+    // The other user (team 100) asks about the same game, Riot ID in another case: the same
+    // lookup, seen from their side.
+    const theirs = await post<LobbyResponse>(
+      '/lobby',
+      body({
+        me: { gameName: 'fake rival', tagLine: 'test' },
+        players: [
+          { championId: 6, team: 'ally' },
+          { championId: 2, team: 'ally' },
+          { championId: 2, team: 'enemy' },
+          { championId: 1, team: 'enemy' },
+        ],
+      }),
+      '198.51.100.9',
+    );
+    expect(theirs.json.status).toBe('found');
+    expect(theirs.json.players.map((p) => p.matched)).toEqual([true, true, true, true]);
+    expect(lpOf(theirs.json, 1)).toBe(102);
+    expect(lpOf(theirs.json, 2)).toBe(20);
+    const [row] = await db`SELECT count(*)::int AS n FROM lobby_lookups`;
+    expect(row?.n).toBe(1);
   });
 
   test('a lookup Riot did not find is final for the desktop', async () => {

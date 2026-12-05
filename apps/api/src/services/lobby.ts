@@ -82,6 +82,25 @@ export function matchPlayer<P extends Pick<LobbyPlayer, 'teamId' | 'championId'>
   return found.length === 1 ? (found[0] ?? null) : null;
 }
 
+/**
+ * The team of the user who sent this request: a lookup is shared by every app user of the game,
+ * so the first requester's team is not everyone's. Found by the request's Riot ID
+ * (case-insensitive) among the stored players, else the lookup's requester; null when neither.
+ */
+export function requesterTeam(
+  players: readonly Pick<LobbyPlayer, 'puuid' | 'teamId' | 'gameName' | 'tagLine'>[],
+  me: { gameName: string; tagLine: string },
+  requesterPuuid: string | null,
+): number | null {
+  const name = me.gameName.toLowerCase();
+  const tag = me.tagLine.toLowerCase();
+  const byRiotId = players.find(
+    (p) => p.gameName?.toLowerCase() === name && p.tagLine?.toLowerCase() === tag,
+  );
+  if (byRiotId) return byRiotId.teamId;
+  return players.find((p) => p.puuid === requesterPuuid)?.teamId ?? null;
+}
+
 export function toQueueRank(rank: SoloRankInput | null): LobbyQueueRank | null {
   if (!rank) return null;
   const games = rank.wins + rank.losses;
@@ -133,7 +152,7 @@ export async function lobby(
     };
   }
   const stored = await getLobbyPlayers(db, req.platform, req.gameId);
-  const myTeamId = stored.find((p) => p.puuid === lookup.requester)?.teamId ?? null;
+  const myTeamId = requesterTeam(stored, req.me, lookup.requester);
   return {
     status,
     worker,
