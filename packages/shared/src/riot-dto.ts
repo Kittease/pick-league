@@ -214,6 +214,20 @@ export interface MatchParticipantDto {
   totalHeal: number;
   timeCCingOthers: number;
 
+  // End-of-game figures the ranked history shows (the crawler does not store them).
+  champLevel?: number;
+  kills?: number;
+  deaths?: number;
+  assists?: number;
+  goldEarned?: number;
+  totalMinionsKilled?: number;
+  neutralMinionsKilled?: number;
+  visionScore?: number;
+  wardsPlaced?: number;
+  wardsKilled?: number;
+  /** Control wards placed. */
+  detectorWardsPlaced?: number;
+
   /** True for remakes. */
   gameEndedInEarlySurrender: boolean;
   gameEndedInSurrender: boolean;

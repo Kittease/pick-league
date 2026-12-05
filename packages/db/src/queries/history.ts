@@ -1,0 +1,458 @@
+import type { Platform, RankedQueueId } from '@pick-league/shared';
+import { inTransaction, type Queryable } from '../client.ts';
+import type { SoloRankInput } from '../types.ts';
+
+// ---------------------------------------------------------------------------
+// Ranked history of the app's users (app_users): their ranked games from match-v5, in tables of
+// their own. Nothing here writes the crawler's matches / participants / players.
+// ---------------------------------------------------------------------------
+
+/** Postgres type OID of the array elements bound below. */
+const INT2_OID = 21;
+
+export interface HistoryMatchInput {
+  matchId: string;
+  platform: Platform;
+  gameId: number;
+  queueId: RankedQueueId;
+  startedAt: Date;
+  durationS: number;
+  gameVersion: string;
+  remake: boolean;
+}
+
+export interface HistoryParticipantInput {
+  participantId: number;
+  puuid: string;
+  gameName: string | null;
+  tagLine: string | null;
+  teamId: number;
+  win: boolean;
+  championId: number;
+  champLevel: number;
+  spell1Id: number;
+  spell2Id: number;
+  keystoneId: number | null;
+  primaryStyleId: number | null;
+  subStyleId: number | null;
+  /** item0..item6, 0 = empty. */
+  items: number[];
+  kills: number;
+  deaths: number;
+  assists: number;
+  damageToChampions: number;
+  goldEarned: number;
+  cs: number;
+  visionScore: number;
+  wardsPlaced: number;
+  wardsKilled: number;
+  controlWardsPlaced: number;
+}
+
+export interface ParsedHistoryMatch {
+  match: HistoryMatchInput;
+  participants: HistoryParticipantInput[];
+}
+
+/**
+ * Stores a ranked game (unless stored already) and puts it in the history of `puuid` when they
+ * are a registered user. One transaction.
+ */
+export async function storeHistoryMatch(
+  q: Queryable,
+  parsed: ParsedHistoryMatch,
+  puuid: string,
+): Promise<void> {
+  const m = parsed.match;
+  await inTransaction(q, async (tx) => {
+    const inserted = await tx`
+      INSERT INTO history_matches (match_id, platform, game_id, queue_id, started_at, duration_s,
+        game_version, remake)
+      VALUES (${m.matchId}, ${m.platform}, ${m.gameId}, ${m.queueId}, ${m.startedAt},
+        ${m.durationS}, ${m.gameVersion}, ${m.remake})
+      ON CONFLICT DO NOTHING`;
+    if (inserted.count > 0 && parsed.participants.length > 0) {
+      await tx`INSERT INTO history_participants ${tx(
+        parsed.participants.map((p) => ({
+          match_id: m.matchId,
+          participant_id: p.participantId,
+          puuid: p.puuid,
+          game_name: p.gameName,
+          tag_line: p.tagLine,
+          team_id: p.teamId,
+          win: p.win,
+          champion_id: p.championId,
+          champ_level: p.champLevel,
+          spell1_id: p.spell1Id,
+          spell2_id: p.spell2Id,
+          keystone_id: p.keystoneId,
+          primary_style_id: p.primaryStyleId,
+          sub_style_id: p.subStyleId,
+          items: tx.array(p.items, INT2_OID),
+          kills: p.kills,
+          deaths: p.deaths,
+          assists: p.assists,
+          damage_to_champions: p.damageToChampions,
+          gold_earned: p.goldEarned,
+          cs: p.cs,
+          vision_score: p.visionScore,
+          wards_placed: p.wardsPlaced,
+          wards_killed: p.wardsKilled,
+          control_wards_placed: p.controlWardsPlaced,
+        })),
+      )}`;
+    }
+    await linkAppUserMatches(tx, puuid, [m.matchId]);
+  });
+}
+
+/** The ids among `matchIds` whose game is stored. */
+export async function storedHistoryMatchIds(
+  q: Queryable,
+  matchIds: readonly string[],
+): Promise<Set<string>> {
+  if (matchIds.length === 0) return new Set();
+  const rows = await q<{ match_id: string }[]>`
+    SELECT match_id FROM history_matches WHERE match_id = ANY(${matchIds as string[]}::text[])`;
+  return new Set(rows.map((r) => r.match_id));
+}
+
+/**
+ * Puts stored games in a registered user's history, those they played only. Returns how many
+ * were not in it yet.
+ */
+export async function linkAppUserMatches(
+  q: Queryable,
+  puuid: string,
+  matchIds: readonly string[],
+): Promise<number> {
+  if (matchIds.length === 0) return 0;
+  const res = await q`
+    INSERT INTO app_user_matches (puuid, match_id)
+    SELECT au.puuid, hp.match_id FROM app_users au
+    JOIN history_participants hp ON hp.puuid = au.puuid
+    WHERE au.puuid = ${puuid} AND hp.match_id = ANY(${matchIds as string[]}::text[])
+    ON CONFLICT DO NOTHING`;
+  return res.count;
+}
+
+// ---------------------------------------------------------------------------
+// When to list a user's games (worker)
+// ---------------------------------------------------------------------------
+
+/**
+ * A listing of the user's games is due now (a game end, or a rank read that saw their games
+ * counter move). A sooner one already due stays; the tries start over.
+ */
+export async function requestHistorySync(q: Queryable, puuid: string, now: Date): Promise<void> {
+  await q`
+    UPDATE app_users SET
+      history_sync_at = LEAST(coalesce(history_sync_at, ${now}), ${now}),
+      history_sync_tries = 0
+    WHERE puuid = ${puuid}`;
+}
+
+export interface HistorySync {
+  puuid: string;
+  /** The next listing starts here; null = never listed. */
+  matchesSyncedUntil: Date | null;
+  backfilledAt: Date | null;
+  /** When the listing is due (null: the first backfill try of a new user). */
+  requestedAt: Date | null;
+  tries: number;
+}
+
+/**
+ * Users of a platform whose listing is due: those asked for (oldest first), then the new users'
+ * backfill (registration order).
+ */
+export async function claimHistorySyncs(
+  q: Queryable,
+  platform: Platform,
+  now: Date,
+  limit: number,
+): Promise<HistorySync[]> {
+  const rows = await q<
+    {
+      puuid: string;
+      matches_synced_until: Date | null;
+      backfilled_at: Date | null;
+      history_sync_at: Date | null;
+      history_sync_tries: number;
+    }[]
+  >`
+    SELECT puuid, matches_synced_until, backfilled_at, history_sync_at, history_sync_tries
+    FROM app_users
+    WHERE platform = ${platform}
+      AND (history_sync_at <= ${now} OR (backfilled_at IS NULL AND history_sync_at IS NULL))
+    ORDER BY history_sync_at NULLS LAST, registered_at, puuid
+    LIMIT ${limit}`;
+  return rows.map((r) => ({
+    puuid: r.puuid,
+    matchesSyncedUntil: r.matches_synced_until,
+    backfilledAt: r.backfilled_at,
+    requestedAt: r.history_sync_at,
+    tries: r.history_sync_tries,
+  }));
+}
+
+/**
+ * The end of a listing that started at `startedAt`. `syncedUntil`: where the next one starts
+ * (never moved back; null leaves it). `retryAt`: try again then (one more try counted), else
+ * nothing more is due. A request that came in after `startedAt` stays due. `backfilled`: the
+ * user's backfill is over.
+ */
+export async function finishHistorySync(
+  q: Queryable,
+  puuid: string,
+  opts: { startedAt: Date; syncedUntil: Date | null; retryAt: Date | null; backfilled: boolean },
+): Promise<void> {
+  await q`
+    UPDATE app_users SET
+      matches_synced_until = GREATEST(matches_synced_until, ${opts.syncedUntil}::timestamptz),
+      backfilled_at = CASE WHEN ${opts.backfilled}::boolean
+        THEN coalesce(backfilled_at, ${opts.startedAt}) ELSE backfilled_at END,
+      history_sync_tries = CASE
+        WHEN history_sync_at > ${opts.startedAt} THEN 0
+        WHEN ${opts.retryAt}::timestamptz IS NOT NULL THEN history_sync_tries + 1
+        ELSE 0 END,
+      history_sync_at = CASE
+        WHEN history_sync_at > ${opts.startedAt} THEN history_sync_at
+        ELSE ${opts.retryAt}::timestamptz END
+    WHERE puuid = ${puuid}`;
+}
+
+// ---------------------------------------------------------------------------
+// Reads (API)
+// ---------------------------------------------------------------------------
+
+export interface AppUser {
+  puuid: string;
+  platform: Platform;
+  gameName: string;
+  tagLine: string;
+}
+
+/** A registered user by Riot ID (case-insensitive), with Riot's spelling of it. */
+export async function getAppUserByRiotId(
+  q: Queryable,
+  platform: Platform,
+  gameName: string,
+  tagLine: string,
+): Promise<AppUser | null> {
+  const [row] = await q<
+    { puuid: string; platform: Platform; game_name: string; tag_line: string }[]
+  >`
+    SELECT puuid, platform, game_name, tag_line FROM app_users
+    WHERE platform = ${platform} AND lower(game_name) = lower(${gameName})
+      AND lower(tag_line) = lower(${tagLine})`;
+  return row
+    ? { puuid: row.puuid, platform: row.platform, gameName: row.game_name, tagLine: row.tag_line }
+    : null;
+}
+
+export interface HistoryGameRow {
+  matchId: string;
+  platform: Platform;
+  gameId: number;
+  queueId: number;
+  startedAt: Date;
+  durationS: number;
+  remake: boolean;
+}
+
+type GameRow = {
+  match_id: string;
+  platform: Platform;
+  game_id: string;
+  queue_id: number;
+  started_at: Date;
+  duration_s: number;
+  remake: boolean;
+};
+
+const toGame = (r: GameRow): HistoryGameRow => ({
+  matchId: r.match_id,
+  platform: r.platform,
+  gameId: Number(r.game_id),
+  queueId: r.queue_id,
+  startedAt: r.started_at,
+  durationS: r.duration_s,
+  remake: r.remake,
+});
+
+/**
+ * A page of a user's games, newest first: of one queue (null: both), after the game `before`
+ * (the last one of the previous page; an id not in the history gives an empty page).
+ */
+export async function listHistoryGames(
+  q: Queryable,
+  puuid: string,
+  opts: { queueId: number | null; before: string | null; limit: number },
+): Promise<HistoryGameRow[]> {
+  const rows = await q<GameRow[]>`
+    SELECT hm.match_id, hm.platform, hm.game_id, hm.queue_id, hm.started_at, hm.duration_s,
+      hm.remake
+    FROM app_user_matches um
+    JOIN history_matches hm ON hm.match_id = um.match_id
+    WHERE um.puuid = ${puuid}
+      AND (${opts.queueId}::smallint IS NULL OR hm.queue_id = ${opts.queueId}::smallint)
+      AND (${opts.before}::text IS NULL OR (hm.started_at, hm.match_id) < (
+        SELECT b.started_at, b.match_id FROM app_user_matches bu
+        JOIN history_matches b ON b.match_id = bu.match_id
+        WHERE bu.puuid = ${puuid} AND b.match_id = ${opts.before}::text))
+    ORDER BY hm.started_at DESC, hm.match_id DESC
+    LIMIT ${opts.limit}`;
+  return rows.map(toGame);
+}
+
+/** Every game of a user in one queue, oldest first (the LP of each game is computed from them). */
+export async function listHistoryGamesOfQueue(
+  q: Queryable,
+  puuid: string,
+  queueId: number,
+): Promise<HistoryGameRow[]> {
+  const rows = await q<GameRow[]>`
+    SELECT hm.match_id, hm.platform, hm.game_id, hm.queue_id, hm.started_at, hm.duration_s,
+      hm.remake
+    FROM app_user_matches um
+    JOIN history_matches hm ON hm.match_id = um.match_id
+    WHERE um.puuid = ${puuid} AND hm.queue_id = ${queueId}
+    ORDER BY hm.started_at, hm.match_id`;
+  return rows.map(toGame);
+}
+
+export interface HistoryParticipantRow extends HistoryParticipantInput {
+  matchId: string;
+  /**
+   * Their ranks when the game started, from the lobby lookup of the game: null when no lookup
+   * read them (a game before the app, a lookup that failed, Riot refused the player).
+   */
+  ranksAtGame: { solo: SoloRankInput | null; flex: SoloRankInput | null } | null;
+}
+
+type RankCols = {
+  tier: SoloRankInput['tier'] | null;
+  division: number | null;
+  lp: number | null;
+  wins: number | null;
+  losses: number | null;
+};
+
+const rankOf = (c: RankCols): SoloRankInput | null =>
+  c.tier === null
+    ? null
+    : {
+        tier: c.tier,
+        division: c.division,
+        lp: c.lp ?? 0,
+        wins: c.wins ?? 0,
+        losses: c.losses ?? 0,
+      };
+
+/** The ten players of each game, with their ranks at the game when a lookup read them. */
+export async function listHistoryParticipants(
+  q: Queryable,
+  matchIds: readonly string[],
+): Promise<HistoryParticipantRow[]> {
+  if (matchIds.length === 0) return [];
+  const rows = await q<
+    {
+      match_id: string;
+      participant_id: number;
+      puuid: string;
+      game_name: string | null;
+      tag_line: string | null;
+      team_id: number;
+      win: boolean;
+      champion_id: number;
+      champ_level: number;
+      spell1_id: number;
+      spell2_id: number;
+      keystone_id: number | null;
+      primary_style_id: number | null;
+      sub_style_id: number | null;
+      items: number[];
+      kills: number;
+      deaths: number;
+      assists: number;
+      damage_to_champions: number;
+      gold_earned: number;
+      cs: number;
+      vision_score: number;
+      wards_placed: number;
+      wards_killed: number;
+      control_wards_placed: number;
+      read: boolean;
+      solo_tier: SoloRankInput['tier'] | null;
+      solo_division: number | null;
+      solo_lp: number | null;
+      solo_wins: number | null;
+      solo_losses: number | null;
+      flex_tier: SoloRankInput['tier'] | null;
+      flex_division: number | null;
+      flex_lp: number | null;
+      flex_wins: number | null;
+      flex_losses: number | null;
+    }[]
+  >`
+    SELECT hp.match_id, hp.participant_id, hp.puuid, hp.game_name, hp.tag_line, hp.team_id, hp.win,
+      hp.champion_id, hp.champ_level, hp.spell1_id, hp.spell2_id, hp.keystone_id,
+      hp.primary_style_id, hp.sub_style_id, hp.items, hp.kills, hp.deaths, hp.assists,
+      hp.damage_to_champions, hp.gold_earned, hp.cs, hp.vision_score, hp.wards_placed,
+      hp.wards_killed, hp.control_wards_placed,
+      (lp.fetched_at IS NOT NULL AND NOT lp.rank_failed) AS read,
+      lp.solo_tier, lp.solo_division, lp.solo_lp, lp.solo_wins, lp.solo_losses,
+      lp.flex_tier, lp.flex_division, lp.flex_lp, lp.flex_wins, lp.flex_losses
+    FROM history_participants hp
+    JOIN history_matches hm ON hm.match_id = hp.match_id
+    LEFT JOIN lobby_players lp
+      ON lp.platform = hm.platform AND lp.game_id = hm.game_id AND lp.puuid = hp.puuid
+    WHERE hp.match_id = ANY(${matchIds as string[]}::text[])
+    ORDER BY hp.match_id, hp.participant_id`;
+  return rows.map((r) => ({
+    matchId: r.match_id,
+    participantId: r.participant_id,
+    puuid: r.puuid,
+    gameName: r.game_name,
+    tagLine: r.tag_line,
+    teamId: r.team_id,
+    win: r.win,
+    championId: r.champion_id,
+    champLevel: r.champ_level,
+    spell1Id: r.spell1_id,
+    spell2Id: r.spell2_id,
+    keystoneId: r.keystone_id,
+    primaryStyleId: r.primary_style_id,
+    subStyleId: r.sub_style_id,
+    items: r.items,
+    kills: r.kills,
+    deaths: r.deaths,
+    assists: r.assists,
+    damageToChampions: r.damage_to_champions,
+    goldEarned: r.gold_earned,
+    cs: r.cs,
+    visionScore: r.vision_score,
+    wardsPlaced: r.wards_placed,
+    wardsKilled: r.wards_killed,
+    controlWardsPlaced: r.control_wards_placed,
+    ranksAtGame: r.read
+      ? {
+          solo: rankOf({
+            tier: r.solo_tier,
+            division: r.solo_division,
+            lp: r.solo_lp,
+            wins: r.solo_wins,
+            losses: r.solo_losses,
+          }),
+          flex: rankOf({
+            tier: r.flex_tier,
+            division: r.flex_division,
+            lp: r.flex_lp,
+            wins: r.flex_wins,
+            losses: r.flex_losses,
+          }),
+        }
+      : null,
+  }));
+}

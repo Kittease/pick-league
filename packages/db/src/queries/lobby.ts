@@ -663,7 +663,10 @@ export async function recordGameEndCheck(
 /**
  * Deletes the lookups asked before `before`, and already those asked before `unconfirmedBefore`
  * whose requester was never registered (their Riot ID and IP hash are not kept longer).
- * Their players go with them. Returns how many lookups were deleted.
+ * Their players go with them. A lookup whose game is in a ranked history (`history_matches`) is
+ * kept as long as the game: its players are the ranks at the time of the game. Its IP hash,
+ * which only counts the Riot IDs an IP brings in a day, is dropped at `before`. Returns how many
+ * lookups were deleted.
  */
 export async function deleteOldLobbyLookups(
   q: Queryable,
@@ -671,8 +674,26 @@ export async function deleteOldLobbyLookups(
 ): Promise<number> {
   const res = await q`
     DELETE FROM lobby_lookups l
-    WHERE l.requested_at < ${opts.before}
-      OR (l.requested_at < ${opts.unconfirmedBefore}
-          AND NOT EXISTS (SELECT 1 FROM app_users au WHERE au.puuid = l.requester))`;
+    WHERE (l.requested_at < ${opts.before}
+        OR (l.requested_at < ${opts.unconfirmedBefore}
+            AND NOT EXISTS (SELECT 1 FROM app_users au WHERE au.puuid = l.requester)))
+      AND NOT EXISTS (
+        SELECT 1 FROM history_matches hm
+        WHERE hm.platform = l.platform AND hm.game_id = l.game_id)`;
+  await q`
+    UPDATE lobby_lookups SET ip_hash = NULL
+    WHERE requested_at < ${opts.before} AND ip_hash IS NOT NULL`;
   return res.count;
+}
+
+/** The `wins + losses` of a registered player's last snapshot of each queue. */
+export async function lastSnapshotGames(
+  q: Queryable,
+  puuid: string,
+): Promise<Map<RankedQueueId, number>> {
+  const rows = await q<{ queue: RankedQueueId; games: number }[]>`
+    SELECT DISTINCT ON (queue) queue, (wins + losses)::int AS games FROM rank_snapshots
+    WHERE puuid = ${puuid}
+    ORDER BY queue, taken_at DESC`;
+  return new Map(rows.map((r) => [r.queue, r.games]));
 }
