@@ -11,6 +11,7 @@ import type {
 import { PickLeagueDataProvider } from '@pick-league/ui/components/data-provider';
 import { RankedHistoryPage } from '@pick-league/ui/components/ranked-history';
 import type { PickLeagueData, RankedHistoryRegistration } from '@pick-league/ui/lib/data';
+import type { PendingGame } from '@pick-league/ui/lib/ranked-history';
 import type { ApiResult } from '@pick-league/ui/lib/types';
 import { page } from '@pick-league/ui/test/dom';
 import { render, waitFor, within } from '@testing-library/react';
@@ -410,4 +411,157 @@ test('the end of the list during the season backfill asks for older games', asyn
   await user.click(await page().findByRole('button', { name: 'Load more games' }));
   await page().findByRole('progressbar', { name: 'Fetching older games…' });
   await waitFor(() => expect(host.befores.filter((b) => b === 'EUW1_1').length).toBeGreaterThan(1));
+});
+
+// ---------------------------------------------------------------------------
+// The game just played, until the history lists it
+// ---------------------------------------------------------------------------
+
+const PENDING: PendingGame = {
+  player: PLAYER,
+  matchId: 'EUW1_99',
+  queueId: 420,
+  endedAt: Date.now(),
+  players: [
+    // Red side handed over first: the card still puts blue first.
+    ...[0, 1, 2, 3, 4].map((i) => ({
+      key: `red-${i}`,
+      teamId: 200 as const,
+      championId: 30 + i,
+      riotId: i === 2 ? null : { gameName: `Fake Red ${i}`, tagLine: 'TEST' },
+      hidden: i === 2,
+      me: false,
+    })),
+    ...[0, 1, 2, 3, 4].map((i) => ({
+      key: `blue-${i}`,
+      teamId: 100 as const,
+      championId: 20 + i,
+      riotId: { gameName: i === 4 ? 'Fake Me' : `Fake Blue ${i}`, tagLine: 'TEST' },
+      hidden: false,
+      me: i === 4,
+    })),
+  ],
+};
+
+/** A history listing the game just played from the `listedFrom`-th call on (first pages only). */
+function pendingData(listedFrom: number) {
+  const calls = { history: 0, ranks: 0 };
+  const { data } = fakeData({});
+  data.getRankedHistory = async (_p, query) => {
+    calls.history++;
+    const games = calls.history >= listedFrom ? [game(99), game(1)] : [game(1)];
+    return {
+      ok: true,
+      data: {
+        player: PLAYER,
+        games: query.queue === '440' ? [] : games,
+        nextBefore: null,
+        sync: DONE,
+      },
+    };
+  };
+  data.getRankedHistoryRanks = async () => {
+    calls.ranks++;
+    return { ok: true, data: RANKS };
+  };
+  return { data, calls };
+}
+
+function renderPending(data: PickLeagueData, pending: PendingGame, maxMs = 5_000) {
+  render(
+    <PickLeagueDataProvider value={data}>
+      <RankedHistoryPage
+        player={PLAYER}
+        lookup={null}
+        dataKey="k"
+        pendingGame={pending}
+        pendingPollMs={30}
+        pendingMaxMs={maxMs}
+      />
+    </PickLeagueDataProvider>,
+  );
+}
+
+// Plain checks: a failed expectation prints the whole page, slow enough to starve the polls.
+const placeholder = () =>
+  document.querySelector<HTMLElement>('section[aria-label="Game just played"]');
+const shown = () =>
+  waitFor(() => expect(placeholder() !== null).toBe(true)).then(() => placeholder() as HTMLElement);
+
+test('the game just played shows on top as a placeholder: the known players, blue first, hidden ones hidden', async () => {
+  const { data } = pendingData(Number.POSITIVE_INFINITY);
+  renderPending(data, PENDING);
+  const card = await shown();
+  const games = page().getByRole('list', { name: 'Games' });
+  expect(games.firstElementChild?.contains(card)).toBe(true);
+  expect(card.getAttribute('aria-busy')).toBe('true');
+  expect(within(card).getByRole('progressbar', { name: 'Fetching your game…' })).toBeTruthy();
+  expect(card.textContent).toContain('Ranked Solo');
+  expect(card.textContent).toContain('just now');
+  const blue = within(card).getByRole('list', { name: 'Blue team' });
+  const red = within(card).getByRole('list', { name: 'Red team' });
+  expect(blue.compareDocumentPosition(red) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    within(blue)
+      .getAllByRole('listitem')
+      .map((li) => li.lastElementChild?.textContent),
+  ).toEqual(['Fake Blue 0', 'Fake Blue 1', 'Fake Blue 2', 'Fake Blue 3', 'Fake Me']);
+  expect(
+    within(red)
+      .getAllByRole('listitem')
+      .map((li) => li.lastElementChild?.textContent),
+  ).toEqual(['Fake Red 0', 'Fake Red 1', 'Hidden', 'Fake Red 3', 'Fake Red 4']);
+  // No figure is made up: no KDA, no result, no LP before the server has the game.
+  expect(card.textContent).not.toMatch(/KDA|Win|Loss|LP/);
+  expect(page().getByRole('status').textContent).toContain('Refreshing…');
+});
+
+test('the placeholder gives way to the real card once the history lists it, and the ranks are asked again', async () => {
+  const { data, calls } = pendingData(4);
+  renderPending(data, PENDING);
+  await shown();
+  const ranksBefore = calls.ranks;
+  await waitFor(() => expect(placeholder() === null).toBe(true));
+  const games = [...page().getByRole('list', { name: 'Games' }).children];
+  expect(games).toHaveLength(2);
+  // The game just played (99 h old in this fixture) where the placeholder was.
+  expect(games[0]?.textContent).toContain('4 d ago');
+  await waitFor(() => expect(calls.ranks).toBeGreaterThan(ranksBefore));
+  await waitFor(() => expect(document.querySelector('[role="status"]') === null).toBe(true));
+  // Found: the asking stops.
+  const asked = calls.history;
+  await new Promise((r) => setTimeout(r, 120));
+  expect(calls.history).toBe(asked);
+});
+
+test('a game the history never lists is dropped quietly at the cap', async () => {
+  const { data, calls } = pendingData(Number.POSITIVE_INFINITY);
+  renderPending(data, { ...PENDING, endedAt: Date.now() }, 150);
+  await shown();
+  await waitFor(() => expect(placeholder() === null).toBe(true));
+  expect(document.querySelector('[role="status"]') === null).toBe(true);
+  const games = [...page().getByRole('list', { name: 'Games' }).children];
+  expect(games).toHaveLength(1);
+  const asked = calls.history;
+  await new Promise((r) => setTimeout(r, 120));
+  expect(calls.history).toBe(asked);
+});
+
+test('the placeholder shows in the list of its queue only', async () => {
+  const user = userEvent.setup();
+  const { data } = pendingData(Number.POSITIVE_INFINITY);
+  renderPending(data, PENDING);
+  await shown();
+  await user.click(page().getByRole('radio', { name: 'Ranked Flex' }));
+  await waitFor(() => expect(placeholder() === null).toBe(true));
+  await user.click(page().getByRole('radio', { name: 'All ranked' }));
+  await shown();
+});
+
+test("another player's game just played is not shown", async () => {
+  const { data } = pendingData(Number.POSITIVE_INFINITY);
+  renderPending(data, { ...PENDING, player: { ...PLAYER, gameName: 'Fake Other' } });
+  await page().findByRole('list', { name: 'Games' });
+  expect(placeholder() === null).toBe(true);
+  expect(document.querySelector('[role="status"]') === null).toBe(true);
 });

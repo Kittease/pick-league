@@ -27,6 +27,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@pick-league/ui/components/ui/collapsible';
+import { Skeleton } from '@pick-league/ui/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@pick-league/ui/components/ui/tooltip';
 import { useApiCall } from '@pick-league/ui/hooks/use-api-call';
 import type { PickLeagueData } from '@pick-league/ui/lib/data';
@@ -41,9 +42,13 @@ import {
   killParticipation,
   lpGrid,
   lpLine,
+  type PendingGame,
+  type PendingGamePlayer,
+  pendingInQueue,
   rankAtGameParts,
   rankName,
   rankText,
+  samePlayer,
   seriesChange,
   thousands,
   winRateText,
@@ -52,7 +57,7 @@ import type { StaticLookup } from '@pick-league/ui/lib/static-lookup';
 import { cn } from '@pick-league/ui/lib/utils';
 import { Meter, MeterIndicator, MeterTrack } from '@ui-sdk/react/meter';
 import { Progress, ProgressIndicator, ProgressLabel, ProgressTrack } from '@ui-sdk/react/progress';
-import { ChevronDownIcon } from 'lucide-react';
+import { ChevronDownIcon, LoaderCircleIcon } from 'lucide-react';
 import { type PointerEvent, useCallback, useEffect, useRef, useState } from 'react';
 
 /*
@@ -171,6 +176,77 @@ function useHistorySync(
   return { registration, sync, setSync, refresh };
 }
 
+/** The server lists a finished game a little after it ends: asked again this often… */
+export const PENDING_GAME_POLL_MS = 15_000;
+/** …for at most this long after the game ended. */
+export const PENDING_GAME_POLL_MAX_MS = 10 * 60_000;
+
+type PendingStatus = 'waiting' | 'found' | 'gone';
+
+/**
+ * The game just played, until the history lists it: the first page of all ranked games is asked
+ * at once, then every `pollMs` until it holds the game, for at most `maxMs` after the game ended.
+ * Each new answer after the first, and the one that finds the game, bumps `refresh` so the games
+ * shown and the rank cards are asked again. `gone`: never listed in time, dropped quietly.
+ */
+function usePendingGame(
+  api: PickLeagueData,
+  player: HistoryPlayer | null,
+  pending: PendingGame | null,
+  pollMs: number,
+  maxMs: number,
+) {
+  const mine = pending && player && samePlayer(pending.player, player) ? pending : null;
+  const key = mine ? `${mine.matchId}|${mine.endedAt}` : null;
+  const [state, setState] = useState<{ key: string | null; status: PendingStatus }>({
+    key: null,
+    status: 'gone',
+  });
+  const [refresh, setRefresh] = useState(0);
+  const latest = useRef({ api, player, mine });
+  latest.current = { api, player, mine };
+
+  useEffect(() => {
+    const { api: data, player: p, mine: game } = latest.current;
+    if (key === null || !game || !p) return;
+    const get = data.getRankedHistory;
+    const over = () => Date.now() - game.endedAt > maxMs;
+    if (!get || over()) {
+      setState({ key, status: 'gone' });
+      return;
+    }
+    setState({ key, status: 'waiting' });
+    let stopped = false;
+    let asked = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const ask = async () => {
+      const r = await get(p, { queue: 'all' });
+      if (stopped) return;
+      const found = r.ok && r.data.games.some((g) => g.matchId === game.matchId);
+      if (found || asked++ > 0) setRefresh((n) => n + 1);
+      if (found) {
+        setState({ key, status: 'found' });
+        return;
+      }
+      if (Date.now() + pollMs - game.endedAt > maxMs) {
+        setState({ key, status: 'gone' });
+        return;
+      }
+      timer = setTimeout(() => void ask(), pollMs);
+    };
+    void ask();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [key, pollMs, maxMs]);
+
+  // A game just handed over waits from its first render, before the effect runs.
+  const status: PendingStatus =
+    key === null ? 'gone' : state.key === key ? state.status : 'waiting';
+  return { game: status === 'gone' ? null : mine, waiting: status === 'waiting', refresh };
+}
+
 export function RankedHistoryPage({
   player,
   lookup,
@@ -178,6 +254,9 @@ export function RankedHistoryPage({
   active = true,
   clientKey = null,
   pollMs = HISTORY_SYNC_POLL_MS,
+  pendingGame = null,
+  pendingPollMs = PENDING_GAME_POLL_MS,
+  pendingMaxMs = PENDING_GAME_POLL_MAX_MS,
 }: {
   /** The account whose history is shown; null while none is known. */
   player: HistoryPlayer | null;
@@ -189,6 +268,14 @@ export function RankedHistoryPage({
   clientKey?: string | null;
   /** How often a sync in progress is asked again (tests shorten it). */
   pollMs?: number;
+  /**
+   * A game the player just finished: shown on top of the games as a placeholder until the
+   * history lists it (ignored for another player).
+   */
+  pendingGame?: PendingGame | null;
+  /** How often, and how long, the pending game is looked for (tests shorten them). */
+  pendingPollMs?: number;
+  pendingMaxMs?: number;
 }) {
   const api = usePickLeagueData();
   const [queue, setQueue] = useState<HistoryQueue>('420');
@@ -199,6 +286,7 @@ export function RankedHistoryPage({
     clientKey,
     pollMs,
   );
+  const pending = usePendingGame(api, player, pendingGame, pendingPollMs, pendingMaxMs);
   if (!api.getRankedHistory || !api.getRankedHistoryRanks) {
     return <Empty title="Ranked history" text="The ranked history is not available here yet." />;
   }
@@ -210,7 +298,9 @@ export function RankedHistoryPage({
       />
     );
   }
-  const readsKey = `${dataKey}|${refresh}`;
+  // Both counters only grow: their sum changes whenever either asks the reads again.
+  const reads = refresh + pending.refresh;
+  const readsKey = `${dataKey}|${reads}`;
   const fetching = registration === 'asking' || registration === 'pending' || isActive(sync);
   return (
     // The page is a container: from 880 px the rank cards are a sticky column beside the games,
@@ -222,6 +312,7 @@ export function RankedHistoryPage({
           <span className="text-muted-foreground"> #{player.tagLine}</span>
         </h1>
         <span className="text-xs text-muted-foreground">{player.platform}</span>
+        {pending.waiting && <Refreshing />}
         {sync?.state === 'season' && <SeasonProgress sync={sync} />}
       </header>
       <div className="flex min-w-0 flex-col gap-3 p-3 @min-[880px]/page:flex-row @min-[880px]/page:items-start">
@@ -255,7 +346,8 @@ export function RankedHistoryPage({
             queue={queue}
             lookup={lookup}
             dataKey={dataKey}
-            refresh={refresh}
+            refresh={reads}
+            pending={pending.game}
             registration={registration}
             fetching={fetching}
             onSync={setSync}
@@ -288,6 +380,16 @@ function SeasonProgress({ sync }: { sync: HistorySync }) {
         <ProgressIndicator className="h-full bg-primary data-indeterminate:w-1/3" />
       </ProgressTrack>
     </Progress>
+  );
+}
+
+/** The reads are asked again until the game just played is listed. */
+function Refreshing() {
+  return (
+    <span role="status" className="flex items-center gap-1 text-xs text-muted-foreground">
+      <LoaderCircleIcon aria-hidden="true" className="size-3 motion-safe:animate-spin" />
+      Refreshing…
+    </span>
   );
 }
 
@@ -746,6 +848,7 @@ function GameList({
   lookup,
   dataKey,
   refresh,
+  pending,
   registration,
   fetching,
   onSync,
@@ -757,6 +860,8 @@ function GameList({
   lookup: StaticLookup | null;
   dataKey: string;
   refresh: number;
+  /** The game just played while the history may not list it yet. */
+  pending: PendingGame | null;
   registration: Registration;
   /** A registration or a sync is under way: games may still come. */
   fetching: boolean;
@@ -783,7 +888,15 @@ function GameList({
     return () => observer.disconnect();
   }, [more]);
 
-  if (pages.games.length === 0) {
+  // Until the list holds the game just played; replaced in place by its card when it does.
+  const placeholder =
+    pending &&
+    pendingInQueue(pending, queue) &&
+    !pages.games.some((g) => g.matchId === pending.matchId)
+      ? pending
+      : null;
+
+  if (pages.games.length === 0 && !placeholder) {
     if (pages.status === 'error' && pages.code === 'NOT_FOUND') {
       // Not registered (yet): a state of its own, not a failure.
       if (fetching) return <Fetching label="Fetching your ranked games…" />;
@@ -819,6 +932,11 @@ function GameList({
   return (
     <div className="flex flex-col gap-2">
       <ul aria-label="Games" className="flex flex-col gap-2">
+        {placeholder && (
+          <li key={`pending-${placeholder.matchId}`}>
+            <PendingGameCard game={placeholder} lookup={lookup} />
+          </li>
+        )}
         {pages.games.map((g) => (
           <li key={g.matchId}>
             <GameCard game={g} lookup={lookup} />
@@ -1049,8 +1167,8 @@ function visionLabel(p: HistoryParticipant): string {
 }
 
 /*
- * The game card's one column template per width of the card itself (it is its own container, so
- * the card looks the same in the history and after a game): every card puts the same element at
+ * The game card's one column template per width of the card itself (it is its own container; the
+ * placeholder of the game just played shares it): every card puts the same element at
  * the same x whatever the names. Narrow: two rows. From 560 px: one row of fixed tracks, the free
  * space before the expand strip. From 680 px: the champions of both teams as two rows of icons
  * against the strip. From 900 px: the ten players by name instead. From 680 px the free width is
@@ -1165,6 +1283,163 @@ export function GameCard({
         <TeamTable game={game} team={TEAMS[1]} lookup={lookup} />
       </CollapsibleContent>
     </Collapsible>
+  );
+}
+
+/** A skeleton bar centred in a text line of the card, where a figure will be. */
+function Line({ className }: { className: string }) {
+  return (
+    <span aria-hidden="true" className="flex h-4 items-center">
+      <Skeleton className={cn('h-2.5', className)} />
+    </span>
+  );
+}
+
+function pendingName(p: PendingGamePlayer): string {
+  if (p.hidden) return 'Hidden';
+  return p.riotId?.gameName ?? 'Unknown player';
+}
+
+/**
+ * The game just played before the history lists it, on the same grid as the games: what the app
+ * saw in game (queue, the user's champion, the ten players) and skeletons where the figures go.
+ */
+function PendingGameCard({ game, lookup }: { game: PendingGame; lookup: StaticLookup | null }) {
+  const me = game.players.find((p) => p.me);
+  const champ = me?.championId ? lookup?.champion(me.championId) : undefined;
+  return (
+    <section
+      aria-label="Game just played"
+      aria-busy="true"
+      className="@container border border-l-[5px] border-border border-l-primary/60 bg-card"
+    >
+      <div className={CARD_GRID}>
+        <div className="flex min-w-0 flex-col justify-center gap-0.5 py-2 pl-2.5 text-[11px] leading-4 [grid-area:meta]">
+          <span className="truncate text-xs font-semibold">
+            {(game.queueId !== null && HISTORY_QUEUE_NAME[game.queueId]) || 'Ranked'}
+          </span>
+          <span className="truncate text-muted-foreground">just now</span>
+          <Line className="w-12" />
+          <Line className="w-16" />
+        </div>
+        <div className="flex items-center gap-1 [grid-area:champ]">
+          <GameIcon src={champ?.iconUrl} alt={champ?.name ?? 'Champion'} size={48} />
+          <span aria-hidden="true" className="grid shrink-0 grid-cols-2 gap-0.5">
+            {['spell1', 'spell2', 'keystone', 'tree'].map((slot) => (
+              <Skeleton key={slot} className="size-[22px]" />
+            ))}
+          </span>
+        </div>
+        <Progress
+          value={null}
+          className="flex min-w-0 flex-col justify-center gap-1 whitespace-nowrap [grid-area:score]"
+        >
+          <span aria-hidden="true" className="flex h-[22px] items-center">
+            <Skeleton className="h-4 w-20" />
+          </span>
+          <ProgressLabel className="text-[11px] leading-4 text-muted-foreground">
+            Fetching your game…
+          </ProgressLabel>
+          <ProgressTrack className="h-0.5 w-20 overflow-hidden bg-secondary">
+            <ProgressIndicator className="h-full w-1/3 bg-primary motion-safe:animate-pulse" />
+          </ProgressTrack>
+        </Progress>
+        <div className="flex min-w-0 flex-col justify-center pb-2 pl-2.5 [grid-area:stats] @min-[560px]:p-0">
+          <Line className="w-20" />
+          <Line className="w-16" />
+          <Line className="w-14" />
+        </div>
+        <div className="flex items-center pb-2 [grid-area:items] @min-[560px]:p-0">
+          <span aria-hidden="true" className="grid w-max grid-cols-4 gap-0.5">
+            {ITEM_SLOTS.map((slot) => (
+              <Skeleton key={slot} className="size-6" />
+            ))}
+          </span>
+        </div>
+        <PendingPlayerColumns game={game} lookup={lookup} />
+        <PendingPlayerIcons game={game} lookup={lookup} />
+        <span
+          aria-hidden="true"
+          className="grid place-items-center bg-secondary/60 text-muted-foreground [grid-area:exp]"
+        >
+          <LoaderCircleIcon className="size-4 motion-safe:animate-spin" />
+        </span>
+      </div>
+    </section>
+  );
+}
+
+/** The pending game's players as `PlayerColumns` shows a game's: blue left, red right. */
+function PendingPlayerColumns({
+  game,
+  lookup,
+}: {
+  game: PendingGame;
+  lookup: StaticLookup | null;
+}) {
+  return (
+    <div className="hidden min-w-0 grid-cols-2 gap-x-3 self-center pr-3 [grid-area:players] @min-[900px]:grid">
+      {TEAMS.map((team) => (
+        <ul
+          key={team.id}
+          aria-label={`${team.name} team`}
+          className="flex min-w-0 flex-col gap-0.5"
+        >
+          {game.players
+            .filter((p) => p.teamId === team.id)
+            .map((p) => {
+              const c = p.championId ? lookup?.champion(p.championId) : undefined;
+              return (
+                <li key={p.key} className="flex h-4 min-w-0 items-center gap-1.5">
+                  <GameIcon src={c?.iconUrl} alt={c?.name ?? 'Champion'} size={16} />
+                  <span
+                    className={cn(
+                      'truncate text-[11px] leading-4',
+                      p.me ? 'font-bold text-foreground' : 'text-muted-foreground',
+                      p.hidden && 'italic',
+                    )}
+                  >
+                    {pendingName(p)}
+                  </span>
+                </li>
+              );
+            })}
+        </ul>
+      ))}
+    </div>
+  );
+}
+
+/** The pending game's champions as `PlayerIcons` shows a game's, for cards too narrow for names. */
+function PendingPlayerIcons({ game, lookup }: { game: PendingGame; lookup: StaticLookup | null }) {
+  return (
+    <div className="hidden flex-col gap-0.5 self-center justify-self-end pr-3 [grid-area:icons] @min-[680px]:flex @min-[900px]:hidden">
+      {TEAMS.map((team) => (
+        <ul key={team.id} aria-label={`${team.name} team champions`} className="flex gap-0.5">
+          {game.players
+            .filter((p) => p.teamId === team.id)
+            .map((p) => {
+              const c = p.championId ? lookup?.champion(p.championId) : undefined;
+              return (
+                <li
+                  key={p.key}
+                  className={cn(
+                    'relative',
+                    p.me &&
+                      "after:pointer-events-none after:absolute after:inset-0 after:ring-2 after:ring-primary after:ring-inset after:content-['']",
+                  )}
+                >
+                  <GameIcon
+                    src={c?.iconUrl}
+                    alt={`${pendingName(p)} (${c?.name ?? 'Champion'})`}
+                    size={18}
+                  />
+                </li>
+              );
+            })}
+        </ul>
+      ))}
+    </div>
   );
 }
 

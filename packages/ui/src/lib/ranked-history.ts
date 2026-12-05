@@ -2,6 +2,8 @@ import {
   APEX_LADDER_LP,
   APEX_TIERS,
   type HistoryLp,
+  type HistoryPlayer,
+  type HistoryQueue,
   type HistoryRank,
   type HistoryRankAtGame,
   type HistorySeriesPoint,
@@ -15,6 +17,46 @@ export const HISTORY_QUEUE_NAME: Record<number, string> = {
   420: 'Ranked Solo',
   440: 'Ranked Flex',
 };
+
+/** A player of a game that just ended, as the app saw it in game (Riot ID only, never a puuid). */
+export interface PendingGamePlayer {
+  /** Stable within the game. */
+  key: string;
+  teamId: 100 | 200;
+  championId: number | null;
+  /** Null for a hidden player, or one whose Riot ID was never read. */
+  riotId: { gameName: string; tagLine: string } | null;
+  hidden: boolean;
+  me: boolean;
+}
+
+/**
+ * A game the user just finished that the history does not list yet: shown as a placeholder at
+ * the top of the games from what the app knows, until the server lists it.
+ */
+export interface PendingGame {
+  player: HistoryPlayer;
+  /** `<platform>_<gameId>`, the id the history will list it under. */
+  matchId: string;
+  /** 420 or 440; null when the client did not say. */
+  queueId: number | null;
+  endedAt: number;
+  players: PendingGamePlayer[];
+}
+
+/** The pending game belongs in the list of `queue` (a game of an unknown queue shows in every list). */
+export function pendingInQueue(game: PendingGame, queue: HistoryQueue): boolean {
+  return queue === 'all' || game.queueId === null || String(game.queueId) === queue;
+}
+
+/** Same account, whatever the case of the Riot ID. */
+export function samePlayer(a: HistoryPlayer, b: HistoryPlayer): boolean {
+  return (
+    a.platform === b.platform &&
+    a.gameName.toLowerCase() === b.gameName.toLowerCase() &&
+    a.tagLine.toLowerCase() === b.tagLine.toLowerCase()
+  );
+}
 
 export const TIER_NAME: Record<SoloTier, string> = {
   IRON: 'Iron',
