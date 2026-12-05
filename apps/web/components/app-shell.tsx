@@ -1,6 +1,7 @@
 'use client';
 
 import type { StaticDataResponse, TierListResponse } from '@pick-league/shared';
+import { AgentBridge } from '@pick-league/ui/components/agent-bridge';
 import { createStaticLookup } from '@pick-league/ui/lib/static-lookup';
 import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
@@ -85,6 +86,7 @@ export function AppShell({
           <Views view={view} lookup={lookup} dataKey={dataKey} />
         </main>
       </div>
+      <AgentBridge />
     </DataProvider>
   );
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { cn } from '@pick-league/ui/lib/utils';
+import { Button } from '@ui-sdk/react/button';
 import { LayoutGridIcon, ListOrderedIcon, ScrollTextIcon } from 'lucide-react';
 import Link from 'next/link';
 
@@ -39,9 +40,9 @@ export function ViewNav({ view }: { view: WebView }) {
       {ITEMS.map(({ view: v, label, Icon }) => {
         const active = v === view;
         return (
-          <Link
+          <Button
             key={v}
-            href={VIEW_HREF[v]}
+            render={<Link href={VIEW_HREF[v]} />}
             aria-current={active ? 'page' : undefined}
             className={cn(
               'relative flex flex-1 flex-col items-center gap-1 px-0.5 py-2 text-[9px] font-semibold tracking-wide text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:text-foreground md:flex-none md:py-2.5',
@@ -51,7 +52,7 @@ export function ViewNav({ view }: { view: WebView }) {
           >
             <Icon className="size-4" />
             <span className="leading-tight">{label}</span>
-          </Link>
+          </Button>
         );
       })}
     </nav>
