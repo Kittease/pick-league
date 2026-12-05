@@ -10,7 +10,8 @@
     "./components/*": "./src/components/*.tsx",
     "./hooks/*": "./src/hooks/*.ts",
     "./lib/*": "./src/lib/*.ts",
-    "./styles/*": "./src/styles/*"
+    "./styles/*": "./src/styles/*",
+    "./test/*": "./src/test/*.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
