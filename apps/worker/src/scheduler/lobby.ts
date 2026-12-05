@@ -337,12 +337,18 @@ export class LobbyWork {
       return null;
     }
     if (game.gameId !== l.gameId) {
-      // One active game per account: the ids should match. The players are matched by team and
-      // champion anyway, so a mismatch shows as players not found.
-      log.warn('active game id differs from the client one', {
+      // One active game per account: the client's game id must be the one Riot shows. Storing
+      // another game's players (or registering anyone) under the client's id would let a
+      // request pin the wrong players to a real game a genuine user asks about later.
+      await finishLobbyLookup(db, platform, l.gameId, 'failed', {
+        error: 'not_found: active game differs from the client one',
+      });
+      this.counters.lookupsFailed++;
+      log.warn('lobby lookup failed: active game differs from the client one', {
         gameId: l.gameId,
         activeGameId: game.gameId,
       });
+      return null;
     }
     const queueId = game.gameQueueConfigId ?? null;
     if (String(game.mapId) !== SUMMONERS_RIFT_MAP_ID) {

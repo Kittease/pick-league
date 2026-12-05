@@ -174,6 +174,23 @@ d('PlatformWorker: lobby lookups and rank snapshots (Postgres)', () => {
     expect(await count(db, 'app_users')).toBe(0);
   });
 
+  test('a game Riot shows under another id fails: nothing stored, nobody registered', async () => {
+    riot.activeGames.set(ME, [{ ...activeGame(), gameId: GAME_ID + 1 }]);
+    const worker = makeWorker();
+    await ask();
+    await worker.processLobby();
+    expect(await getLobbyLookup(db, 'EUW1', GAME_ID)).toMatchObject({ status: 'failed' });
+    const [row] = await db`SELECT last_error FROM lobby_lookups`;
+    expect(row?.last_error).toBe('not_found: active game differs from the client one');
+    expect(await count(db, 'lobby_players')).toBe(0);
+    expect(await count(db, 'app_users')).toBe(0);
+    expect(calls('entries:')).toHaveLength(0);
+    // Final: not asked again.
+    t += MIN;
+    await worker.processLobby();
+    expect(calls('spectator:')).toHaveLength(1);
+  });
+
   test('an unknown Riot ID fails at once', async () => {
     const worker = makeWorker();
     await ask('Nobody', 'NONE');
