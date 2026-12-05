@@ -1,5 +1,7 @@
 /**
- * DOM for component tests: import it in each `*.test.tsx`. Run tests with `bun test --isolate`
+ * DOM for component tests. Make `import '@pick-league/ui/test/dom';` the first line of each
+ * `*.test.tsx`: ui-sdk reads browser globals when it loads, so a component imported before this
+ * file breaks focus handling without an error. Run tests with `bun test --isolate`
  * (`bun run test`) so every file gets its own globals and this DOM never reaches other files.
  */
 import { afterEach } from 'bun:test';
