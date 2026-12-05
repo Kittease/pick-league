@@ -88,7 +88,6 @@ export function WinProbability({
   return (
     <Popover openOnHover delay={250} closeDelay={150}>
       <PopoverTrigger
-        aria-label={`Win chance: ${allies.label} ${mine}%, ${enemies.label} ${theirs}%`}
         className={cn(
           'flex w-full items-center gap-2 text-left outline-none focus-visible:ring-1 focus-visible:ring-ring',
           className,
@@ -98,6 +97,7 @@ export function WinProbability({
           Win chance
         </span>
         <span className={cn('num w-11 shrink-0 text-right text-xs font-semibold', allies.text)}>
+          <span className="sr-only">{allies.label}</span>
           {data ? `${mine.toFixed(1)}%` : '—'}
         </span>
         <span
@@ -115,6 +115,7 @@ export function WinProbability({
           <span className="absolute inset-y-[-3px] left-1/2 w-px bg-foreground/60" />
         </span>
         <span className={cn('num w-11 shrink-0 text-xs font-semibold', enemies.text)}>
+          <span className="sr-only">{enemies.label}</span>
           {data ? `${theirs.toFixed(1)}%` : '—'}
         </span>
         {loading && <Loader2Icon className="size-3 shrink-0 animate-spin text-muted-foreground" />}

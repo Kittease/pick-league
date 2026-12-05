@@ -24,7 +24,8 @@ function renderWinChance() {
       enemies={{ label: 'Red', text: 'text-red', bar: 'bg-red' }}
     />,
   );
-  return page().getByRole('button', { name: 'Win chance: Blue 53.7%, Red 46.3%' });
+  // jsdom has no layout, so it joins the bar's parts without the spaces a browser puts in.
+  return page().getByRole('button', { name: /^Win chance\s*Blue\s*53\.7%\s*Red\s*46\.3%$/ });
 }
 
 test('Enter opens the reasons, Escape closes them and focus goes back to the bar', async () => {
