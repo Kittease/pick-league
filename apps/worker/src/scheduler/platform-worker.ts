@@ -3,7 +3,9 @@
  * rate limiters, which serve the highest priority first (docs/architecture.md, "Worker").
  *
  * Above everything, the lobby lookups the desktop asked for and the rank snapshots of its users
- * (`lobby.ts`; priority 6, and 2 for the half-hourly rank poll): someone is waiting for them.
+ * (`lobby.ts`; priority 6, and 2 for the half-hourly rank poll): someone is waiting for them. The
+ * same loop lists the ranked history of those users (`history.ts`; regional host, priority 5, and
+ * 1 for a new user's backfill).
  *
  * Platform host, in this order: ladder refresh (hourly, and when Master grows; priority 5), the
  * Diamond sweep (4), the mastery refresh of tracked players (2), enrichment (masteries, and the
@@ -132,6 +134,7 @@ import type { PatchVerdict } from '../patches.ts';
 import { PRIORITY, type Priority, type RiotApi, RiotAuthError } from '../riot/client.ts';
 import { toSoloRank } from '../riot/ranks.ts';
 import { classifyError, DeterministicError } from './errors.ts';
+import { type HistoryCounters, type HistoryOptions, HistoryWork } from './history.ts';
 import { type LobbyCounters, type LobbyOptions, LobbyWork } from './lobby.ts';
 import { WorkSource } from './work-source.ts';
 
@@ -389,6 +392,8 @@ export interface PlatformWorkerDeps {
   options?: SchedulerOptionsInput;
   /** Lobby lookups and rank snapshots (see lobby.ts for the defaults). */
   lobby?: Partial<LobbyOptions>;
+  /** Ranked history listings of the app's users (see history.ts for the defaults). */
+  history?: Partial<HistoryOptions>;
 }
 
 /** Scheduler options to override: any of them, and any part of the grouped ones. */
@@ -444,6 +449,8 @@ export interface PlatformProgress {
   diamond: DiamondProgress | null;
   /** Lobby lookups and rank snapshots since the start (`active`: running now). */
   lobby: LobbyCounters & { active: number };
+  /** Ranked history listings since the start (`active`: running now). */
+  history: HistoryCounters & { active: number };
 }
 
 export interface OutsideMastersProgress {
@@ -833,6 +840,7 @@ export class PlatformWorker {
   /** Outside Masters whose listing failed: not listed again before this time. */
   private readonly outsideListCooldown = new Map<string, number>();
   private readonly lobby: LobbyWork;
+  private readonly history: HistoryWork;
 
   private readonly counters = {
     matchesAdded: 0,
@@ -876,19 +884,20 @@ export class PlatformWorker {
       },
     };
     this.checkBudget = { tokens: this.checkBudgetCapacity(), at: this.clock.now() };
-    this.lobby = new LobbyWork({
+    const perPlayer = {
       platform: this.platform,
       db: this.db,
       riot: this.riot,
       clock: this.clock,
       log: this.log,
-      options: deps.lobby,
-      refused: (err, what) => this.playerRequestRefused(err, what),
+      refused: (err: RiotAuthError, what: string) => this.playerRequestRefused(err, what),
       accepted: () => {
         this.playerRequestsRefused = 0;
       },
-      onError: (kind, err) => this.recordError(kind, err),
-    });
+      onError: (kind: string, err: unknown) => this.recordError(kind, err),
+    };
+    this.lobby = new LobbyWork({ ...perPlayer, options: deps.lobby });
+    this.history = new HistoryWork({ ...perPlayer, options: deps.history });
 
     this.matchSource = new WorkSource(
       async (exclude) => {
@@ -2600,6 +2609,7 @@ export class PlatformWorker {
       outsideMasters: await this.outsideMastersProgress(),
       diamond: await this.diamondProgress(),
       lobby: { ...this.lobby.counters, active: this.lobby.active },
+      history: { ...this.history.counters, active: this.history.active },
     };
   }
 
@@ -2608,15 +2618,22 @@ export class PlatformWorker {
     await this.lobby.processDue(signal);
   }
 
+  /** Starts the due ranked history listings and waits for them. */
+  async processHistory(signal?: AbortSignal): Promise<void> {
+    await this.history.processDue(signal);
+  }
+
   /**
    * Looks for due lobby work every `lobby.pollMs` (1 s): a lookup starts as soon as it is seen,
-   * so a new game never waits behind one being read.
+   * so a new game never waits behind one being read. The ranked history listings start from the
+   * same loop.
    */
   private async lobbyLoop(signal: AbortSignal): Promise<void> {
     while (!signal.aborted) {
       try {
         await this.waitForAuth(signal);
         await this.lobby.tick(signal);
+        await this.history.tick(signal);
       } catch (err) {
         if (isAbortError(err)) break;
         this.recordError('lobby', err);
@@ -2625,7 +2642,7 @@ export class PlatformWorker {
       }
       if (!(await this.sleep(this.lobby.options.pollMs, signal))) break;
     }
-    await this.lobby.drain();
+    await Promise.all([this.lobby.drain(), this.history.drain()]);
   }
 
   /**

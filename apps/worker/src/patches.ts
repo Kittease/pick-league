@@ -32,7 +32,9 @@ export const KEPT_PATCHES = 3;
 
 /**
  * Lobby lookups are kept 2 days after they were asked; those whose Riot ID was never registered
- * (never found in a Summoner's Rift game) only 1 day, with the hash of the IP that asked.
+ * (never found in a Summoner's Rift game) only 1 day, with the hash of the IP that asked. A lookup
+ * whose game is in a ranked history is kept with it (its players are the ranks at the game), its
+ * IP hash dropped after 2 days.
  */
 export const LOBBY_LOOKUP_KEEP_MS = 2 * 86_400_000;
 export const UNREGISTERED_LOOKUP_KEEP_MS = 86_400_000;

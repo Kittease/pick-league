@@ -40,7 +40,8 @@ import { HostLimiter, type HostLimiterOptions, type HostLimiterStats } from './r
  * ladder lists (5), the Diamond sweep (4), the mastery refresh of tracked players and the rank
  * poll of the app's users (2), enrichment (1), the checks of the Masters outside Riot's list (0).
  * The regional hosts get every match-v5 request, in the order of the three tiers (apex players,
- * Masters outside Riot's list, Diamond players), after the account-v1 requests of lobby lookups.
+ * Masters outside Riot's list, Diamond players), after the account-v1 requests of lobby lookups
+ * and the ranked history of the app's users (5; their backfill at registration: 1).
  */
 export const PRIORITY = {
   /**
@@ -49,6 +50,13 @@ export const PRIORITY = {
    */
   LOBBY: 6,
   LADDER: 5,
+  /**
+   * The ranked history of an app user after their game (regional host: one listing and the
+   * matches not stored yet): someone looks at it, but it is less urgent than a lobby.
+   */
+  HISTORY: 5,
+  /** The last 20 ranked games of a new app user (regional host): below tier 1's listings. */
+  HISTORY_BACKFILL: 1,
   /**
    * Pages of the Diamond sweep, on the platform host: after the apex ladders, before everything
    * else of the same host (the sweep decides who played for 205 players a request).
@@ -124,6 +132,8 @@ export class RiotNetworkError extends Error {
 }
 
 export interface MatchIdsQuery {
+  /** Queue id to list (default 420); null lists every ranked queue (`type=ranked` only). */
+  queue?: number | null;
   /** Epoch seconds. */
   startTime?: number;
   start?: number;
@@ -254,8 +264,9 @@ export class RiotClient implements RiotApi {
   }
 
   async getMatchIds(platform: Platform, puuid: string, q: MatchIdsQuery, signal?: AbortSignal) {
+    const queue = q.queue === undefined ? RANKED_SOLO_QUEUE_ID : q.queue;
     const params = new URLSearchParams({
-      queue: String(RANKED_SOLO_QUEUE_ID),
+      ...(queue === null ? {} : { queue: String(queue) }),
       type: 'ranked',
       start: String(q.start ?? 0),
       count: String(q.count ?? 100),

@@ -1,0 +1,376 @@
+/**
+ * Ranked history of the app's users, against a real Postgres and the fake Riot API. Needs
+ * DATABASE_URL_TEST.
+ */
+import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
+import {
+  createDb,
+  type Db,
+  deleteOldLobbyLookups,
+  getLobbyLookup,
+  listRankSnapshots,
+  migrate,
+  registerAppUser,
+  requestGameEndCheck,
+  requestLobbyLookup,
+  storeRankSnapshots,
+} from '@pick-league/db';
+import type { CurrentGameInfoDto } from '@pick-league/shared';
+import { PRIORITY } from '../riot/client.ts';
+import { PlatformWorker } from './platform-worker.ts';
+import {
+  count,
+  FakePatches,
+  FakeRiot,
+  fixedClock,
+  makeMatch,
+  NOW,
+  queueEntry,
+} from './test-helpers.ts';
+
+const URL = process.env.DATABASE_URL_TEST;
+const d = URL ? describe : describe.skip;
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+const ME = 'fake-api-puuid-me';
+const OTHER = 'fake-api-puuid-other';
+const GAME_ID = 7_100_000_001;
+
+/** A ranked game of the user (participant 1), `gameId` from the match id's number. */
+function rankedMatch(
+  id: string,
+  startMs: number,
+  opts: { queueId?: number; players?: readonly string[] } = {},
+) {
+  const m = makeMatch(id, '16.23.841.8428');
+  const info = m.match.info;
+  info.queueId = opts.queueId ?? 420;
+  info.gameId = Number(id.split('_')[1]);
+  info.gameCreation = startMs - MIN;
+  info.gameStartTimestamp = startMs;
+  info.gameDuration = 1800;
+  info.gameEndTimestamp = startMs + 1800 * 1000;
+  (opts.players ?? [ME]).forEach((puuid, i) => {
+    const p = info.participants[i];
+    if (p) p.puuid = puuid;
+  });
+  return m;
+}
+
+/** A spectator-v5 game of the user: ten players, solo queue. */
+function activeGame(): CurrentGameInfoDto {
+  return {
+    gameId: GAME_ID,
+    mapId: 11,
+    gameQueueConfigId: 420,
+    participants: [
+      { puuid: ME, teamId: 100, championId: 1, riotId: 'Fake Me#TEST' },
+      ...Array.from({ length: 9 }, (_, i) => ({
+        puuid: `fake-api-puuid-${i + 1}`,
+        teamId: i < 4 ? 100 : 200,
+        championId: i + 2,
+        riotId: `Fake Player ${i + 1}#TEST`,
+      })),
+    ],
+  };
+}
+
+d('PlatformWorker: ranked history of the app users (Postgres)', () => {
+  let db: Db;
+  let riot: FakeRiot;
+  let t = NOW;
+  const clock = { ...fixedClock, now: () => t };
+
+  beforeEach(async () => {
+    await db?.end();
+    db = createDb(URL as string, { max: 4 });
+    await db.unsafe('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await migrate(db);
+    riot = new FakeRiot();
+    riot.accounts.set('fake me#test', { puuid: ME, gameName: 'Fake Me', tagLine: 'TEST' });
+    t = NOW;
+  });
+
+  afterAll(async () => {
+    await db?.end();
+  });
+
+  const makeWorker = () =>
+    new PlatformWorker({
+      platform: 'EUW1',
+      db,
+      riot,
+      patches: new FakePatches(),
+      clock,
+      options: { idleMs: 10 },
+    });
+
+  const register = (puuid = ME, gameName = 'Fake Me') =>
+    registerAppUser(
+      db,
+      { puuid, platform: 'EUW1', gameName, tagLine: 'TEST' },
+      new Date(t),
+      new Date(t + 30 * MIN),
+    );
+
+  const userRow = async (puuid = ME) => {
+    const [row] = await db<
+      {
+        matches_synced_until: Date | null;
+        backfilled_at: Date | null;
+        history_sync_at: Date | null;
+        history_sync_tries: number;
+      }[]
+    >`SELECT matches_synced_until, backfilled_at, history_sync_at, history_sync_tries
+      FROM app_users WHERE puuid = ${puuid}`;
+    return row;
+  };
+
+  const historyOf = async (puuid = ME) =>
+    (
+      await db<{ match_id: string }[]>`
+        SELECT match_id FROM app_user_matches WHERE puuid = ${puuid} ORDER BY match_id`
+    ).map((r) => r.match_id);
+
+  /** A user whose backfill is done: the next listing starts 2 h before `t`. */
+  const backfilled = async (puuid = ME) => {
+    await db`
+      UPDATE app_users SET backfilled_at = ${new Date(t)},
+        matches_synced_until = ${new Date(t - 2 * HOUR)}
+      WHERE puuid = ${puuid}`;
+  };
+
+  test('a new user gets their last 20 ranked games once, below the apex listings', async () => {
+    await register();
+    riot.matchIds.set(ME, ['EUW1_9000000003', 'EUW1_9000000002', 'EUW1_9000000001']);
+    riot.matches.set(
+      'EUW1_9000000003',
+      rankedMatch('EUW1_9000000003', t - 3 * HOUR, { queueId: 440 }),
+    );
+    riot.matches.set('EUW1_9000000002', rankedMatch('EUW1_9000000002', t - 5 * HOUR));
+    // Another queue (Riot's ranked listing may hold one): left out.
+    riot.matches.set(
+      'EUW1_9000000001',
+      rankedMatch('EUW1_9000000001', t - 7 * HOUR, { queueId: 700 }),
+    );
+    const worker = makeWorker();
+
+    await worker.processHistory();
+    expect(riot.idQueries).toEqual([
+      { queue: null, count: 20, priority: PRIORITY.HISTORY_BACKFILL },
+    ]);
+    for (const id of ['EUW1_9000000003', 'EUW1_9000000002', 'EUW1_9000000001']) {
+      expect(riot.matchPriorities.get(id)).toBe(PRIORITY.HISTORY_BACKFILL);
+    }
+    // No timeline: end-of-game figures only.
+    expect(riot.calls.filter((c) => c.startsWith('timeline:'))).toEqual([]);
+    expect(await historyOf()).toEqual(['EUW1_9000000002', 'EUW1_9000000003']);
+    expect(await count(db, 'history_participants')).toBe(20);
+    const [game] = await db<{ queue_id: number; game_id: string; remake: boolean }[]>`
+      SELECT queue_id, game_id, remake FROM history_matches WHERE match_id = 'EUW1_9000000003'`;
+    expect(game).toEqual({ queue_id: 440, game_id: '9000000003', remake: false });
+    expect(await userRow()).toMatchObject({
+      backfilled_at: new Date(t),
+      matches_synced_until: new Date(t - 2 * HOUR),
+      history_sync_at: null,
+    });
+    // The crawler's tables stay high-elo ladder data.
+    for (const table of ['matches', 'participants', 'players', 'match_fetch_queue']) {
+      expect(await count(db, table)).toBe(0);
+    }
+
+    // Done once.
+    t += HOUR;
+    await worker.processHistory();
+    expect(riot.idQueries).toHaveLength(1);
+  });
+
+  test('a counted game end lists the games since the last listing; a stored game is not fetched again', async () => {
+    riot.activeGames.set(ME, [activeGame()]);
+    riot.leagueEntries.set(ME, [queueEntry(ME, 'RANKED_SOLO_5x5', 'GOLD', 'II', 40, 10, 10)]);
+    const worker = makeWorker();
+    await requestLobbyLookup(
+      db,
+      {
+        platform: 'EUW1',
+        gameId: GAME_ID,
+        gameName: 'Fake Me',
+        tagLine: 'TEST',
+        ipHash: 'fake-ip',
+      },
+      new Date(t),
+    );
+    await worker.processLobby();
+    expect((await getLobbyLookup(db, 'EUW1', GAME_ID))?.status).toBe('done');
+    await backfilled();
+    // An older game already in the history.
+    riot.matches.set('EUW1_7099999999', rankedMatch('EUW1_7099999999', t - 3 * HOUR));
+    riot.matchIds.set(ME, ['EUW1_7099999999']);
+    await db`UPDATE app_users SET history_sync_at = ${new Date(t)} WHERE puuid = ${ME}`;
+    await worker.processHistory();
+    expect(await historyOf()).toEqual(['EUW1_7099999999']);
+    riot.calls = [];
+    riot.idQueries = [];
+
+    // The game ends; Riot counts it at the first check.
+    await requestGameEndCheck(db, 'EUW1', GAME_ID, ME, new Date(t), new Date(t + MIN));
+    // Before the first rank poll (30 min after registration).
+    t += 20 * MIN;
+    riot.leagueEntries.set(ME, [queueEntry(ME, 'RANKED_SOLO_5x5', 'GOLD', 'II', 61, 11, 10)]);
+    riot.matches.set(`EUW1_${GAME_ID}`, rankedMatch(`EUW1_${GAME_ID}`, t - 21 * MIN));
+    riot.matchIds.set(ME, [`EUW1_${GAME_ID}`, 'EUW1_7099999999']);
+    await worker.processLobby();
+    expect((await userRow())?.history_sync_at).toEqual(new Date(t));
+    expect((await listRankSnapshots(db, ME)).map((s) => s.source)).toEqual([
+      'game_start',
+      'game_end',
+    ]);
+
+    await worker.processHistory();
+    expect(riot.idQueries).toEqual([
+      {
+        queue: null,
+        startTime: (NOW - 2 * HOUR) / 1000,
+        start: 0,
+        count: 100,
+        priority: PRIORITY.HISTORY,
+      },
+    ]);
+    expect(riot.calls.filter((c) => c.startsWith('match:'))).toEqual([`match:EUW1_${GAME_ID}`]);
+    expect(riot.matchPriorities.get(`EUW1_${GAME_ID}`)).toBe(PRIORITY.HISTORY);
+    expect(await historyOf()).toEqual(['EUW1_7099999999', `EUW1_${GAME_ID}`]);
+    expect(await userRow()).toMatchObject({
+      history_sync_at: null,
+      matches_synced_until: new Date(t - 2 * HOUR),
+    });
+  });
+
+  test('a rank poll that sees a games counter move lists the games played without the app', async () => {
+    await register();
+    await backfilled();
+    await storeRankSnapshots(db, ME, new Date(t), 'game_end', [
+      {
+        queue: 440,
+        rank: { tier: 'SILVER', division: 1, lp: 20, wins: 4, losses: 4 },
+        mode: 'always',
+      },
+    ]);
+    const worker = makeWorker();
+
+    // Unchanged: nothing to list.
+    riot.leagueEntries.set(ME, [queueEntry(ME, 'RANKED_FLEX_SR', 'SILVER', 'I', 20, 4, 4)]);
+    t += 31 * MIN;
+    await worker.processLobby();
+    expect((await userRow())?.history_sync_at).toBeNull();
+
+    // A flex game played without the app.
+    riot.leagueEntries.set(ME, [queueEntry(ME, 'RANKED_FLEX_SR', 'SILVER', 'I', 2, 4, 5)]);
+    riot.matches.set(
+      'EUW1_9100000001',
+      rankedMatch('EUW1_9100000001', t - 40 * MIN, { queueId: 440 }),
+    );
+    riot.matchIds.set(ME, ['EUW1_9100000001']);
+    t += 31 * MIN;
+    await worker.processLobby();
+    expect((await userRow())?.history_sync_at).toEqual(new Date(t));
+    await worker.processHistory();
+    expect(await historyOf()).toEqual(['EUW1_9100000001']);
+    expect(riot.matchPriorities.get('EUW1_9100000001')).toBe(PRIORITY.HISTORY);
+  });
+
+  test('a game of two users is stored once and put in both histories', async () => {
+    await register(ME, 'Fake Me');
+    await register(OTHER, 'Fake Other');
+    await backfilled(ME);
+    await backfilled(OTHER);
+    const id = 'EUW1_9200000001';
+    riot.matches.set(id, rankedMatch(id, t - HOUR, { players: [ME, OTHER] }));
+    riot.matchIds.set(ME, [id]);
+    riot.matchIds.set(OTHER, [id]);
+    await db`UPDATE app_users SET history_sync_at = ${new Date(t)}`;
+    const worker = makeWorker();
+
+    await worker.processHistory();
+    await worker.processHistory();
+    expect(riot.calls.filter((c) => c.startsWith('ids:'))).toHaveLength(2);
+    expect(riot.calls.filter((c) => c.startsWith('match:'))).toEqual([`match:${id}`]);
+    expect(await historyOf(ME)).toEqual([id]);
+    expect(await historyOf(OTHER)).toEqual([id]);
+    expect(await count(db, 'history_matches')).toBe(1);
+  });
+
+  test('a listing asked after a game that finds nothing new is made again shortly, three times at most', async () => {
+    await register();
+    await backfilled();
+    riot.matchIds.set(ME, []);
+    await db`UPDATE app_users SET history_sync_at = ${new Date(t)} WHERE puuid = ${ME}`;
+    const worker = makeWorker();
+
+    await worker.processHistory();
+    expect(await userRow()).toMatchObject({
+      history_sync_at: new Date(t + 2 * MIN),
+      history_sync_tries: 1,
+    });
+    t += 2 * MIN;
+    await worker.processHistory();
+    expect((await userRow())?.history_sync_tries).toBe(2);
+    t += 2 * MIN;
+    await worker.processHistory();
+    expect(await userRow()).toMatchObject({ history_sync_at: null, history_sync_tries: 0 });
+    expect(riot.calls.filter((c) => c.startsWith('ids:'))).toHaveLength(3);
+  });
+
+  test("a game that fails to fetch keeps the listing's start and is tried again", async () => {
+    await register();
+    await backfilled();
+    const id = 'EUW1_9300000001';
+    riot.matches.set(id, rankedMatch(id, t - HOUR));
+    riot.matchIds.set(ME, [id]);
+    riot.errors.set(`match:${id}`, [
+      Object.assign(new Error('socket closed'), { code: 'ECONNRESET' }),
+    ]);
+    await db`UPDATE app_users SET history_sync_at = ${new Date(t)} WHERE puuid = ${ME}`;
+    const worker = makeWorker();
+
+    await worker.processHistory();
+    expect(await historyOf()).toEqual([]);
+    expect(await userRow()).toMatchObject({
+      history_sync_at: new Date(t + MIN),
+      history_sync_tries: 1,
+      matches_synced_until: new Date(t - 2 * HOUR),
+    });
+    t += MIN;
+    await worker.processHistory();
+    expect(await historyOf()).toEqual([id]);
+  });
+
+  test('the cleanup keeps the lookups of games in a history, without their IP hash', async () => {
+    await register();
+    const old = new Date(t - 3 * DAY);
+    for (const gameId of [GAME_ID, GAME_ID + 1]) {
+      await requestLobbyLookup(
+        db,
+        { platform: 'EUW1', gameId, gameName: 'Fake Me', tagLine: 'TEST', ipHash: 'fake-ip' },
+        old,
+      );
+      await db`UPDATE lobby_lookups SET requester = ${ME} WHERE game_id = ${gameId}`;
+    }
+    await backfilled();
+    riot.matches.set(`EUW1_${GAME_ID}`, rankedMatch(`EUW1_${GAME_ID}`, old.getTime()));
+    riot.matchIds.set(ME, [`EUW1_${GAME_ID}`]);
+    await db`UPDATE app_users SET history_sync_at = ${new Date(t)} WHERE puuid = ${ME}`;
+    await makeWorker().processHistory();
+
+    const deleted = await deleteOldLobbyLookups(db, {
+      before: new Date(t - 2 * DAY),
+      unconfirmedBefore: new Date(t - DAY),
+    });
+    expect(deleted).toBe(1);
+    const kept = await db<{ game_id: string; ip_hash: string | null }[]>`
+      SELECT game_id, ip_hash FROM lobby_lookups`;
+    expect([...kept]).toEqual([{ game_id: String(GAME_ID), ip_hash: null }]);
+  });
+});

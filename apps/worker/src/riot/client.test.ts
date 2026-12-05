@@ -64,6 +64,15 @@ describe('RiotClient', () => {
     expect(client.requestsFor('EUW1')).toBe(2);
   });
 
+  test('a listing of every ranked queue sends no queue', async () => {
+    const { client, calls } = setup(() => json([]));
+    await client.getMatchIds('EUW1', 'fake-puuid', { queue: null, count: 20 });
+    const url = new URL(calls[0]?.url ?? '');
+    expect(url.searchParams.get('queue')).toBeNull();
+    expect(url.searchParams.get('type')).toBe('ranked');
+    expect(url.searchParams.get('count')).toBe('20');
+  });
+
   test('puuids never reach an error message or a log line', async () => {
     const puuid = 'fake-puuid/with+special=chars';
     const encoded = encodeURIComponent(puuid);

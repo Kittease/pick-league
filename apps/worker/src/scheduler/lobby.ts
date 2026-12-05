@@ -10,7 +10,9 @@
  *
  * The registered users' ranks are kept as snapshots (`rank_snapshots`): their answer at a game
  * start, after a game the desktop says is over (until the game is counted), and a poll every
- * 30 minutes (6 h for an install not used for 14 days) that stores only what changed.
+ * 30 minutes (6 h for an install not used for 14 days) that stores only what changed. A game end
+ * that was counted, or any read that sees the games counter move, makes the user's ranked
+ * history due for a listing (`history.ts`).
  *
  * Nothing here writes the crawler's tables: `players.solo_*` is only read (a rank refreshed in
  * the last 10 minutes saves the request of a solo queue game's player). Puuids are never logged;
@@ -29,10 +31,12 @@ import {
   type LobbyLookup,
   type LobbyLookupStatus,
   type LobbyParticipantInput,
+  lastSnapshotGames,
   lobbyPlayersToRead,
   type QueueRanks,
   type RankSnapshotInput,
   recordGameEndCheck,
+  requestHistorySync,
   retryLobbyLookup,
   setLobbyRequester,
   setNextRankPoll,
@@ -138,6 +142,8 @@ export interface LobbyCounters {
   gameEndChecks: number;
   rankPolls: number;
   snapshots: number;
+  /** Ranked history listings asked for (a counted game end, a games counter that moved). */
+  historyRequests: number;
 }
 
 /** 'Name#TAG' → its two parts (the tag after the last '#'); nulls when it has no '#'. */
@@ -173,6 +179,18 @@ export function gameStartSnapshots(ranks: QueueRanks, queueId: number | null): R
   }));
 }
 
+/**
+ * Whether a queue's `wins + losses` differs from the player's last snapshot of it: a ranked game
+ * was counted since (a queue without a snapshot yet says nothing).
+ */
+export function gamesMoved(last: ReadonlyMap<number, number>, ranks: QueueRanks): boolean {
+  return RANKED_QUEUE_IDS.some((queue) => {
+    const rank = queue === RANKED_SOLO_QUEUE_ID ? ranks.solo : ranks.flex;
+    const before = last.get(queue);
+    return rank !== null && before !== undefined && rank.wins + rank.losses !== before;
+  });
+}
+
 /** Both queues, each stored when it changed (polls, game ends). */
 function changedSnapshots(ranks: QueueRanks): RankSnapshotInput[] {
   return [
@@ -193,6 +211,7 @@ export class LobbyWork {
     gameEndChecks: 0,
     rankPolls: 0,
     snapshots: 0,
+    historyRequests: 0,
   };
   private readonly lookups = new Map<number, Promise<void>>();
   private readonly endChecks = new Map<string, Promise<void>>();
@@ -429,6 +448,7 @@ export class LobbyWork {
           await storeLobbyPlayerRanks(db, platform, l.gameId, p.puuid, ranks, takenAt);
           this.counters.ranksRead++;
           if (p.registered) {
+            await this.historyIfMoved(p.puuid, ranks, takenAt);
             this.counters.snapshots += await storeRankSnapshots(
               db,
               p.puuid,
@@ -526,6 +546,7 @@ export class LobbyWork {
       );
       const takenAt = new Date(clock.now());
       const ranks = toQueueRanks(entries ?? []);
+      const moved = await this.historyIfMoved(c.puuid, ranks, takenAt);
       this.counters.snapshots += await storeRankSnapshots(
         db,
         c.puuid,
@@ -536,13 +557,10 @@ export class LobbyWork {
       this.counters.gameEndChecks++;
       const rank = c.queueId === RANKED_FLEX_QUEUE_ID ? ranks.flex : ranks.solo;
       const games = rank ? rank.wins + rank.losses : 0;
-      await recordGameEndCheck(
-        db,
-        platform,
-        c.gameId,
-        c.puuid,
-        games !== c.gamesAtStart ? null : next,
-      );
+      const counted = games !== c.gamesAtStart;
+      // The game was counted: its match is listed (unless the snapshots already said so).
+      if (counted && !moved) await this.requestHistory(c.puuid, takenAt);
+      await recordGameEndCheck(db, platform, c.gameId, c.puuid, counted ? null : next);
     } catch (err) {
       const kind = classifyError(err);
       if (kind === 'abort') return;
@@ -575,12 +593,15 @@ export class LobbyWork {
       const entries = await this.aboutPlayer('rank poll', () =>
         riot.getLeagueEntries(platform, u.puuid, PRIORITY.RANK_POLL, signal),
       );
+      const takenAt = new Date(clock.now());
+      const ranks = toQueueRanks(entries ?? []);
+      await this.historyIfMoved(u.puuid, ranks, takenAt);
       this.counters.snapshots += await storeRankSnapshots(
         db,
         u.puuid,
-        new Date(clock.now()),
+        takenAt,
         'poll',
-        changedSnapshots(toQueueRanks(entries ?? [])),
+        changedSnapshots(ranks),
       );
       this.counters.rankPolls++;
     } catch (err) {
@@ -592,5 +613,21 @@ export class LobbyWork {
     } catch (err) {
       this.deps.log.warn('next rank poll not recorded', { error: errorMessage(err) });
     }
+  }
+
+  /**
+   * Before a registered player's snapshots of a Riot answer are stored: when a games counter
+   * moved since their last snapshot, their ranked history is due for a listing. Returns whether
+   * it moved.
+   */
+  private async historyIfMoved(puuid: string, ranks: QueueRanks, now: Date): Promise<boolean> {
+    const moved = gamesMoved(await lastSnapshotGames(this.deps.db, puuid), ranks);
+    if (moved) await this.requestHistory(puuid, now);
+    return moved;
+  }
+
+  private async requestHistory(puuid: string, now: Date): Promise<void> {
+    await requestHistorySync(this.deps.db, puuid, now);
+    this.counters.historyRequests++;
   }
 }
