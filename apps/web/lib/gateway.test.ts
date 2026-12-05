@@ -60,6 +60,17 @@ describe('gatewayRoute', () => {
     );
   });
 
+  test("allows the desktop's lobby lookup and game end POSTs, never cached", () => {
+    expect(gatewayRoute('POST', seg('lobby'), '')).toEqual({
+      method: 'POST',
+      path: '/lobby',
+      maxAge: null,
+    });
+    expect(gatewayRoute('POST', seg('games/ended'), '')?.path).toBe('/games/ended');
+    expect(gatewayRoute('GET', seg('lobby'), '')).toBeNull();
+    expect(gatewayRoute('GET', seg('games/ended'), '')).toBeNull();
+  });
+
   test('rejects other paths and wrong methods', () => {
     expect(gatewayRoute('GET', [], '')).toBeNull();
     expect(gatewayRoute('GET', seg('admin'), '')).toBeNull();

@@ -2,6 +2,8 @@ import {
   API_ROUTES,
   type ApiErrorCode,
   type ApiErrorResponse,
+  GAME_ENDED_ROUTE,
+  LOBBY_ROUTE,
   PATCH_CHANGES_INDEX_ROUTE,
   PATCH_CHANGES_ROUTE,
   PATCH_NOTES_ROUTE,
@@ -38,6 +40,8 @@ const POST_ROUTES: ReadonlySet<string> = new Set([
   API_ROUTES.picks,
   API_ROUTES.build,
   API_ROUTES.draft,
+  LOBBY_ROUTE,
+  GAME_ENDED_ROUTE,
 ]);
 
 /** `GET /static/:patch` with a patch id or 'latest'. */
