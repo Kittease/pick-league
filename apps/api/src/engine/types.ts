@@ -157,6 +157,21 @@ export interface GameLengthRow extends GamesWins {
 }
 
 /**
+ * stats_champion_power_sums (0045_power_curves.sql): axis 0 = minute (x = 0..35), 1 = level
+ * (x = 1..18); `dwpSum` = Σ of the own side's change of win probability, in millionths.
+ */
+export interface PowerRow {
+  patch: PatchId;
+  position: Position;
+  championId: number;
+  axis: 0 | 1;
+  x: number;
+  games: number;
+  steps: number;
+  dwpSum: number;
+}
+
+/**
  * stats_item_swaps (0022_item_swaps.sql), for one champion + role: participants who sold a
  * completed item at full build and bought another one in its place, per patch.
  */

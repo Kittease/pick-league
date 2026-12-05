@@ -151,6 +151,37 @@ export const GAME_LENGTH_MINUTES = { earlyUnder: 25, lateFrom: 32 } as const;
 /** Minutes summed by each band of a power curve. */
 export const POWER_BAND_MINUTES = { early: [0, 13], mid: [14, 23], late: [24, 35] } as const;
 
+/** Early / mid / late power: Σ of the minute curve over the band, win-probability units (0.012 = +1.2 points). */
+export interface PowerBands {
+  early: number;
+  mid: number;
+  late: number;
+  /** 'early' / 'late' when late − early is in the role's lowest / highest third (champions with a curve), else 'even'. */
+  style: 'early' | 'late' | 'even';
+}
+
+/**
+ * How a champion+role's team win probability moves, minute by minute (and level by level), compared
+ * with the role, from a champion-blind gold/XP model. Explains, never scores.
+ */
+export interface PowerCurve {
+  /** Index = minute 0..35; win probability per minute vs the role (0.004 = +0.4 pts/min), shrunk; null = too few games. */
+  byMinute: (number | null)[];
+  /** Index 0 = level 1 … 17 = level 18, same unit. Absent when level curves are not served. */
+  byLevel?: (number | null)[];
+  bands: PowerBands;
+  games: number;
+}
+
+/** A team's power bands: the sums of its champions' bands (a champion without a curve counts 0). */
+export interface TeamPower {
+  early: number;
+  mid: number;
+  late: number;
+  /** Champions of the team that have a curve. */
+  champions: number;
+}
+
 /**
  * How a champion+role does in short and long games: its win rate in games under 25 min (`early`)
  * and of 32 min or more (`late`) minus its overall win rate, each compared with what the role does

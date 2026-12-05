@@ -349,6 +349,37 @@ export const ENGINE_CONFIG = {
   },
 
   /**
+   * Power curves (tier list champion details, picks, draft evaluation): a champion+role's change
+   * of team win probability per minute (and per level) vs the role, from the champion-blind
+   * gold/XP model of stats_wp_model (stats_champion_power_sums). Explains and never scores: on
+   * 16.23 the early / mid / late bands added nothing to the draft win chance (+0.22 ± 0.18e-4
+   * log-loss), while during a game they predict the outcome better than the game-length buckets.
+   * Measured on 16.23 by apps/api/scripts/fit-power-model.ts (1,009,919 matches, the earliest
+   * 807,935 for the curves, the latest 20 % held out; 325 champion+roles with 1,000 games in each
+   * half): split-half r of the minute bands E 0.971, M 0.894, L 0.939, L − E 0.973 (0.885 for the
+   * game-length buckets); single minutes 0.63–0.83, hence shrunk points and bands.
+   * The constants are method-of-moments ratios k = σ² / τ² (per-step variance over the spread of
+   * the true deltas) on the champion+roles with a curve: `pointK` per axis for single points
+   * (shrunk on their own steps), `bandK` for the minute bands, pooled over the three (E alone 175,
+   * M 468, L 346), shrunk once on the champion's games.
+   * Levels: their 11–18 band is unstable (split-half r 0.14, late − early 0.21, while single
+   * points at levels 3 / 6 / 11 are 0.86 / 0.85 / 0.82), likely because the end-of-game jump to
+   * the outcome lands on the high levels: stored, not served (`serveLevels`).
+   * Held-out draft swing |(allies L − E) − (enemies L − E)| with bands as served: 50 % 0.077,
+   * 75 % 0.132, 90 % 0.190.
+   */
+  power: {
+    /** No curve under this many games of champion+role (minute 0). */
+    minGames: 1000,
+    /** A point is null under this many steps at its minute or level. */
+    minSteps: 200,
+    pointK: { minute: 1393, level: 1146 },
+    bandK: 279,
+    /** `byLevel` in responses. */
+    serveLevels: false,
+  },
+
+  /**
    * Late-game swaps of the build (stats_item_swaps): the completed item a champion + role sells
    * once its build is full and the one it buys in its place. Explains and never scores (no win
    * rate: only players in long games they are winning can afford one). The current and previous
