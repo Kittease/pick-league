@@ -2,6 +2,7 @@ import { beforeEach, expect, test } from 'bun:test';
 import type {
   Position,
   StaticChampionDto,
+  TierListChampionResponse,
   TierListEntry,
   TierListFilters,
   TierListResponse,
@@ -55,8 +56,30 @@ const data = {
     };
     return { ok: true, data: response };
   },
-  getTierListChampion: async () => ({ ok: false, code: null, message: 'not in this test' }),
+  getTierListChampion: async () =>
+    championDetails
+      ? { ok: true, data: championDetails }
+      : { ok: false, code: null, message: 'not in this test' },
 } as unknown as PickLeagueData;
+
+let championDetails: TierListChampionResponse | null = null;
+
+function details(over: Partial<TierListChampionResponse> = {}): TierListChampionResponse {
+  return {
+    role: 'MIDDLE',
+    patch: '99.1',
+    filters: { platform: 'ALL', rank: 'DIAMOND' },
+    championId: 9002,
+    patchesUsed: ['99.1'],
+    games: 1000,
+    winRate: 0.52,
+    matchups: [],
+    duos: [],
+    synergies: [],
+    gameLength: { early: 0.024, late: -0.018, earlyGames: 400, lateGames: 300 },
+    ...over,
+  };
+}
 
 function renderTierList() {
   const handle = createRef<TierListHandle>();
@@ -76,7 +99,31 @@ async function loaded() {
 
 beforeEach(() => {
   requests = [];
+  championDetails = null;
   localStorage.clear();
+});
+
+test('champion details show the power curve when served, the game length buckets otherwise', async () => {
+  championDetails = details({
+    powerCurve: {
+      byMinute: Array.from({ length: 36 }, (_, m) => (m < 15 ? -0.005 : 0.004)),
+      bands: { early: -0.05, mid: 0.02, late: 0.04, style: 'late' },
+      games: 4200,
+    },
+  });
+  renderTierList();
+  await loaded();
+  const user = userEvent.setup();
+  await user.click(option('Bravoka'));
+  expect(
+    await page().findByRole('img', { name: /^Weaker until 14 min, stronger from 15 min/ }),
+  ).toBeTruthy();
+  expect(page().queryByText('Early game')).toBeNull();
+
+  championDetails = details({ championId: 9003 });
+  await user.click(option('Corvex'));
+  expect(await page().findByText('Early game')).toBeTruthy();
+  expect(page().queryByRole('img', { name: /stronger from/ })).toBeNull();
 });
 
 test('every control an agent sees has a name', async () => {

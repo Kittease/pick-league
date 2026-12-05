@@ -11,6 +11,7 @@ import {
 import { usePickLeagueData } from '@pick-league/ui/components/data-provider';
 import { ChampionIcon } from '@pick-league/ui/components/game-icon';
 import { Notice } from '@pick-league/ui/components/notice';
+import { PowerCurveChart } from '@pick-league/ui/components/power-curve-chart';
 import { DeltaBar, DeltaText } from '@pick-league/ui/components/reasons';
 import { Button } from '@pick-league/ui/components/ui/button';
 import { Skeleton } from '@pick-league/ui/components/ui/skeleton';
@@ -331,7 +332,8 @@ const { earlyUnder, lateFrom } = GAME_LENGTH_MINUTES;
 
 /**
  * Early / late game of the champion in its role: its win rate in short and long games vs its
- * overall win rate, compared with the other champions of the role. Explains, never scores.
+ * overall win rate, compared with the other champions of the role. Explains, never scores. Shown
+ * only without a power curve (filters on, or a server older than the curves).
  */
 function GameLengthStats({ profile }: { profile: GameLengthProfile }) {
   const items = [
@@ -423,7 +425,19 @@ export function ChampionRelations({
     // Keyed by champion: switching champion resets "Show all". A container: the best / worst
     // columns follow the width the panel gives them.
     <div key={`${role}-${championId}`} className="@container flex flex-col gap-5">
-      {d.gameLength && <GameLengthStats profile={d.gameLength} />}
+      {d.powerCurve ? (
+        <PowerCurveChart
+          curve={d.powerCurve}
+          axis="level"
+          width={420}
+          title={{
+            name: lookup?.champion(championId)?.name ?? `#${championId}`,
+            iconUrl: lookup?.champion(championId)?.iconUrl,
+          }}
+        />
+      ) : (
+        d.gameLength && <GameLengthStats profile={d.gameLength} />
+      )}
       <p className="text-[11px] leading-snug text-muted-foreground">
         Deltas are points vs its own <span className="num">{percent(d.winRate)}</span> win rate,
         shrunk by sample size. Columns: delta, win rate, matchups.
