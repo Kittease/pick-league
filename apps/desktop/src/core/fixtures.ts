@@ -95,3 +95,29 @@ export function gameflowSession(spells: [number, number]): LcuGameflowSession {
     },
   };
 }
+
+/** `/lol-summoner/v2/summoners/puuid/{puuid}` of a made-up player (`privacy` public). */
+export function lobbySummoner(puuid: string, overrides: Record<string, unknown> = {}) {
+  return {
+    gameName: `Fake ${puuid.replace('fake-puuid-', '')}`,
+    tagLine: 'TEST',
+    privacy: 'PUBLIC',
+    puuid,
+    summonerLevel: 100,
+    ...overrides,
+  };
+}
+
+/** A queue of `/lol-ranked/v1/ranked-stats/{puuid}`; unranked = `tier: ''`, `division: 'NA'`. */
+export function clientQueue(tier: string, division: string, leaguePoints: number, wins: number) {
+  // The client says 0 losses for anyone but the user.
+  return { tier, division, leaguePoints, wins, losses: 0, queueType: '' };
+}
+
+/** `/lol-ranked/v1/ranked-stats/{puuid}` with a solo and a flex queue. */
+export function clientRankedStats(
+  solo = clientQueue('GOLD', 'I', 71, 73),
+  flex = clientQueue('', 'NA', 0, 0),
+) {
+  return { queueMap: { RANKED_SOLO_5x5: solo, RANKED_FLEX_SR: flex } };
+}
