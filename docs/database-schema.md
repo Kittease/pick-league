@@ -43,6 +43,7 @@ app_users ──< rank_snapshots          (players who use the desktop app, and 
 lobby_lookups ──< lobby_players       (lobbies the desktop asked about, and their players' ranks at the start of the game)
 app_users ──< app_user_matches >── history_matches ──< history_participants
                                       (the ranked history of the app's users; no link to matches / participants)
+history_registrations                 (Riot IDs the desktop's History tab asked to register, for a day)
 ```
 
 ## Enums
@@ -571,22 +572,24 @@ CREATE TABLE patch_changes (
 
 ```sql
 -- Players who use the desktop app: their rank is polled and their ranked history kept. A Riot ID
--- becomes a row only once its lookup found it in a Summoner's Rift game (spectator-v5). Public by
+-- becomes a row once its lookup found it in a Summoner's Rift game (spectator-v5), or once the
+-- worker resolved the registration request of the History tab (account-v1; 0044). Public by
 -- Riot ID.
 CREATE TABLE app_users (
   puuid             text PRIMARY KEY,          -- Riot API puuid (from account-v1, not the client's)
   platform          platform NOT NULL,
-  game_name         text NOT NULL,             -- Riot's spelling, from the spectator participant
+  game_name         text NOT NULL,             -- Riot's spelling, from the spectator participant or account-v1
   tag_line          text NOT NULL,
   registered_at     timestamptz NOT NULL DEFAULT now(),
-  last_active_at    timestamptz NOT NULL DEFAULT now(),  -- last desktop request (POST /lobby, /games/ended)
+  last_active_at    timestamptz NOT NULL DEFAULT now(),  -- last desktop request (POST /lobby, /games/ended, /history/register)
   next_rank_poll_at timestamptz NOT NULL DEFAULT now()   -- 30 min after registration, then 30 min (6 h after 14 idle days)
 );
 CREATE UNIQUE INDEX app_users_riot_id_idx
   ON app_users (platform, lower(game_name), lower(tag_line));
 CREATE INDEX app_users_rank_poll_idx ON app_users (platform, next_rank_poll_at);
--- A Riot ID held by another registered puuid is left with it (that row is stale: the Riot ID
--- changed hands): the new holder is then not registered under it until the old row is fixed.
+-- A Riot ID held by another registered puuid is left with it by a lobby lookup (that row is
+-- stale: the Riot ID changed hands); a registration request of the History tab asks account-v1
+-- for the old holder's current Riot ID and moves their row to it first (0044).
 
 -- One row per (player, queue) each time the rank changed, and at each game start / end.
 CREATE TABLE rank_snapshots (
@@ -598,10 +601,11 @@ CREATE TABLE rank_snapshots (
   lp         integer,
   wins       integer NOT NULL,                 -- 0 when unranked
   losses     integer NOT NULL,
-  source     text NOT NULL CHECK (source IN ('poll', 'game_start', 'game_end')),
+  source     text NOT NULL CHECK (source IN ('poll', 'game_start', 'game_end', 'register')),
   PRIMARY KEY (puuid, queue, taken_at)
 );
--- 'poll' and 'game_end': stored only when tier, division, LP, wins or losses differ from the last
+-- 'register' (0044): the read right after a registration from the History tab, each ranked
+-- queue (an unranked one only after a ranked one). 'poll' and 'game_end': stored only when tier, division, LP, wins or losses differ from the last
 -- snapshot of the queue (an unranked queue only after a ranked one). 'game_start': the user's
 -- answer when their lobby was read, always for the game's ranked queue, as it changed for the
 -- other (a normal game: both as they changed).
@@ -631,7 +635,8 @@ CREATE INDEX lobby_lookups_requested_at_idx ON lobby_lookups (requested_at);
 -- done without players (not on Summoner's Rift), not_found (spectator 404 twelve times), failed
 -- (unknown Riot ID, errors). The worker leaves alone a lookup asked more than 30 min ago.
 -- Registration limit: the API counts the distinct lower-cased Riot IDs of an ip_hash's lookups
--- of the last day; at 3, a Riot ID that is not an app_users row is refused (no row written).
+-- and registration requests (history_registrations) of the last day; at 3, a Riot ID that is not
+-- an app_users row is refused (no row written).
 -- Cleanup (worker, hourly): deleted 2 days after requested_at, already after 1 day when the
 -- requester is not an app_users row; lobby_players go with them. A lookup whose game is in
 -- history_matches (same platform + game_id) is kept as long as the game (its players are the
@@ -677,7 +682,7 @@ CREATE INDEX lobby_players_end_check_idx
 
 ## Ranked history
 
-`0043_ranked_history.sql`. The ranked solo/duo and flex games of the app's users (docs/architecture.md, Ranked history), from match-v5 without timelines. **Tables of their own**: nothing here references or writes `matches`, `participants` or `players`, so the stats stay high-elo data; a user's game the crawler stored too is stored again here. Kept with no time limit (only registered users, about 20 KB a game).
+`0043_ranked_history.sql`, then `0044_history_on_open.sql` (registration from the History tab, season backfill). The ranked solo/duo and flex games of the app's users (docs/architecture.md, Ranked history), from match-v5 without timelines. **Tables of their own**: nothing here references or writes `matches`, `participants` or `players`, so the stats stay high-elo data; a user's game the crawler stored too is stored again here. Kept with no time limit (only registered users, about 20 KB a game).
 
 ```sql
 CREATE TABLE history_matches (
@@ -739,11 +744,51 @@ CREATE INDEX app_users_history_sync_idx ON app_users (platform, history_sync_at)
   WHERE history_sync_at IS NOT NULL OR backfilled_at IS NULL;
 ```
 
+```sql
+-- 0044_history_on_open.sql: the ranked history from the moment the History tab opens.
+
+-- A Riot ID the desktop asked to register (POST /history/register): the worker resolves it
+-- (account-v1), registers it in app_users and reads its rank. One row per Riot ID.
+CREATE TABLE history_registrations (
+  platform     platform NOT NULL,
+  game_name    text NOT NULL,                 -- as the desktop sent it
+  tag_line     text NOT NULL,
+  ip_hash      text,                          -- keyed hash (HMAC, like lobby_lookups) of the IP that asked
+  status       text NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'registered', 'failed')),
+  attempts     smallint NOT NULL DEFAULT 0,   -- errors so far (5 at most)
+  last_error   text,                          -- 'not_found: …' (unknown Riot ID: stays failed), 'conflict: …', errors
+  requested_at timestamptz NOT NULL DEFAULT now(),
+  next_try_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX history_registrations_riot_id_idx
+  ON history_registrations (platform, lower(game_name), lower(tag_line));
+CREATE INDEX history_registrations_due_idx
+  ON history_registrations (platform, next_try_at) WHERE status = 'pending';
+CREATE INDEX history_registrations_ip_idx
+  ON history_registrations (ip_hash, requested_at) WHERE ip_hash IS NOT NULL;
+CREATE INDEX history_registrations_requested_at_idx ON history_registrations (requested_at);
+-- Deleted a day after requested_at (worker cleanup, with the lobby lookups). Asked again: a
+-- pending row is answered as it is, a row failed on Riot errors (or registered under a Riot ID the
+-- user no longer holds) is queued again, an unknown Riot ID stays failed.
+
+ALTER TABLE app_users
+  ADD COLUMN refresh_asked_at timestamptz,       -- the last register call that made a rank poll and a listing due (once per 5 min)
+  ADD COLUMN history_expects_game boolean NOT NULL DEFAULT false,  -- the listing due follows a counted game: made again when it finds none
+  ADD COLUMN season_offset integer NOT NULL DEFAULT 0,  -- the season backfill's next page starts at this match-v5 `start` (from the newest game)
+  ADD COLUMN season_done_at timestamptz,         -- the season's games are stored, or the backfill ended (short page, 600 games, 5 errors)
+  ADD COLUMN season_next_at timestamptz,         -- next page due then (NULL: right after the first 20 games); error retries
+  ADD COLUMN season_asked_at timestamptz,        -- a history page reached the end of the stored games: next page at priority 5 (once a minute)
+  ADD COLUMN season_tries smallint NOT NULL DEFAULT 0;
+CREATE INDEX app_users_season_idx ON app_users (platform, season_next_at)
+  WHERE season_done_at IS NULL;
+```
+
 Nothing derived is stored: the LP of each game and the rank cards' graphs are computed by the API on read from `rank_snapshots` and these games, and each player's rank at the game is read from `lobby_players` (`platform`, `game_id`, `puuid`). A player's data deletion (`apps/api/scripts/delete-players.ts`, see Players' identity columns below) deletes `app_users` (which cascades to `app_user_matches` and `rank_snapshots`) and anonymises that puuid's `history_participants` and `lobby_players` rows in other users' games.
 
 ## Players' identity columns
 
-Every column that holds a puuid, a game name or a tag line is listed at the top of `apps/api/scripts/delete-players.ts` (and in its `IDENTITY_COLUMNS`), with what a data deletion request does to it (docs/architecture.md, Data deletion requests): `players`, `participants`, `champion_masteries`, `ladder_entries`, `outside_masters`, `player_enrichment_queue`, `listing_skip_misses`, `stats_experience_history`, `app_users`, `rank_snapshots`, `app_user_matches`, `history_participants`, `lobby_lookups` (`requester`, Riot ID, `ip_hash`) and `lobby_players`. **A migration that adds such a column must update the script in the same branch**: its integration test lists every `puuid`, `game_name`, `tag_line` or `riot_id` column (and any column whose name contains `puuid`) of the migrated database and fails on one the script does not know. No stats table, view or function holds or reads a puuid other than the materialized views that join `participants` to `players` / `champion_masteries` / `stats_experience_history` on it (tier list rank, mastery curve, experience curve): the script keeps those joins whole under the pseudonym.
+Every column that holds a puuid, a game name or a tag line is listed at the top of `apps/api/scripts/delete-players.ts` (and in its `IDENTITY_COLUMNS`), with what a data deletion request does to it (docs/architecture.md, Data deletion requests): `players`, `participants`, `champion_masteries`, `ladder_entries`, `outside_masters`, `player_enrichment_queue`, `listing_skip_misses`, `stats_experience_history`, `app_users`, `rank_snapshots`, `app_user_matches`, `history_participants`, `lobby_lookups` (`requester`, Riot ID, `ip_hash`), `lobby_players` and `history_registrations` (Riot ID, `ip_hash`: deleted). **A migration that adds such a column must update the script in the same branch**: its integration test lists every `puuid`, `game_name`, `tag_line` or `riot_id` column (and any column whose name contains `puuid`) of the migrated database and fails on one the script does not know. No stats table, view or function holds or reads a puuid other than the materialized views that join `participants` to `players` / `champion_masteries` / `stats_experience_history` on it (tier list rank, mastery curve, experience curve): the script keeps those joins whole under the pseudonym.
 
 ## Removed tables and columns
 
