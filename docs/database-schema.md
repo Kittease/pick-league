@@ -739,7 +739,11 @@ CREATE INDEX app_users_history_sync_idx ON app_users (platform, history_sync_at)
   WHERE history_sync_at IS NOT NULL OR backfilled_at IS NULL;
 ```
 
-Nothing derived is stored: the LP of each game and the rank cards' graphs are computed by the API on read from `rank_snapshots` and these games, and each player's rank at the game is read from `lobby_players` (`platform`, `game_id`, `puuid`). A player's data deletion (not built yet) must delete `app_users` (which cascades to `app_user_matches` and `rank_snapshots`) and also that puuid's `history_participants` and `lobby_players` rows in other users' games.
+Nothing derived is stored: the LP of each game and the rank cards' graphs are computed by the API on read from `rank_snapshots` and these games, and each player's rank at the game is read from `lobby_players` (`platform`, `game_id`, `puuid`). A player's data deletion (`apps/api/scripts/delete-players.ts`, see Players' identity columns below) deletes `app_users` (which cascades to `app_user_matches` and `rank_snapshots`) and anonymises that puuid's `history_participants` and `lobby_players` rows in other users' games.
+
+## Players' identity columns
+
+Every column that holds a puuid, a game name or a tag line is listed at the top of `apps/api/scripts/delete-players.ts` (and in its `IDENTITY_COLUMNS`), with what a data deletion request does to it (docs/architecture.md, Data deletion requests): `players`, `participants`, `champion_masteries`, `ladder_entries`, `outside_masters`, `player_enrichment_queue`, `listing_skip_misses`, `stats_experience_history`, `app_users`, `rank_snapshots`, `app_user_matches`, `history_participants`, `lobby_lookups` (`requester`, Riot ID, `ip_hash`) and `lobby_players`. **A migration that adds such a column must update the script in the same branch**: its integration test lists every `puuid`, `game_name`, `tag_line` or `riot_id` column (and any column whose name contains `puuid`) of the migrated database and fails on one the script does not know. No stats table, view or function holds or reads a puuid other than the materialized views that join `participants` to `players` / `champion_masteries` / `stats_experience_history` on it (tier list rank, mastery curve, experience curve): the script keeps those joins whole under the pseudonym.
 
 ## Removed tables and columns
 
