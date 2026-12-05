@@ -64,6 +64,8 @@ export interface ChampSelectView {
   mySpells: [number, number];
   /** Side of the user's team (LCU team 1 = blue, 2 = red); null when unknown. */
   side?: DraftSide | null;
+  /** The client's id of the game this champion select is for (0 or absent when unknown). */
+  gameId?: number;
 }
 
 function allActions(session: LcuChampSelectSession): LcuChampSelectAction[] {
@@ -165,6 +167,7 @@ export function deriveChampSelect(
     lockedChampionId,
     mySpells: [meRaw?.spell1Id ?? 0, meRaw?.spell2Id ?? 0],
     side: meRaw?.team === 1 ? 'blue' : meRaw?.team === 2 ? 'red' : null,
+    gameId: session.gameId,
   };
 }
 
@@ -256,11 +259,19 @@ export function buildBuildRequest(
  * Body of `POST /recommendations/draft` for the current state of champion select: the user and
  * the teammates as allies (the user in the role recommended for), the enemies (roles unknown
  * unless the client gives them), the side. Hovered champions count: the draft as it stands.
+ * `roles` (cellId → role) are the ones the user set on the in-game board: they win.
  */
-export function buildDraftRequest(view: ChampSelectView): DraftRequestInput {
+export function buildDraftRequest(
+  view: ChampSelectView,
+  roles: Readonly<Record<number, Position>> = {},
+): DraftRequestInput {
   const known = (players: SelectPlayerView[]) =>
-    players.flatMap((p) => (p.championId ? [{ championId: p.championId, role: p.role }] : []));
-  const me = view.me.championId ? [{ championId: view.me.championId, role: view.role }] : [];
+    players.flatMap((p) =>
+      p.championId ? [{ championId: p.championId, role: roles[p.cellId] ?? p.role }] : [],
+    );
+  const me = view.me.championId
+    ? [{ championId: view.me.championId, role: roles[view.me.cellId] ?? view.role }]
+    : [];
   return {
     allies: [...me, ...known(view.allies)].slice(0, 5),
     enemies: known(view.enemies).slice(0, 5),
