@@ -4,6 +4,10 @@ import {
   API_ROUTES,
   buildRequestSchema,
   draftRequestSchema,
+  GAME_ENDED_ROUTE,
+  gameEndedRequestSchema,
+  LOBBY_ROUTE,
+  lobbyRequestSchema,
   MAX_REQUEST_BODY_BYTES,
   PATCH_CHANGES_INDEX_ROUTE,
   PATCH_CHANGES_ROUTE,
@@ -21,6 +25,7 @@ import { bodyLimit } from 'hono/body-limit';
 import type { z } from 'zod';
 import { ApiError } from '../errors.ts';
 import type { Logger } from '../logger.ts';
+import * as lobby from '../services/lobby.ts';
 import * as meta from '../services/meta.ts';
 import * as patchChanges from '../services/patch-changes.ts';
 import * as patchNotes from '../services/patch-notes.ts';
@@ -229,6 +234,18 @@ export function createApp(deps: AppDeps): Hono<Env> {
     return cached(c, `patch-notes|${JSON.stringify(query)}`, () =>
       patchNotes.patchNotes(db, query),
     );
+  });
+
+  // Lobby lookups: never cached (the desktop polls until the worker is done). The client IP is
+  // only kept as a keyed hash, to count the Riot IDs an IP brings.
+  const ipKey = apiToken ?? 'pick-league-lobby';
+  app.post(LOBBY_ROUTE, async (c) => {
+    const req = await parseBody(c, lobbyRequestSchema);
+    return c.json(await lobby.lobby(db, req, lobby.ipHash(ipOf(c), ipKey)));
+  });
+  app.post(GAME_ENDED_ROUTE, async (c) => {
+    const req = await parseBody(c, gameEndedRequestSchema);
+    return c.json(await lobby.gameEnded(db, req));
   });
 
   if (deps.stats) {
