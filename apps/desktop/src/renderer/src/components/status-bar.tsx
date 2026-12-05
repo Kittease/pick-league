@@ -1,8 +1,9 @@
 import { CollectionBanner } from '@pick-league/ui/components/collection-banner';
+import { Sheet } from '@pick-league/ui/components/ui/sheet';
 import { compact } from '@pick-league/ui/lib/format';
 import { cn } from '@pick-league/ui/lib/utils';
 import type { AppState } from '../../../core/app-state.ts';
-import { SettingsSheet } from './settings-sheet';
+import { SettingsContent, SettingsTrigger } from './settings-sheet';
 import { useWindowState, WindowControls } from './window-controls';
 
 function Dot({ tone }: { tone: 'ok' | 'warn' | 'bad' | 'idle' }) {
@@ -34,7 +35,7 @@ export function StatusBar({ state }: { state: AppState }) {
           ? 'bad'
           : 'idle';
   return (
-    <>
+    <Sheet>
       <header
         className={cn(
           'flex h-11 shrink-0 items-center gap-3.5 border-b border-border pl-4 text-xs whitespace-nowrap',
@@ -71,11 +72,13 @@ export function StatusBar({ state }: { state: AppState }) {
           <span className="hidden text-muted-foreground xl:inline">
             Auto-apply {state.settings.autoApply ? 'on' : 'off'}
           </span>
-          <SettingsSheet state={state} />
+          <SettingsTrigger />
         </span>
         {chrome?.customControls && <WindowControls maximized={chrome.maximized} />}
       </header>
+      {/* Outside the header: the sheet renders in place and would inherit its nowrap. */}
+      <SettingsContent state={state} />
       <CollectionBanner status={statsStatus} />
-    </>
+    </Sheet>
   );
 }
