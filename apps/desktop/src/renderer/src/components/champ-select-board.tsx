@@ -44,12 +44,10 @@ function LobbyRank({ info, serverPending }: { info: LobbyPlayerInfo; serverPendi
   const season = rank?.source === 'server' ? seasonText(rank.record) : null;
   const second = season ?? (serverPending ? '…' : null);
   if (!rank) {
-    return second ? (
-      <span className="ml-auto text-[10px] text-muted-foreground">{second}</span>
-    ) : null;
+    return second ? <span className="text-muted-foreground">{second}</span> : null;
   }
   return (
-    <span className="ml-auto shrink-0">
+    <span className="max-w-full min-w-0">
       <Tooltip>
         {/* The two lines would be read run together: named with a pause between them. */}
         <TooltipTrigger
@@ -59,13 +57,13 @@ function LobbyRank({ info, serverPending }: { info: LobbyPlayerInfo; serverPendi
           ]
             .filter(Boolean)
             .join(', ')}
-          className="flex flex-col items-end text-right text-[10px] leading-tight whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex max-w-full flex-col items-end text-right whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="tabular-nums">{rankText(rank.record)}</span>
+          <span className="max-w-full truncate tabular-nums">{rankText(rank.record)}</span>
           {second && (
             <span
               className={cn(
-                'tabular-nums',
+                'max-w-full truncate tabular-nums',
                 season ? 'text-muted-foreground' : 'text-muted-foreground/70',
               )}
             >
@@ -86,6 +84,7 @@ function PlayerRow({
   mastery,
   side,
   lobby,
+  inGame = false,
 }: {
   player: SelectPlayerView;
   lookup: StaticLookup | null;
@@ -94,15 +93,20 @@ function PlayerRow({
   side: 'ally' | 'enemy';
   /** In game: what is known about the player (nothing for a hidden one). */
   lobby?: LobbyEntry;
+  /** In game: the rank block has a fixed track, so every row puts it at the same place. */
+  inGame?: boolean;
 }) {
   const champ = lookup?.champion(player.championId);
   const name = champ?.name ?? (player.championId ? `#${player.championId}` : null);
   const known = lobby?.status === 'done' ? lobby : null;
   const role = player.role ? ROLE_LABEL[player.role] : side === 'enemy' ? 'Role unknown' : '—';
   return (
+    // One template for every row (icon · names · right block) and a fixed height, whatever is
+    // known about the player: hidden, loading and unranked rows line up with the others.
     <li
       className={cn(
-        'flex items-center gap-2.5 py-1.5 pr-2 pl-2.5',
+        'grid h-11 items-center gap-x-2.5 pr-2 pl-2.5',
+        inGame ? 'grid-cols-[30px_minmax(0,1fr)_104px]' : 'grid-cols-[30px_minmax(0,1fr)_auto]',
         me && 'bg-primary/8 shadow-[inset_2px_0_0_var(--primary)]',
       )}
     >
@@ -137,20 +141,23 @@ function PlayerRow({
           <span className={cn('truncate text-[13px]', !name && 'text-muted-foreground')}>
             {name ?? (side === 'enemy' ? 'Hidden' : 'Picking…')}
           </span>
-          <span className="text-[10px] tracking-wider text-muted-foreground uppercase">
+          <span className="truncate text-[10px] tracking-wider text-muted-foreground uppercase">
             {me ? 'You · ' : ''}
             {role}
             {player.hovering ? ' · hovering' : ''}
           </span>
         </span>
       )}
-      {known ? (
-        <LobbyRank info={known.info} serverPending={known.serverPending} />
-      ) : lobby?.status === 'loading' ? (
-        <span className="ml-auto text-[10px] text-muted-foreground/70">…</span>
-      ) : (
-        player.locked && <span className="ml-auto text-[10px] text-muted-foreground">locked</span>
-      )}
+      {/* Two lines tall whatever it holds: a one-line rank lines up with the others' first line. */}
+      <span className="flex h-7 min-w-0 flex-col items-end pt-px text-[10px] leading-[14px]">
+        {known ? (
+          <LobbyRank info={known.info} serverPending={known.serverPending} />
+        ) : lobby?.status === 'loading' ? (
+          <span className="text-muted-foreground/70">…</span>
+        ) : (
+          player.locked && <span className="text-muted-foreground">locked</span>
+        )}
+      </span>
     </li>
   );
 }
@@ -172,6 +179,7 @@ export function ChampSelectBoard({
   lookup,
   mastery,
   inGame,
+  gameOver = false,
   lobby,
   apiKey,
 }: {
@@ -182,6 +190,8 @@ export function ChampSelectBoard({
   lobby: AppState['lobby'];
   /** Champion select is over: the teams of the game in progress. */
   inGame: boolean;
+  /** The game is over: the board stays until the end of game screen, headed "Game over". */
+  gameOver?: boolean;
   /** Identity of the API data (cached evaluations are dropped when it changes). */
   apiKey: string;
 }) {
@@ -207,10 +217,10 @@ export function ChampSelectBoard({
         <span
           className={cn(
             'text-[10px] font-semibold tracking-[0.18em] uppercase',
-            inGame ? 'text-primary' : 'text-muted-foreground',
+            inGame && !gameOver ? 'text-primary' : 'text-muted-foreground',
           )}
         >
-          {inGame ? 'In game' : (PHASE_LABEL[view.phase] ?? view.phase)}
+          {inGame ? (gameOver ? 'Game over' : 'In game') : (PHASE_LABEL[view.phase] ?? view.phase)}
         </span>
         <span className="text-[11px]">
           <span className="text-muted-foreground">You play </span>
@@ -253,6 +263,7 @@ export function ChampSelectBoard({
               mastery={mastery}
               side="ally"
               lobby={inGame ? lobby?.[p.cellId] : undefined}
+              inGame={inGame}
             />
           ))}
         </ul>
@@ -272,6 +283,7 @@ export function ChampSelectBoard({
               lookup={lookup}
               side="enemy"
               lobby={inGame ? lobby?.[p.cellId] : undefined}
+              inGame={inGame}
             />
           ))}
         </ul>

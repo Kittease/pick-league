@@ -42,13 +42,14 @@ function done(
   };
 }
 
-async function renderBoard(inGame: boolean, lobby: AppState['lobby']) {
+async function renderBoard(inGame: boolean, lobby: AppState['lobby'], gameOver = false) {
   render(
     <ChampSelectBoard
       view={view}
       lookup={null}
       mastery={{}}
       inGame={inGame}
+      gameOver={gameOver}
       lobby={lobby}
       apiKey="test"
     />,
@@ -125,4 +126,11 @@ test('bans are hidden in game', async () => {
   expect(page().queryByText('Bans')).toBeNull();
   // Nothing about the players yet: the rows as in champion select.
   expect(page().getAllByText('locked').length).toBeGreaterThan(0);
+});
+
+test('the board stays once the game is over, headed "Game over"', async () => {
+  await renderBoard(true, { 5: done('Fake Five', null) }, true);
+  expect(page().getByText('Game over')).toBeTruthy();
+  expect(page().queryByText('In game')).toBeNull();
+  expect(rowOf('Fake Five')).toBeTruthy();
 });
