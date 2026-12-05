@@ -34,6 +34,32 @@ describe('getPlatformId', () => {
   });
 });
 
+describe('players of the game in progress', () => {
+  const PUUID = 'fake-puuid-3';
+  const SUMMONER = `/lol-summoner/v2/summoners/puuid/${PUUID}`;
+  const RANKED = `/lol-ranked/v1/ranked-stats/${PUUID}`;
+  const MASTERY = `/lol-champion-mastery/v1/${PUUID}/champion-mastery`;
+
+  test("reads a player's summoner, ranked stats and mastery by puuid", async () => {
+    const summoner = { gameName: 'Fake 3', tagLine: 'TEST', privacy: 'PUBLIC' };
+    const ranked = { queueMap: { RANKED_SOLO_5x5: { tier: 'GOLD', division: 'I' } } };
+    const mastery = [{ championId: 111, championLevel: 7, championPoints: 85_000 }];
+    const api = createLcuApi(
+      client({ [SUMMONER]: summoner, [RANKED]: ranked, [MASTERY]: mastery }),
+    );
+    expect(await api.getSummonerByPuuid(PUUID)).toEqual(summoner);
+    expect(await api.getRankedStats(PUUID)).toEqual(ranked);
+    expect(await api.getMasteryOf(PUUID)).toEqual(mastery);
+  });
+
+  test('a 404 is null, any other failure is thrown', async () => {
+    const api = createLcuApi(client({ [RANKED]: new LcuHttpError('GET', RANKED, 500, '') }));
+    expect(await api.getSummonerByPuuid(PUUID)).toBeNull();
+    expect(await api.getMasteryOf(PUUID)).toBeNull();
+    await expect(api.getRankedStats(PUUID)).rejects.toBeInstanceOf(LcuHttpError);
+  });
+});
+
 describe('getRecentGames', () => {
   const HISTORY = '/lol-match-history/v1/products/lol/current-summoner/matches';
   const page = (from: number) => `${HISTORY}?begIndex=${from}&endIndex=${from + 19}`;

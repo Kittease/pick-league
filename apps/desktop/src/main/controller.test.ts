@@ -136,6 +136,9 @@ function setup(options: { lcu?: Partial<LcuApi> } = {}) {
     getMastery: async () => [],
     getRecentGames: async () => null,
     getCurrentSummoner: async () => FAKE_SUMMONER,
+    getSummonerByPuuid: async () => null,
+    getRankedStats: async () => null,
+    getMasteryOf: async () => null,
     getPlatformId: async () => null,
     getPerkPages: async () => {
       calls.applies++;

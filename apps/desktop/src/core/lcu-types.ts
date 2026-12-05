@@ -1,9 +1,11 @@
 /**
  * Minimal shapes of the League client (LCU) endpoints we use. Only the fields we read are
  * typed; the client sends many more. Identity fields (names, puuids) are deliberately absent,
- * except the puuids of a game in progress (`LcuGameflowPlayer`), only compared with the user's
- * own to find their team, and the user's own Riot ID. Other players' ids never leave the main
- * process.
+ * except the user's own Riot ID and, only for a Summoner's Rift game in progress (never in
+ * champion select), the other players' puuids (`LcuGameflowPlayer`) and what the client says
+ * about them by puuid (`LcuSummoner`, `LcuRankedStats`, mastery). Their Riot IDs, ranks and
+ * mastery reach the renderer only for players who are not hidden; their puuids never leave the
+ * main process.
  */
 
 /** `assignedPosition` in champion select; '' in blind/custom games. */
@@ -84,6 +86,31 @@ export interface LcuCurrentSummoner {
   displayName?: string;
 }
 
+/**
+ * `GET /lol-summoner/v2/summoners/puuid/{puuid}`: any player of the game in progress. A player
+ * without `gameName`, or with a `privacy` other than `PUBLIC`, is hidden.
+ */
+export interface LcuSummoner {
+  gameName?: string;
+  tagLine?: string;
+  privacy?: string;
+}
+
+/** One queue of `GET /lol-ranked/v1/ranked-stats/{puuid}` (unranked: `tier` '', `division` 'NA'). */
+export interface LcuRankedQueue {
+  tier?: string;
+  division?: string;
+  leaguePoints?: number;
+  wins?: number;
+  /** Always 0 for anyone but the user: never read. */
+  losses?: number;
+}
+
+/** `GET /lol-ranked/v1/ranked-stats/{puuid}`. */
+export interface LcuRankedStats {
+  queueMap?: Record<string, LcuRankedQueue | undefined>;
+}
+
 /** `GET /lol-perks/v1/pages` entry. */
 export interface LcuPerkPage {
   id: number;
@@ -129,7 +156,10 @@ export interface LcuGameflowPlayer {
   championId: number;
   /** 'TOP' … 'UTILITY'; 'NONE' or absent outside role queues. */
   selectedPosition?: string;
-  /** Only compared with the user's own. */
+  /**
+   * Compared with the user's own, and used to read the player's Riot ID, rank and mastery from
+   * the client (main process only). Absent = hidden player.
+   */
   puuid?: string;
   summonerId?: number;
 }

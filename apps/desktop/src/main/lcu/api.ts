@@ -1,8 +1,10 @@
 /**
  * Typed LCU endpoints. Reads: champion select, gameflow, owned champions, mastery, match
- * history, current summoner and its platform, rune pages. Writes are limited to the PickLeague rune page and the
- * local player's summoner spells — the helper never picks, bans, locks in, accepts or reveals
- * other players' identities (the puuids of a game in progress never leave the main process).
+ * history, current summoner and its platform, rune pages, and for a Summoner's Rift game in
+ * progress (never champion select) each player's Riot ID, ranked stats and mastery by puuid.
+ * Writes are limited to the PickLeague rune page and the local player's summoner spells — the
+ * helper never picks, bans, locks in, accepts or reveals hidden players' identities: the Riot IDs,
+ * ranks and mastery of hidden players are never shown, and puuids never leave the main process.
  */
 
 import { type HistoryGame, parseMatchHistory } from '../../core/experience.ts';
@@ -17,6 +19,8 @@ import type {
   LcuPerkInventory,
   LcuPerkPage,
   LcuPerkPageInput,
+  LcuRankedStats,
+  LcuSummoner,
 } from '../../core/lcu-types.ts';
 
 export type LcuMethod = 'GET' | 'POST' | 'PUT' | 'PATCH';
@@ -47,6 +51,11 @@ export interface LcuApi {
   getOwnedChampions(): Promise<LcuOwnedChampion[]>;
   getMastery(): Promise<LcuChampionMastery[]>;
   getCurrentSummoner(): Promise<LcuCurrentSummoner | null>;
+  /** Any player of the game in progress, by the client's puuid; null when unknown. */
+  getSummonerByPuuid(puuid: string): Promise<LcuSummoner | null>;
+  getRankedStats(puuid: string): Promise<LcuRankedStats | null>;
+  /** Every champion's mastery of the player (a plain list); null when unknown. */
+  getMasteryOf(puuid: string): Promise<unknown>;
   /**
    * The user's recent games (newest first) from the client's match history, read page by page
    * until a game older than `sinceMs` or the end of the history. Null when the first page cannot
@@ -100,6 +109,14 @@ export function createLcuApi(send: LcuTransport): LcuApi {
       return Array.isArray(wrapped) ? (wrapped as LcuChampionMastery[]) : [];
     },
     getCurrentSummoner: () => orNullOn404(send('GET', '/lol-summoner/v1/current-summoner')),
+    getSummonerByPuuid: (puuid) =>
+      orNullOn404(send('GET', `/lol-summoner/v2/summoners/puuid/${encodeURIComponent(puuid)}`)),
+    getRankedStats: (puuid) =>
+      orNullOn404(send('GET', `/lol-ranked/v1/ranked-stats/${encodeURIComponent(puuid)}`)),
+    getMasteryOf: (puuid) =>
+      orNullOn404(
+        send('GET', `/lol-champion-mastery/v1/${encodeURIComponent(puuid)}/champion-mastery`),
+      ),
     async getRecentGames(puuid, sinceMs) {
       const games: HistoryGame[] = [];
       for (let page = 0; page < HISTORY_PAGES; page++) {
