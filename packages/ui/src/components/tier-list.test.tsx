@@ -1,4 +1,3 @@
-import '@pick-league/ui/test/dom';
 import { beforeEach, expect, test } from 'bun:test';
 import type {
   Position,

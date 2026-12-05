@@ -1,4 +1,3 @@
-import '@pick-league/ui/test/dom';
 import { expect, test } from 'bun:test';
 import { AgentBridge } from '@pick-league/ui/components/agent-bridge';
 import { Button } from '@pick-league/ui/components/ui/button';

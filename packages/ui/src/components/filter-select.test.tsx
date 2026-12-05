@@ -1,4 +1,3 @@
-import '@pick-league/ui/test/dom';
 import { expect, test } from 'bun:test';
 import { FilterSelect } from '@pick-league/ui/components/filter-select';
 import { page, runAgent } from '@pick-league/ui/test/dom';

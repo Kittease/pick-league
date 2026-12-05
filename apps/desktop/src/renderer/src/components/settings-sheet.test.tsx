@@ -1,4 +1,3 @@
-import '@pick-league/ui/test/dom';
 import { beforeEach, expect, test } from 'bun:test';
 import { Sheet } from '@pick-league/ui/components/ui/sheet';
 import { page, runAgent } from '@pick-league/ui/test/dom';
@@ -45,6 +44,7 @@ async function openSettings() {
   await act(async () => {});
   await user.click(page().getByRole('button', { name: 'Settings' }));
   await page().findByRole('dialog', { name: 'Settings' });
+  await act(async () => {});
   return user;
 }
 
@@ -71,15 +71,15 @@ test('Space toggles each switch, arrows move each choice', async () => {
   for (const name of SWITCHES) {
     const control = page().getByRole('switch', { name });
     const before = control.getAttribute('aria-checked');
-    control.focus();
+    act(() => control.focus());
     await user.keyboard(' ');
     expect(control.getAttribute('aria-checked'), name).not.toBe(before);
   }
-  page().getByRole('radio', { name: 'F' }).focus();
+  act(() => page().getByRole('radio', { name: 'F' }).focus());
   await user.keyboard('{ArrowLeft}');
-  page().getByRole('radio', { name: 'Mid' }).focus();
+  act(() => page().getByRole('radio', { name: 'Mid' }).focus());
   await user.keyboard('{ArrowRight}');
-  page().getByRole('radio', { name: '100%' }).focus();
+  act(() => page().getByRole('radio', { name: '100%' }).focus());
   await user.keyboard('{ArrowRight}');
   expect(bridge.settings.slice(-3)).toEqual([
     { flashKey: 'D' },

@@ -1,4 +1,3 @@
-import '@pick-league/ui/test/dom';
 import { afterEach, expect, test } from 'bun:test';
 import { championPool } from '@pick-league/ui/lib/champion-pool';
 import { checkServer, mount } from '@ui-sdk/core/testing';

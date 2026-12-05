@@ -1,4 +1,3 @@
-import '@pick-league/ui/test/dom';
 import { expect, test } from 'bun:test';
 import type { DraftEvaluationResponse } from '@pick-league/shared';
 import { WinProbability } from '@pick-league/ui/components/draft-outlook';
