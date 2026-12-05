@@ -9,5 +9,5 @@
     }
   },
   "include": ["src/renderer/src", "src/core", "src/preload/*.d.ts"],
-  "exclude": ["**/*.test.ts"]
+  "exclude": ["**/*.test.ts", "**/*.test.tsx", "src/renderer/src/test"]
 }
