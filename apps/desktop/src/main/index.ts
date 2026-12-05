@@ -226,6 +226,12 @@ async function main(): Promise<void> {
   ipcMain.handle(IPC.draftBuild, (_e, request: unknown) => controller.draftBuild(request));
   ipcMain.handle(IPC.evaluateDraft, (_e, request: unknown) => controller.evaluateDraft(request));
   ipcMain.handle(IPC.patchNotesIndex, () => controller.patchNotesIndex());
+  ipcMain.handle(IPC.rankedHistory, (_e, player: unknown, query: unknown) =>
+    controller.rankedHistory(player, query),
+  );
+  ipcMain.handle(IPC.rankedHistoryRanks, (_e, player: unknown) =>
+    controller.rankedHistoryRanks(player),
+  );
   ipcMain.handle(IPC.patchNotes, (_e, patch: unknown, build: unknown) =>
     controller.patchNotes(patch, build),
   );

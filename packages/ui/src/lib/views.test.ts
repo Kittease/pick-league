@@ -39,3 +39,8 @@ test('autoView: the patch notes, like the draft planner, stay after a champion s
   expect(autoView('patches', { wasInSelect: true, inSelect: false, busy: false })).toBe('patches');
   expect(autoView('patches', { wasInSelect: false, inSelect: true, busy: false })).toBe('select');
 });
+
+test('autoView: the ranked history stays after a champion select ends, and leaves when one starts', () => {
+  expect(autoView('history', { wasInSelect: true, inSelect: false, busy: false })).toBe('history');
+  expect(autoView('history', { wasInSelect: false, inSelect: true, busy: false })).toBe('select');
+});

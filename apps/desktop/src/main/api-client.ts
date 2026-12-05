@@ -12,6 +12,12 @@ import {
   type GameEndedRequest,
   type GameEndedResponse,
   type HealthResponse,
+  type HistoryPlayer,
+  type HistoryQuery,
+  type HistoryRanksResponse,
+  type HistoryResponse,
+  historyRanksRoute,
+  historyRoute,
   LOBBY_ROUTE,
   type LobbyRequest,
   type LobbyResponse,
@@ -71,6 +77,10 @@ export interface ApiClient {
   lobby(request: LobbyRequest): Promise<LobbyResponse>;
   /** The user's game is over: the server reads their rank again once Riot counted it. */
   gameEnded(request: GameEndedRequest): Promise<GameEndedResponse>;
+  /** A page of the ranked history of a player who uses the app (public by Riot ID). */
+  history(player: HistoryPlayer, query: HistoryQuery): Promise<HistoryResponse>;
+  /** The rank cards of the same player. */
+  historyRanks(player: HistoryPlayer): Promise<HistoryRanksResponse>;
 }
 
 export function normaliseApiUrl(url: string): string {
@@ -138,5 +148,14 @@ export function createApiClient(
       call(`${PATCH_NOTES_ROUTE}?${new URLSearchParams(build ? { patch, build } : { patch })}`),
     lobby: (request) => call(LOBBY_ROUTE, request),
     gameEnded: (request) => call(GAME_ENDED_ROUTE, request),
+    history: (p, { queue, before, limit }) =>
+      call(
+        `${historyRoute(p.platform, p.gameName, p.tagLine)}?${new URLSearchParams({
+          queue,
+          limit: String(limit),
+          ...(before ? { before } : {}),
+        })}`,
+      ),
+    historyRanks: (p) => call(historyRanksRoute(p.platform, p.gameName, p.tagLine)),
   };
 }

@@ -2,6 +2,7 @@ import { AgentBridge } from '@pick-league/ui/components/agent-bridge';
 import { PickLeagueDataProvider } from '@pick-league/ui/components/data-provider';
 import { type DraftHandle, DraftPlanner } from '@pick-league/ui/components/draft-planner';
 import { PatchNotesPage } from '@pick-league/ui/components/patch-notes';
+import { RankedHistoryPage } from '@pick-league/ui/components/ranked-history';
 import { type TierListHandle, TierListPage } from '@pick-league/ui/components/tier-list';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@pick-league/ui/components/ui/tabs';
 import { Toaster, toast } from '@pick-league/ui/components/ui/toast';
@@ -136,6 +137,8 @@ export function App() {
   const { view, setView, setBusy } = useAutoView(Boolean(state?.champSelect));
   const [patchesVisited, setPatchesVisited] = useState(false);
   if (view === 'patches' && !patchesVisited) setPatchesVisited(true);
+  const [historyVisited, setHistoryVisited] = useState(false);
+  if (view === 'history' && !historyVisited) setHistoryVisited(true);
 
   // Escape steps back (search text, build page, details, champion select → tier list); Ctrl/Cmd+K
   // or F jumps to the tier list search. See `escapeAction` for the order. The draft planner
@@ -145,7 +148,7 @@ export function App() {
   useShortcuts((shortcut) => {
     const list = tierList.current;
     if (!state || !list) return false;
-    if (view === 'patches') {
+    if (view === 'patches' || view === 'history') {
       if (shortcut !== 'focus-search') return false;
       setView('tierlist');
       list.focusSearch();
@@ -226,6 +229,14 @@ export function App() {
           {/* Mounted on its first visit, then kept: the selected patch survives the other views. */}
           <TabsPanel value="patches" keepMounted={patchesVisited} className={PANEL}>
             <PatchNotesPage lookup={lookup} dataKey={apiDataKey(state)} />
+          </TabsPanel>
+          {/* Mounted on its first visit, then kept: the games loaded survive the other views. */}
+          <TabsPanel value="history" keepMounted={historyVisited} className={PANEL}>
+            <RankedHistoryPage
+              player={state.settings.lastAccount}
+              lookup={lookup}
+              dataKey={apiDataKey(state)}
+            />
           </TabsPanel>
           <TabsPanel value="select" className={cn(PANEL, 'flex-col')}>
             {state.champSelect ? (

@@ -39,6 +39,8 @@ const bridge: PickLeagueBridge = {
   evaluateDraft: (request) => ipcRenderer.invoke(IPC.evaluateDraft, request),
   getPatchNotesIndex: () => ipcRenderer.invoke(IPC.patchNotesIndex),
   getPatchNotes: (patch, build) => ipcRenderer.invoke(IPC.patchNotes, patch, build),
+  getRankedHistory: (player, query) => ipcRenderer.invoke(IPC.rankedHistory, player, query),
+  getRankedHistoryRanks: (player) => ipcRenderer.invoke(IPC.rankedHistoryRanks, player),
   onState(listener) {
     const handler = (_e: unknown, state: AppState) => listener(state);
     ipcRenderer.on(IPC.state, handler);

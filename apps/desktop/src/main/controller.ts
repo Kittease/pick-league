@@ -11,6 +11,11 @@ import {
   type DraftEvaluationResponse,
   draftRequestSchema,
   EXPERIENCE_WINDOW_DAYS,
+  type HistoryPlayer,
+  type HistoryRanksResponse,
+  type HistoryResponse,
+  historyPlayerSchema,
+  historyQuerySchema,
   isPlatform,
   LOBBY_FINAL_STATUSES,
   LOBBY_POLL_MAX_MS,
@@ -285,6 +290,18 @@ export class Controller {
     return this.staticData;
   }
 
+  /** The account whose ranked history the History view shows, kept for when the client is closed. */
+  private async rememberAccount(account: HistoryPlayer): Promise<void> {
+    const last = this.state.settings.lastAccount;
+    if (
+      last?.platform === account.platform &&
+      last.gameName === account.gameName &&
+      last.tagLine === account.tagLine
+    )
+      return;
+    await this.updateSettings({ lastAccount: account });
+  }
+
   async updateSettings(patch: Partial<Settings>): Promise<AppState> {
     const prev = this.state.settings;
     const next = sanitizeSettings({ ...prev, ...patch });
@@ -395,6 +412,25 @@ export class Controller {
   }
 
   // ---------------------------------------------------------------------------
+  // Ranked history (one-off calls; the player and query come from the renderer: validated first)
+  // ---------------------------------------------------------------------------
+
+  async rankedHistory(player: unknown, query: unknown): Promise<ApiResult<HistoryResponse>> {
+    const p = historyPlayerSchema.safeParse(player);
+    const q = historyQuerySchema.safeParse(query ?? {});
+    if (!p.success || !q.success)
+      return { ok: false, code: 'BAD_REQUEST', message: 'Invalid ranked history request' };
+    return toResult(this.api.history(p.data, q.data));
+  }
+
+  async rankedHistoryRanks(player: unknown): Promise<ApiResult<HistoryRanksResponse>> {
+    const p = historyPlayerSchema.safeParse(player);
+    if (!p.success)
+      return { ok: false, code: 'BAD_REQUEST', message: 'Invalid ranked history request' };
+    return toResult(this.api.historyRanks(p.data));
+  }
+
+  // ---------------------------------------------------------------------------
   // League client
   // ---------------------------------------------------------------------------
 
@@ -439,6 +475,13 @@ export class Controller {
       const s = summoner.value;
       const account = s.gameName ? `${s.gameName}#${s.tagLine ?? ''}` : (s.displayName ?? null);
       this.patch({ lcu: { ...this.state.lcu, account } });
+      if (this.platform && s.gameName && s.tagLine) {
+        void this.rememberAccount({
+          platform: this.platform,
+          gameName: s.gameName,
+          tagLine: s.tagLine,
+        });
+      }
     }
     if (owned.status === 'fulfilled') {
       this.available = availableChampionIds(owned.value);

@@ -135,6 +135,8 @@ function setup(options: { lcu?: Partial<LcuApi>; api?: Partial<ApiClient> } = {}
     patchNotes: async () => Promise.reject(new Error('no patch notes in tests')),
     lobby: async () => Promise.reject(new Error('no lobby in tests')),
     gameEnded: async () => Promise.reject(new Error('no lobby in tests')),
+    history: async () => Promise.reject(new Error('no history in tests')),
+    historyRanks: async () => Promise.reject(new Error('no history in tests')),
     ...options.api,
   };
   const lcu: LcuApi = {
@@ -1085,5 +1087,54 @@ describe('controller: in-game lobby', () => {
     expect(state().inGame).toBe(true);
     expect(state().lobby).toBeNull();
     expect(reads).toEqual([]);
+  });
+});
+
+describe('controller: ranked history', () => {
+  test("the account logged in is remembered as the history's player, with its platform", async () => {
+    const { state } = setup({ lcu: { getPlatformId: async () => 'EUW1' } });
+    await settle();
+    expect(state().settings.lastAccount).toEqual({
+      platform: 'EUW1',
+      gameName: 'FakePlayer',
+      tagLine: 'TEST',
+    });
+    // A platform PickLeague does not crawl has no history: nothing remembered.
+    const other = setup({ lcu: { getPlatformId: async () => 'OC1' } });
+    await settle();
+    expect(other.state().settings.lastAccount).toBeNull();
+  });
+
+  test('history calls are validated, then forwarded to the API', async () => {
+    const asked: unknown[] = [];
+    const { controller } = setup({
+      api: {
+        history: async (player, query) => {
+          asked.push([player, query]);
+          return { player, games: [], nextBefore: null };
+        },
+        historyRanks: async (player) => ({ player, queues: [] }),
+      },
+    });
+    const player = { platform: 'EUW1', gameName: 'Fake Me', tagLine: 'TEST' };
+    expect(
+      await controller.rankedHistory(player, { queue: '440', before: 'EUW1_1' }),
+    ).toMatchObject({
+      ok: true,
+    });
+    expect(asked).toEqual([[player, { queue: '440', before: 'EUW1_1', limit: 20 }]]);
+    expect(await controller.rankedHistoryRanks(player)).toMatchObject({ ok: true });
+    for (const bad of [null, { ...player, platform: 'OC1' }, { ...player, gameName: '' }]) {
+      expect(await controller.rankedHistory(bad, {})).toMatchObject({
+        ok: false,
+        code: 'BAD_REQUEST',
+      });
+      expect(await controller.rankedHistoryRanks(bad)).toMatchObject({
+        ok: false,
+        code: 'BAD_REQUEST',
+      });
+    }
+    expect(await controller.rankedHistory(player, { queue: '400' })).toMatchObject({ ok: false });
+    expect(asked).toHaveLength(1);
   });
 });

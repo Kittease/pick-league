@@ -103,6 +103,7 @@ describe('sanitizeSettings', () => {
       zoom: 1,
       flashKey: 'F',
       masteryPicks: true,
+      lastAccount: null,
     });
   });
 
@@ -117,5 +118,17 @@ describe('sanitizeSettings', () => {
   test('the removed demo mode field of older files is ignored', () => {
     const old = { ...DEFAULT_SETTINGS, autoApply: false, mockLcu: true };
     expect(sanitizeSettings(old)).toEqual({ ...DEFAULT_SETTINGS, autoApply: false });
+  });
+});
+
+describe('sanitizeSettings: the last account seen', () => {
+  test('kept when it is a Riot ID on a crawled platform, else null', () => {
+    const account = { platform: 'EUW1' as const, gameName: 'Fake Me', tagLine: 'TEST' };
+    expect(sanitizeSettings({ lastAccount: account }).lastAccount).toEqual(account);
+    expect(sanitizeSettings({}).lastAccount).toBeNull();
+    expect(
+      sanitizeSettings({ lastAccount: { ...account, platform: 'OC1' } }).lastAccount,
+    ).toBeNull();
+    expect(sanitizeSettings({ lastAccount: 'Fake Me#TEST' }).lastAccount).toBeNull();
   });
 });

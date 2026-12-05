@@ -1,6 +1,12 @@
 import { autoView, type View } from '@pick-league/ui/lib/views';
 import { TabsList, TabsTab } from '@ui-sdk/react/tabs';
-import { LayoutGridIcon, ListOrderedIcon, ScrollTextIcon, SwordsIcon } from 'lucide-react';
+import {
+  HistoryIcon,
+  LayoutGridIcon,
+  ListOrderedIcon,
+  ScrollTextIcon,
+  SwordsIcon,
+} from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type { View };
@@ -32,11 +38,12 @@ const ITEMS: { view: View; label: string; Icon: typeof SwordsIcon }[] = [
   { view: 'tierlist', label: 'Tier list', Icon: ListOrderedIcon },
   { view: 'draft', label: 'Draft', Icon: LayoutGridIcon },
   { view: 'patches', label: 'Patches', Icon: ScrollTextIcon },
+  { view: 'history', label: 'History', Icon: HistoryIcon },
 ];
 
 /**
- * Slim left rail switching between the champion select view, the tier list, the draft planner and
- * the patch notes: the tab list of the app's `Tabs`, whose panels hold the views.
+ * Slim left rail switching between the champion select view, the tier list, the draft planner, the
+ * patch notes and the ranked history: the tab list of the app's `Tabs`, whose panels hold the views.
  */
 export function ViewNav({
   liveSelect,

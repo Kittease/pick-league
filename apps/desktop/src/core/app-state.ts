@@ -5,6 +5,7 @@
 
 import type {
   BuildResponse,
+  HistoryPlayer,
   PicksResponse,
   Position,
   StaticDataResponse,
@@ -34,6 +35,11 @@ export interface Settings {
   zoom: number;
   /** Key Flash goes on when summoner spells are applied. */
   flashKey: FlashKey;
+  /**
+   * The account last logged into the League client (Riot ID and platform): whose ranked history
+   * the History view shows, also while the client is closed. Null until one was seen.
+   */
+  lastAccount: HistoryPlayer | null;
 }
 
 export interface LcuStatus {
@@ -136,6 +142,8 @@ export const IPC = {
   evaluateDraft: 'pickleague:evaluate-draft',
   patchNotesIndex: 'pickleague:patch-notes-index',
   patchNotes: 'pickleague:patch-notes',
+  rankedHistory: 'pickleague:ranked-history',
+  rankedHistoryRanks: 'pickleague:ranked-history-ranks',
 } as const;
 
 /** Window chrome drawn by the app itself (frameless window on Windows and Linux). */

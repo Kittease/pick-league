@@ -84,3 +84,22 @@ describe('API client: lobby lookups', () => {
     expect(err).toMatchObject({ code: 'RATE_LIMITED', status: 429 });
   });
 });
+
+describe('API client: ranked history', () => {
+  test('GET /history and /ranks with the Riot ID encoded', async () => {
+    const { sent, doFetch } = fakeFetch(() => ({ status: 200, body: {} }));
+    const api = createApiClient('https://gateway.test/api/v1', doFetch);
+    const player = { platform: 'EUW1' as const, gameName: 'Fake Me', tagLine: 'TÉST' };
+    await api.history(player, { queue: 'all', limit: 20 });
+    await api.history(player, { queue: '420', before: 'EUW1_7', limit: 20 });
+    await api.historyRanks(player);
+    expect(sent.map((s) => [s.method, s.url])).toEqual([
+      ['GET', 'https://gateway.test/api/v1/history/EUW1/Fake%20Me/T%C3%89ST?queue=all&limit=20'],
+      [
+        'GET',
+        'https://gateway.test/api/v1/history/EUW1/Fake%20Me/T%C3%89ST?queue=420&limit=20&before=EUW1_7',
+      ],
+      ['GET', 'https://gateway.test/api/v1/history/EUW1/Fake%20Me/T%C3%89ST/ranks'],
+    ]);
+  });
+});

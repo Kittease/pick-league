@@ -12,6 +12,7 @@ export function fakeState(settings: Partial<Settings> = {}): AppState {
       masteryPicks: true,
       zoom: 1,
       flashKey: 'F',
+      lastAccount: null,
       ...settings,
     },
     lcu: { state: 'connected', account: 'Tester#0000', message: null },
@@ -89,6 +90,8 @@ export function installFakeBridge(update: UpdateState): FakeBridge {
       evaluateDraft: fail,
       getPatchNotesIndex: fail,
       getPatchNotes: fail,
+      getRankedHistory: fail,
+      getRankedHistoryRanks: fail,
     },
   });
   return bridge;
