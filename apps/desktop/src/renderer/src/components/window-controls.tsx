@@ -1,3 +1,4 @@
+import { Button } from '@pick-league/ui/components/ui/button';
 import { cn } from '@pick-league/ui/lib/utils';
 import { CopyIcon, MinusIcon, SquareIcon, XIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -32,18 +33,18 @@ function ControlButton({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
       aria-label={label}
       title={label}
       onClick={onClick}
       className={cn(
-        'grid h-full w-11 place-items-center text-muted-foreground transition-colors outline-none focus-visible:bg-muted focus-visible:text-foreground [&_svg]:size-3.5',
+        'h-full w-11 border-0 text-muted-foreground transition-colors focus-visible:bg-muted focus-visible:text-foreground focus-visible:ring-0 [&_svg]:size-3.5',
         danger ? 'hover:bg-[#c42b1c] hover:text-white' : 'hover:bg-muted hover:text-foreground',
       )}
     >
       {children}
-    </button>
+    </Button>
   );
 }
 
