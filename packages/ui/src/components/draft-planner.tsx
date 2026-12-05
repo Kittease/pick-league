@@ -264,7 +264,7 @@ function RoleSwap({
             ? (lookup?.champion(there.championId)?.name ?? `#${there.championId}`)
             : null;
           return (
-            <SelectItem key={p} value={p} className="text-xs">
+            <SelectItem key={p} value={p} label={ROLE_LABEL[p]} className="text-xs">
               {ROLE_LABEL[p]}
               {p === role ? (
                 <span className="text-muted-foreground">current</span>

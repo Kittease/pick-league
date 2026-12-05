@@ -166,14 +166,20 @@ function PatchSelector({
       >
         {options.map((o) =>
           o.hotfix ? (
-            <SelectItem key={o.value} value={o.value} className="pl-6 text-xs" title={o.title}>
+            <SelectItem
+              key={o.value}
+              value={o.value}
+              label={o.label}
+              className="pl-6 text-xs"
+              title={o.title}
+            >
               <CornerDownRightIcon className="size-3 text-muted-foreground" />
               <HotfixBadge />
               <span>{o.date}</span>
               <span className="text-muted-foreground">{o.detail}</span>
             </SelectItem>
           ) : (
-            <SelectItem key={o.value} value={o.value} title={o.title}>
+            <SelectItem key={o.value} value={o.value} label={o.label} title={o.title}>
               <span className="font-semibold">Patch {o.patch}</span>
               {o.latest && (
                 <span className="text-[9px] font-semibold tracking-widest text-primary uppercase">

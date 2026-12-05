@@ -109,18 +109,12 @@ function SelectItem({
       )}
       {...props}
     >
-      {/* SelectItemText prints the item's label and drops element children. */}
-      {typeof children === "string" ? (
+      {props.label === undefined ? (
         <SelectPrimitive.SelectItemText className="flex flex-1 shrink-0 gap-2 whitespace-nowrap">
           {children}
         </SelectPrimitive.SelectItemText>
       ) : (
-        <span
-          data-slot="select-item-text"
-          className="flex flex-1 shrink-0 gap-2 whitespace-nowrap"
-        >
-          {children}
-        </span>
+        <span className="flex flex-1 shrink-0 gap-2 whitespace-nowrap">{children}</span>
       )}
       <SelectPrimitive.SelectItemIndicator className="pointer-events-none absolute right-2 flex size-4 items-center justify-center">
         <CheckIcon className="pointer-events-none" />
