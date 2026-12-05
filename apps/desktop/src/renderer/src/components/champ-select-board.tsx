@@ -6,6 +6,7 @@ import {
   WinProbability,
 } from '@pick-league/ui/components/draft-outlook';
 import { ChampionIcon, GameIcon } from '@pick-league/ui/components/game-icon';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@pick-league/ui/components/ui/tooltip';
 import { useApiCall } from '@pick-league/ui/hooks/use-api-call';
 import { ROLE_LABEL } from '@pick-league/ui/lib/format';
 import { cn } from '@pick-league/ui/lib/utils';
@@ -15,6 +16,13 @@ import {
   type ChampSelectView,
   type SelectPlayerView,
 } from '../../../core/champ-select.ts';
+import {
+  type LobbyEntry,
+  type LobbyPlayerInfo,
+  RANK_QUEUE_NAME,
+  rankText,
+  seasonText,
+} from '../../../core/lobby-info.ts';
 import type { StaticLookup } from '../hooks/use-app';
 
 const ALLIES: OutlookSide = { label: 'Your team', text: 'text-up', bar: 'bg-up' };
@@ -27,21 +35,70 @@ const PHASE_LABEL: Record<string, string> = {
   GAME_STARTING: 'Game starting',
 };
 
+/**
+ * In game, a player's rank and season record in the game's ranked queue, the queue named in a
+ * tooltip. `…` while the server may still answer.
+ */
+function LobbyRank({ info, serverPending }: { info: LobbyPlayerInfo; serverPending: boolean }) {
+  const { rank } = info;
+  const season = rank?.source === 'server' ? seasonText(rank.record) : null;
+  const second = season ?? (serverPending ? '…' : null);
+  if (!rank) {
+    return second ? (
+      <span className="ml-auto text-[10px] text-muted-foreground">{second}</span>
+    ) : null;
+  }
+  return (
+    <span className="ml-auto shrink-0">
+      <Tooltip>
+        {/* The two lines would be read run together: named with a pause between them. */}
+        <TooltipTrigger
+          aria-label={[
+            rankText(rank.record),
+            season ?? (serverPending ? 'season record loading' : null),
+          ]
+            .filter(Boolean)
+            .join(', ')}
+          className="flex flex-col items-end text-right text-[10px] leading-tight whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="tabular-nums">{rankText(rank.record)}</span>
+          {second && (
+            <span
+              className={cn(
+                'tabular-nums',
+                season ? 'text-muted-foreground' : 'text-muted-foreground/70',
+              )}
+            >
+              {second}
+            </span>
+          )}
+        </TooltipTrigger>
+        <TooltipContent side="left">{RANK_QUEUE_NAME[rank.queue]}</TooltipContent>
+      </Tooltip>
+    </span>
+  );
+}
+
 function PlayerRow({
   player,
   lookup,
   me,
   mastery,
   side,
+  lobby,
 }: {
   player: SelectPlayerView;
   lookup: StaticLookup | null;
   me?: boolean;
   mastery?: AppState['mastery'];
   side: 'ally' | 'enemy';
+  /** In game: what is known about the player (nothing for a hidden one). */
+  lobby?: LobbyEntry;
 }) {
   const champ = lookup?.champion(player.championId);
   const name = champ?.name ?? (player.championId ? `#${player.championId}` : null);
+  const known = lobby?.status === 'done' ? lobby : null;
+  const role = player.role ? ROLE_LABEL[player.role] : side === 'enemy' ? 'Role unknown' : '—';
   return (
     <li
       className={cn(
@@ -54,23 +111,46 @@ function PlayerRow({
           src={champ?.iconUrl}
           name={name ?? ''}
           size={30}
-          mastery={me ? mastery?.[player.championId] : undefined}
+          mastery={known ? known.info.mastery : me ? mastery?.[player.championId] : undefined}
+          masteryOwner={known && !me ? null : 'You'}
           dim={player.hovering}
         />
       ) : (
         <span className="size-[30px] shrink-0 border border-dashed border-border" />
       )}
-      <span className="flex min-w-0 flex-col leading-tight">
-        <span className={cn('truncate text-[13px]', !name && 'text-muted-foreground')}>
-          {name ?? (side === 'enemy' ? 'Hidden' : 'Picking…')}
+      {known ? (
+        <span className="flex min-w-0 flex-col leading-tight">
+          <span className="truncate text-[13px]">
+            {known.info.riotId.gameName}
+            {known.info.riotId.tagLine && (
+              <span className="text-muted-foreground">#{known.info.riotId.tagLine}</span>
+            )}
+          </span>
+          <span className="truncate text-[10px] tracking-wider text-muted-foreground uppercase">
+            {me ? 'You · ' : ''}
+            {name ? `${name} · ` : ''}
+            {role}
+          </span>
         </span>
-        <span className="text-[10px] tracking-wider text-muted-foreground uppercase">
-          {me ? 'You · ' : ''}
-          {player.role ? ROLE_LABEL[player.role] : side === 'enemy' ? 'Role unknown' : '—'}
-          {player.hovering ? ' · hovering' : ''}
+      ) : (
+        <span className="flex min-w-0 flex-col leading-tight">
+          <span className={cn('truncate text-[13px]', !name && 'text-muted-foreground')}>
+            {name ?? (side === 'enemy' ? 'Hidden' : 'Picking…')}
+          </span>
+          <span className="text-[10px] tracking-wider text-muted-foreground uppercase">
+            {me ? 'You · ' : ''}
+            {role}
+            {player.hovering ? ' · hovering' : ''}
+          </span>
         </span>
-      </span>
-      {player.locked && <span className="ml-auto text-[10px] text-muted-foreground">locked</span>}
+      )}
+      {known ? (
+        <LobbyRank info={known.info} serverPending={known.serverPending} />
+      ) : lobby?.status === 'loading' ? (
+        <span className="ml-auto text-[10px] text-muted-foreground/70">…</span>
+      ) : (
+        player.locked && <span className="ml-auto text-[10px] text-muted-foreground">locked</span>
+      )}
     </li>
   );
 }
@@ -92,11 +172,14 @@ export function ChampSelectBoard({
   lookup,
   mastery,
   inGame,
+  lobby,
   apiKey,
 }: {
   view: ChampSelectView;
   lookup: StaticLookup | null;
   mastery: AppState['mastery'];
+  /** In game: the players' Riot IDs, mastery and ranks, by `cellId`. */
+  lobby: AppState['lobby'];
   /** Champion select is over: the teams of the game in progress. */
   inGame: boolean;
   /** Identity of the API data (cached evaluations are dropped when it changes). */
@@ -113,7 +196,13 @@ export function ChampSelectBoard({
   const evaluated = evaluation.status === 'idle' ? null : evaluation.data;
   return (
     // Portrait window: a band across the top, both teams side by side, the picks / build below.
-    <aside className="flex w-[248px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-border p-3 tall:grid tall:w-auto tall:grid-cols-2 tall:gap-x-8 tall:overflow-visible tall:border-r-0 tall:border-b">
+    // In game the rows carry Riot IDs and ranks: wider, so the names are not cut to nothing.
+    <aside
+      className={cn(
+        'flex shrink-0 flex-col gap-4 overflow-y-auto border-r border-border p-3 tall:grid tall:w-auto tall:grid-cols-2 tall:gap-x-8 tall:overflow-visible tall:border-r-0 tall:border-b',
+        inGame ? 'w-[300px]' : 'w-[248px]',
+      )}
+    >
       <div className="flex items-baseline justify-between px-1 tall:col-span-2">
         <span
           className={cn(
@@ -163,6 +252,7 @@ export function ChampSelectBoard({
               me={p.cellId === view.me.cellId}
               mastery={mastery}
               side="ally"
+              lobby={inGame ? lobby?.[p.cellId] : undefined}
             />
           ))}
         </ul>
@@ -176,20 +266,29 @@ export function ChampSelectBoard({
         </h3>
         <ul className="flex flex-col">
           {view.enemies.map((p) => (
-            <PlayerRow key={p.cellId} player={p} lookup={lookup} side="enemy" />
+            <PlayerRow
+              key={p.cellId}
+              player={p}
+              lookup={lookup}
+              side="enemy"
+              lobby={inGame ? lobby?.[p.cellId] : undefined}
+            />
           ))}
         </ul>
         <DamageSplit damage={evaluated?.damage.enemies} lookup={lookup} className="mt-1.5 px-2.5" />
         <GameLengthLine profile={evaluated?.gameLength?.enemies} className="mt-1.5 px-2.5" />
       </section>
 
-      <section className="flex flex-col gap-2 px-1 tall:col-span-2 tall:grid tall:grid-cols-2 tall:gap-x-8">
-        <h3 className="text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase tall:col-span-2">
-          Bans
-        </h3>
-        <BanRow ids={view.bans.ally} lookup={lookup} />
-        <BanRow ids={view.bans.enemy} lookup={lookup} />
-      </section>
+      {/* Bans are draft information: gone once the game is on. */}
+      {!inGame && (
+        <section className="flex flex-col gap-2 px-1 tall:col-span-2 tall:grid tall:grid-cols-2 tall:gap-x-8">
+          <h3 className="text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase tall:col-span-2">
+            Bans
+          </h3>
+          <BanRow ids={view.bans.ally} lookup={lookup} />
+          <BanRow ids={view.bans.enemy} lookup={lookup} />
+        </section>
+      )}
     </aside>
   );
 }

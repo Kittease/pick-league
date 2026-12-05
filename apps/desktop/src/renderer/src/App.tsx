@@ -100,6 +100,7 @@ function ChampSelect({ state, lookup }: { state: AppState; lookup: StaticLookup 
         lookup={lookup}
         mastery={state.mastery}
         inGame={inGame}
+        lobby={state.lobby}
         apiKey={apiDataKey(state)}
       />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
