@@ -101,3 +101,11 @@ export function draftEscapeAction(ctx: {
   if (ctx.search === 'empty') return 'blur-search';
   return ctx.buildOpen ? 'close-build' : null;
 }
+
+/** Keys of a search field that move into its result list: Tab (forward) and ArrowDown. */
+export function entersListFromSearch(
+  e: Pick<KeyInput, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
+): boolean {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
+  return e.key === 'Tab' || e.key === 'ArrowDown';
+}

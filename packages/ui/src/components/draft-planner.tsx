@@ -50,7 +50,6 @@ import { Switch } from '@pick-league/ui/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger } from '@pick-league/ui/components/ui/tabs';
 import { useApiCall } from '@pick-league/ui/hooks/use-api-call';
 import { useMinConfidence } from '@pick-league/ui/hooks/use-min-confidence';
-import { enterListFromSearch } from '@pick-league/ui/hooks/use-roving';
 import { IS_MAC } from '@pick-league/ui/hooks/use-shortcuts';
 import {
   type ChampionPoolController,
@@ -93,6 +92,7 @@ import {
 } from '@pick-league/ui/lib/format';
 import {
   type DraftEscapeAction,
+  entersListFromSearch,
   type SearchFocus,
   shortcutLabel,
 } from '@pick-league/ui/lib/shortcuts';
@@ -777,7 +777,10 @@ export function DraftPlanner({
 
   const onSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     // Tab / ArrowDown: into the grid, on the first champion; arrows move from there.
-    if (enterListFromSearch(e, () => poolController.focusFirst() ?? false)) return;
+    if (entersListFromSearch(e) && poolController.focusFirst()) {
+      e.preventDefault();
+      return;
+    }
     // Enter takes the first champion shown.
     if (e.key !== 'Enter') return;
     const first = pool.ranked[0]?.champion ?? pool.rest[0];

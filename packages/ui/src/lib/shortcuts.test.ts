@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   draftEscapeAction,
+  entersListFromSearch,
   escapeAction,
   isMacPlatform,
   type KeyInput,
@@ -120,5 +121,15 @@ describe('draftEscapeAction', () => {
     expect(draftEscapeAction({ search: 'empty', buildOpen: true })).toBe('blur-search');
     expect(draftEscapeAction({ search: 'none', buildOpen: true })).toBe('close-build');
     expect(draftEscapeAction({ search: 'none', buildOpen: false })).toBeNull();
+  });
+});
+
+describe('entersListFromSearch', () => {
+  test('Tab and ArrowDown enter the list, with no modifier', () => {
+    expect(entersListFromSearch(key('Tab'))).toBe(true);
+    expect(entersListFromSearch(key('ArrowDown'))).toBe(true);
+    expect(entersListFromSearch(key('Tab', { shiftKey: true }))).toBe(false);
+    expect(entersListFromSearch(key('ArrowDown', { ctrlKey: true }))).toBe(false);
+    expect(entersListFromSearch(key('Enter'))).toBe(false);
   });
 });

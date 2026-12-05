@@ -40,6 +40,7 @@ import {
 } from '@pick-league/ui/lib/format';
 import {
   type EscapeAction,
+  entersListFromSearch,
   type SearchFocus,
   shortcutLabel,
   type TierListLayer,
@@ -91,12 +92,6 @@ interface LaneTierList {
 }
 
 const rowKey = (e: { role: Position; championId: number }) => `${e.role}:${e.championId}`;
-
-/** Keys of the search field that move into the champion list: Tab (forward) and ArrowDown. */
-function enterListFromSearch(e: React.KeyboardEvent): boolean {
-  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
-  return e.key === 'Tab' || e.key === 'ArrowDown';
-}
 
 /**
  * Tier list of a lane (one role, or all 5 merged: scores are deltas vs each role's average, so
@@ -816,7 +811,7 @@ export function TierListPage({
               onKeyDown={(e) => {
                 // Tab / ArrowDown: into the list, on the first champion; arrows move from there.
                 const first = rows[0];
-                if (enterListFromSearch(e) && first) {
+                if (entersListFromSearch(e) && first) {
                   e.preventDefault();
                   list.highlight(rowKey(first));
                   list.focus();
