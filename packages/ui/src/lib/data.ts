@@ -3,6 +3,10 @@ import type {
   BuildResponse,
   DraftEvaluationResponse,
   DraftRequestInput,
+  HistoryPlayer,
+  HistoryQueryInput,
+  HistoryRanksResponse,
+  HistoryResponse,
   PatchChangesIndexResponse,
   PatchNotesResponse,
   PicksRequestInput,
@@ -40,4 +44,14 @@ export interface PickLeagueData {
   getPatchNotesIndex(): Promise<ApiResult<PatchChangesIndexResponse>>;
   /** Patch notes of a patch ('latest') or of one of its builds (a hotfix). */
   getPatchNotes(patch: string, build?: string): Promise<ApiResult<PatchNotesResponse>>;
+  /**
+   * A page of the ranked history of a player who uses the desktop app (public by Riot ID).
+   * Absent where the host does not show the history yet.
+   */
+  getRankedHistory?(
+    player: HistoryPlayer,
+    query: HistoryQueryInput,
+  ): Promise<ApiResult<HistoryResponse>>;
+  /** The rank cards (current rank and LP graph of both ranked queues) of the same player. */
+  getRankedHistoryRanks?(player: HistoryPlayer): Promise<ApiResult<HistoryRanksResponse>>;
 }
