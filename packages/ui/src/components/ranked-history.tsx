@@ -554,7 +554,7 @@ function LpLine({ game }: { game: HistoryGame }) {
         <Tooltip>
           <TooltipTrigger
             className={cn(
-              'num font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'num text-left font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring',
               tone,
             )}
           >
@@ -660,7 +660,7 @@ function GameCard({ game, lookup }: { game: HistoryGame; lookup: StaticLookup | 
       )}
     >
       <div className="flex flex-wrap items-center gap-3 p-2">
-        <div className="flex w-28 shrink-0 flex-col gap-0.5">
+        <div className="flex w-36 shrink-0 flex-col gap-0.5">
           <span className="text-xs font-semibold">
             {HISTORY_QUEUE_NAME[game.queueId] ?? 'Ranked'}
           </span>
@@ -748,7 +748,7 @@ function TeamTable({
   const maxDamage = Math.max(1, ...game.participants.map((p) => p.damageToChampions));
   const title = `${game.remake ? 'Remake' : first.win ? 'Victory' : 'Defeat'} (${first.teamId === 100 ? 'Blue' : 'Red'} Team)`;
   return (
-    <table className="w-full text-[11px]">
+    <table className="w-full table-fixed text-[11px]">
       <caption
         className={cn(
           'pb-1 text-left text-xs font-semibold',
@@ -759,15 +759,15 @@ function TeamTable({
       </caption>
       <thead className="text-muted-foreground">
         <tr>
-          <th className="text-left font-normal">Champion</th>
-          <th className="text-left font-normal">Spells</th>
-          <th className="text-left font-normal">Player</th>
-          <th className="text-left font-normal">KDA</th>
-          <th className="text-left font-normal">Damage</th>
-          <th className="text-right font-normal">Gold</th>
-          <th className="text-right font-normal">CS</th>
-          <th className="text-left font-normal pl-2">Vision</th>
-          <th className="text-left font-normal">Items</th>
+          <th className="w-14 text-left font-normal">Champion</th>
+          <th className="w-10 text-left font-normal">Spells</th>
+          <th className="w-32 text-left font-normal">Player</th>
+          <th className="w-14 text-left font-normal">KDA</th>
+          <th className="w-24 text-left font-normal">Damage</th>
+          <th className="w-14 text-right font-normal">Gold</th>
+          <th className="w-10 text-right font-normal">CS</th>
+          <th className="w-20 pl-2 text-left font-normal">Vision</th>
+          <th className="w-36 text-left font-normal">Items</th>
         </tr>
       </thead>
       <tbody>
