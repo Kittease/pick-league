@@ -8,7 +8,13 @@ import {
   DEFAULT_TIER_LIST_FILTERS,
   type DraftEvaluationResponse,
   type DraftRequestInput,
+  GAME_ENDED_ROUTE,
+  type GameEndedRequest,
+  type GameEndedResponse,
   type HealthResponse,
+  LOBBY_ROUTE,
+  type LobbyRequest,
+  type LobbyResponse,
   PATCH_CHANGES_INDEX_ROUTE,
   PATCH_NOTES_ROUTE,
   type PatchChangesIndexResponse,
@@ -58,6 +64,13 @@ export interface ApiClient {
   ): Promise<TierListChampionResponse>;
   patchNotesIndex(): Promise<PatchChangesIndexResponse>;
   patchNotes(query: PatchNotesQuery): Promise<PatchNotesResponse>;
+  /**
+   * Season records of the players of the user's game in progress (asked again every
+   * `LOBBY_POLL_MS` until a final status). Carries the user's own Riot ID, never a player id.
+   */
+  lobby(request: LobbyRequest): Promise<LobbyResponse>;
+  /** The user's game is over: the server reads their rank again once Riot counted it. */
+  gameEnded(request: GameEndedRequest): Promise<GameEndedResponse>;
 }
 
 export function normaliseApiUrl(url: string): string {
@@ -123,5 +136,7 @@ export function createApiClient(
     patchNotesIndex: () => call(PATCH_CHANGES_INDEX_ROUTE),
     patchNotes: ({ patch, build }) =>
       call(`${PATCH_NOTES_ROUTE}?${new URLSearchParams(build ? { patch, build } : { patch })}`),
+    lobby: (request) => call(LOBBY_ROUTE, request),
+    gameEnded: (request) => call(GAME_ENDED_ROUTE, request),
   };
 }

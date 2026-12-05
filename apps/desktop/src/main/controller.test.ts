@@ -125,6 +125,8 @@ function setup(options: { lcu?: Partial<LcuApi> } = {}) {
     tierListChampion: async () => Promise.reject(new Error('no tier list in tests')),
     patchNotesIndex: async () => Promise.reject(new Error('no patch notes in tests')),
     patchNotes: async () => Promise.reject(new Error('no patch notes in tests')),
+    lobby: async () => Promise.reject(new Error('no lobby in tests')),
+    gameEnded: async () => Promise.reject(new Error('no lobby in tests')),
   };
   const lcu: LcuApi = {
     getChampSelectSession: async () => null,
