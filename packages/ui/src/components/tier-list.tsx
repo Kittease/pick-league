@@ -28,16 +28,12 @@ import { Skeleton } from '@pick-league/ui/components/ui/skeleton';
 import { Switch } from '@pick-league/ui/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger } from '@pick-league/ui/components/ui/tabs';
 import { useMinConfidence } from '@pick-league/ui/hooks/use-min-confidence';
-import {
-  enterListFromSearch,
-  type RovingItemProps,
-  useRoving,
-} from '@pick-league/ui/hooks/use-roving';
 import { IS_MAC } from '@pick-league/ui/hooks/use-shortcuts';
 import { type ConfidenceLevel, meetsConfidence } from '@pick-league/ui/lib/confidence';
 import {
   compact,
   confidenceLabel,
+  deltaPoints,
   patchesText,
   percent,
   ROLE_LABEL,
@@ -52,6 +48,8 @@ import type { FlashKey } from '@pick-league/ui/lib/spells';
 import type { StaticLookup } from '@pick-league/ui/lib/static-lookup';
 import type { ApiResult, MasteryEntry } from '@pick-league/ui/lib/types';
 import { cn } from '@pick-league/ui/lib/utils';
+import { Button as ButtonPrimitive } from '@ui-sdk/react/button';
+import { createListboxController, Listbox, ListboxItem } from '@ui-sdk/react/listbox';
 import {
   ArrowDownIcon,
   ArrowLeftIcon,
@@ -64,6 +62,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -92,6 +91,12 @@ interface LaneTierList {
 }
 
 const rowKey = (e: { role: Position; championId: number }) => `${e.role}:${e.championId}`;
+
+/** Keys of the search field that move into the champion list: Tab (forward) and ArrowDown. */
+function enterListFromSearch(e: React.KeyboardEvent): boolean {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
+  return e.key === 'Tab' || e.key === 'ArrowDown';
+}
 
 /**
  * Tier list of a lane (one role, or all 5 merged: scores are deltas vs each role's average, so
@@ -307,9 +312,8 @@ function SortHeader({
         const active = sort.key === c.key;
         const Arrow = sort.desc ? ArrowDownIcon : ArrowUpIcon;
         return (
-          <button
+          <ButtonPrimitive
             key={c.key}
-            type="button"
             title={c.title}
             onClick={() => onSort(c.key)}
             className={cn(
@@ -327,7 +331,7 @@ function SortHeader({
               c.label
             )}
             {active && <Arrow className="size-3" />}
-          </button>
+          </ButtonPrimitive>
         );
       })}
     </div>
@@ -340,46 +344,44 @@ function EntryRow({
   roleLabel,
   lookup,
   mastery,
-  selected,
-  onSelect,
   narrow,
-  focus,
 }: {
-  entry: TierListEntry;
+  entry: RoleEntry;
   name: string;
   /** Every lane shown: the entry's role, under the name. */
   roleLabel?: string;
   lookup: StaticLookup | null;
   mastery: Record<number, MasteryEntry> | undefined;
-  selected: boolean;
-  onSelect: () => void;
   narrow: boolean;
-  /** Arrow-key navigation between rows (one tab stop for the whole list). */
-  focus: RovingItemProps;
 }) {
+  const statsId = useId();
   return (
-    <button
-      type="button"
-      {...focus}
-      onClick={onSelect}
-      aria-pressed={selected}
+    <ListboxItem
+      value={rowKey(entry)}
+      label={name}
+      aria-describedby={statsId}
       className={cn(
         gridClass(narrow),
-        'w-full border-b border-border px-3 py-1.5 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60',
-        selected && 'bg-card shadow-[inset_2px_0_0_var(--primary)]',
+        'w-full cursor-default border-b border-border px-3 py-1.5 text-left outline-none hover:bg-accent/60 focus-visible:bg-accent/60 data-[selected]:bg-card data-[selected]:shadow-[inset_2px_0_0_var(--primary)]',
       )}
     >
-      <span className="flex items-center gap-2">
+      {/* The champion names the option; the figures are its description, read once in order. */}
+      <span hidden id={statsId}>
+        {`Tier ${entry.tier}, ${deltaPoints(entry.score)} vs the role, ${percent(entry.winRate)} win rate, ${compact(entry.games)} games, ${percent(entry.pickRate)} pick rate, ${percent(entry.banRate)} ban rate, ${confidenceLabel(entry.confidence)} confidence`}
+      </span>
+      <span aria-hidden="true" className="flex items-center gap-2">
         <TierBadge tier={entry.tier} />
         <DeltaText delta={entry.score} className="text-[11px]" />
       </span>
       <span className="flex min-w-0 items-center gap-3">
-        <ChampionIcon
-          src={lookup?.champion(entry.championId)?.iconUrl}
-          name={name}
-          size={32}
-          mastery={mastery?.[entry.championId]}
-        />
+        <span aria-hidden="true" className="contents">
+          <ChampionIcon
+            src={lookup?.champion(entry.championId)?.iconUrl}
+            name={name}
+            size={32}
+            mastery={mastery?.[entry.championId]}
+          />
+        </span>
         <span className="flex min-w-0 flex-col leading-tight">
           <span className="truncate text-sm font-medium">{name}</span>
           {roleLabel && (
@@ -388,6 +390,7 @@ function EntryRow({
         </span>
       </span>
       <span
+        aria-hidden="true"
         className={cn(
           'num text-right text-xs',
           entry.winRate >= 0.5 ? 'text-foreground' : 'text-muted-foreground',
@@ -395,19 +398,26 @@ function EntryRow({
       >
         {percent(entry.winRate)}
       </span>
-      <span className="num text-right text-xs text-muted-foreground">{compact(entry.games)}</span>
+      <span aria-hidden="true" className="num text-right text-xs text-muted-foreground">
+        {compact(entry.games)}
+      </span>
       {!narrow && (
-        <span className={cn('num text-right text-xs text-muted-foreground', OPTIONAL_CELL)}>
+        <span
+          aria-hidden="true"
+          className={cn('num text-right text-xs text-muted-foreground', OPTIONAL_CELL)}
+        >
           {percent(entry.pickRate)}
         </span>
       )}
-      <span className="num text-right text-xs text-muted-foreground">{percent(entry.banRate)}</span>
+      <span aria-hidden="true" className="num text-right text-xs text-muted-foreground">
+        {percent(entry.banRate)}
+      </span>
       {!narrow && (
-        <span className={cn('flex justify-end', OPTIONAL_CELL)}>
+        <span aria-hidden="true" className={cn('flex justify-end', OPTIONAL_CELL)}>
           <ConfidencePips confidence={entry.confidence} />
         </span>
       )}
-    </button>
+    </ListboxItem>
   );
 }
 
@@ -689,9 +699,8 @@ export function TierListPage({
   }, [data, search, ownedOnly, owned, minConfidence, sort, nameOf]);
 
   const selected = data?.entries.find((e) => rowKey(e) === selectedKey) ?? null;
-  const rowIds = useMemo(() => rows.map(rowKey), [rows]);
   const championCount = useMemo(() => new Set(rows.map((e) => e.championId)).size, [rows]);
-  const roving = useRoving(rowIds, 'vertical');
+  const [list] = useState(() => createListboxController<string>());
 
   const narrow = selected !== null;
 
@@ -756,12 +765,13 @@ export function TierListPage({
           value={lane}
           activation="manual"
           onValueChange={(v) => {
+            if (v === null) return;
             setLane(v as Lane);
             setSelectedKey(null);
           }}
           className="gap-0"
         >
-          <TabsList variant="line">
+          <TabsList variant="line" aria-label="Role">
             <TabsTrigger value="ALL" className="px-2.5">
               All
             </TabsTrigger>
@@ -805,9 +815,14 @@ export function TierListPage({
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {
                 // Tab / ArrowDown: into the list, on the first champion; arrows move from there.
-                if (enterListFromSearch(e, roving.focusFirst)) return;
-                // Enter opens the first champion shown.
                 const first = rows[0];
+                if (enterListFromSearch(e) && first) {
+                  e.preventDefault();
+                  list.highlight(rowKey(first));
+                  list.focus();
+                  return;
+                }
+                // Enter opens the first champion shown.
                 if (e.key === 'Enter' && first && search.trim()) setSelectedKey(rowKey(first));
               }}
               placeholder={SEARCH_PLACEHOLDER}
@@ -839,12 +854,7 @@ export function TierListPage({
               count={data ? championCount : null}
             />
           )}
-          {/* biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move focus between the rows (roving tabindex), the rows themselves are buttons */}
-          <div
-            ref={roving.containerRef}
-            onKeyDown={roving.onKeyDown}
-            className="min-h-0 flex-1 overflow-y-auto"
-          >
+          <div className="min-h-0 flex-1 overflow-y-auto">
             {tl.status === 'loading' && (
               <div className="flex flex-col gap-1.5 p-3">
                 {Array.from({ length: 10 }, (_, i) => (
@@ -862,21 +872,28 @@ export function TierListPage({
                   : 'No champion matches the filters.'}
               </p>
             )}
-            {data &&
-              rows.map((e) => (
-                <EntryRow
-                  key={rowKey(e)}
-                  entry={e}
-                  name={nameOf(e.championId)}
-                  roleLabel={lane === 'ALL' ? ROLE_LABEL[e.role] : undefined}
-                  lookup={lookup}
-                  mastery={mastery}
-                  narrow={narrow}
-                  selected={rowKey(e) === selectedKey}
-                  onSelect={() => setSelectedKey(rowKey(e) === selectedKey ? null : rowKey(e))}
-                  focus={roving.itemProps(rowKey(e))}
-                />
-              ))}
+            {data && rows.length > 0 && (
+              <Listbox<string>
+                aria-label="Champions"
+                activation="manual"
+                deselectable
+                controller={list}
+                value={selectedKey}
+                onValueChange={setSelectedKey}
+              >
+                {rows.map((e) => (
+                  <EntryRow
+                    key={rowKey(e)}
+                    entry={e}
+                    name={nameOf(e.championId)}
+                    roleLabel={lane === 'ALL' ? ROLE_LABEL[e.role] : undefined}
+                    lookup={lookup}
+                    mastery={mastery}
+                    narrow={narrow}
+                  />
+                ))}
+              </Listbox>
+            )}
           </div>
         </section>
         {selected && data && (
