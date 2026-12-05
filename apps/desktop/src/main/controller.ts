@@ -12,6 +12,12 @@ import {
   draftRequestSchema,
   EXPERIENCE_WINDOW_DAYS,
   isPlatform,
+  LOBBY_FINAL_STATUSES,
+  LOBBY_POLL_MAX_MS,
+  LOBBY_POLL_MS,
+  type LobbyPlayerRank,
+  type LobbyRequest,
+  type LobbyResponse,
   type PatchChangesIndexResponse,
   type PatchNotesResponse,
   type PicksRequestInput,
@@ -20,12 +26,21 @@ import {
   type Position,
   patchNotesQuerySchema,
   picksRequestSchema,
+  riotIdSchema,
   type StaticDataResponse,
   type TierListChampionResponse,
   type TierListFilters,
   type TierListResponse,
 } from '@pick-league/shared';
-import type { ApiResult, AppState, Loadable, Settings, StatsState } from '../core/app-state.ts';
+import type {
+  ApiResult,
+  AppState,
+  Loadable,
+  LobbyEntry,
+  MasteryEntry,
+  Settings,
+  StatsState,
+} from '../core/app-state.ts';
 import {
   availableChampionIds,
   buildBuildRequest,
@@ -43,6 +58,19 @@ import {
   queueSupport,
   sessionFromGameflow,
 } from '../core/game-flow.ts';
+import {
+  cellOf,
+  type LobbyPlayer,
+  lobbyPlayers,
+  parseClientRank,
+  parseMasteryOn,
+  parseSummoner,
+  type QueueRecord,
+  type RankQueue,
+  type RiotId,
+  rankQueueOf,
+  serverRecord,
+} from '../core/lobby-info.ts';
 import { type ApiClient, ApiClientError } from './api-client.ts';
 import { type ApplyResult, applyBuild } from './apply.ts';
 import type { LcuApi } from './lcu/api.ts';
@@ -59,6 +87,53 @@ const LEAVING_TIMEOUT_MS = 3_000;
 /** A failed auto-apply (e.g. the client briefly busy) is tried again, this many times in all. */
 const AUTO_APPLY_ATTEMPTS = 3;
 const AUTO_APPLY_RETRY_MS = 3_000;
+/** The lobby's client reads that failed are tried once more after this. */
+const LOBBY_RETRY_MS = 5_000;
+/** League client requests at a time while the lobby is read. */
+const LOBBY_CLIENT_CONCURRENCY = 4;
+/** Failed `POST /lobby` in a row after which the server is taken as down for this game. */
+const LOBBY_SERVER_ERRORS = 3;
+/**
+ * Gameflow phases that start the lobby's lookups: the game is loading or running. Never champion
+ * select, where the game hides the other players on purpose.
+ */
+const LOBBY_LOOKUP_PHASES = new Set(['GameStart', 'InProgress', 'Reconnect']);
+/** The game is over (sent once: `POST /games/ended`). */
+const GAME_END_PHASES = new Set(['PreEndOfGame', 'WaitingForStats', 'EndOfGame']);
+
+/** A player of the lobby, with what was read about them (main process only: puuids). */
+interface LobbyRunPlayer extends LobbyPlayer {
+  /** Board row; null = not on the board (nothing shown). */
+  cell: number | null;
+  /** Index in the `POST /lobby` request; null = not sent. */
+  index: number | null;
+  /** Undefined = not read yet; `failed` = the client would not say (nothing shown). */
+  riotId?: RiotId | 'hidden' | 'failed';
+  /** Undefined = not read yet; null = could not be read. */
+  clientRank?: { record: QueueRecord | null } | null;
+  /** Undefined = not read yet; null = never played, or could not be read. */
+  mastery?: MasteryEntry | null;
+  serverRank: LobbyPlayerRank | null;
+  /** The server has nothing more to say about this player. */
+  serverLoaded: boolean;
+}
+
+interface LobbyRun {
+  gameId: number;
+  queue: RankQueue;
+  players: LobbyRunPlayer[];
+  /** Null when the server cannot be asked (platform PickLeague does not crawl, no Riot ID). */
+  request: LobbyRequest | null;
+  startedAt: number;
+  clientDone: boolean;
+  /** The server lookup stopped (final status, down, timed out). */
+  serverDone: boolean;
+  /** The game reached its end (`POST /games/ended` sent if it could be). */
+  over: boolean;
+}
+
+type GameRead = LobbyRun | 'not_rift' | 'spectating' | 'no_teams';
+
 export interface ControllerDeps {
   settings: Settings;
   createSource(): LcuSource;
@@ -69,6 +144,8 @@ export interface ControllerDeps {
   log(message: string): void;
   /** Delay before a failed auto-apply is tried again (tests shorten it). */
   autoApplyRetryMs?: number;
+  /** Lobby view delays (tests shorten them). */
+  lobbyTimings?: { retryMs: number; pollMs: number; pollMaxMs: number };
 }
 
 function errorInfo(e: unknown): { message: string; code: string | null } {
@@ -133,6 +210,13 @@ export class Controller {
   private buildTimer: ReturnType<typeof setTimeout> | null = null;
   private healthTimer: ReturnType<typeof setInterval> | null = null;
   private statsTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Increments for every lobby lookup started or dropped: older answers are ignored. */
+  private lobbySeq = 0;
+  /** A lobby lookup was started for the game shown. */
+  private lobbyStarted = false;
+  private lobbyRun: LobbyRun | null = null;
+  /** The last game's lookup, kept when its game stops being shown: reused for the same game. */
+  private lobbyCache: LobbyRun | null = null;
 
   constructor(private readonly deps: ControllerDeps) {
     this.api = deps.createApi(deps.settings.apiUrl);
@@ -151,6 +235,7 @@ export class Controller {
       champSelect: null,
       unsupportedQueue: null,
       inGame: false,
+      lobby: null,
       mastery: {},
       experience: null,
       availableCount: null,
@@ -183,6 +268,7 @@ export class Controller {
     if (this.buildTimer) clearTimeout(this.buildTimer);
     if (this.leavingTimer) clearTimeout(this.leavingTimer);
     this.cancelAutoApplyRetry();
+    this.lobbySeq++;
   }
 
   getState(): AppState {
@@ -383,6 +469,9 @@ export class Controller {
   /** Applies a League client event to the lobby, then shows what it says. */
   private dispatch(event: LobbyEvent): void {
     const prev = this.lobby;
+    if (event.type === 'phase' && event.phase !== null && GAME_END_PHASES.has(event.phase)) {
+      this.endLobbyGame();
+    }
     const next = nextLobby(prev, event);
     this.lobby = next;
     if (next.stage !== 'leaving' && this.leavingTimer) {
@@ -478,9 +567,13 @@ export class Controller {
     this.patch({ champSelect: view, inGame: true, picks: { status: 'idle' } });
     // Same request as the last build of champion select → nothing is fetched again.
     this.scheduleBuild();
+    if (entering) void this.startLobby();
   }
 
   private clearSelect(): void {
+    this.lobbySeq++;
+    this.lobbyStarted = false;
+    this.lobbyRun = null;
     this.queue = 'supported';
     this.picksKey = '';
     this.buildKey = '';
@@ -490,6 +583,7 @@ export class Controller {
       champSelect: null,
       unsupportedQueue: null,
       inGame: false,
+      lobby: null,
       picks: { status: 'idle' },
       build: { status: 'idle' },
       buildTarget: null,
@@ -523,6 +617,293 @@ export class Controller {
     } finally {
       this.recovering = false;
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Lobby view (game in progress)
+  // ---------------------------------------------------------------------------
+
+  private get lobbyTimings() {
+    return (
+      this.deps.lobbyTimings ?? {
+        retryMs: LOBBY_RETRY_MS,
+        pollMs: LOBBY_POLL_MS,
+        pollMaxMs: LOBBY_POLL_MAX_MS,
+      }
+    );
+  }
+
+  /**
+   * Once per game shown, as soon as it is loading or running: reads who the players are from the
+   * gameflow (never from champion select), then their Riot ID, rank and mastery from the client
+   * and their season records from the server, side by side.
+   */
+  private async startLobby(): Promise<void> {
+    const phase = this.lobby.phase;
+    if (this.lobbyStarted || phase === null || !LOBBY_LOOKUP_PHASES.has(phase)) return;
+    if (!this.lcuApi || this.queue !== 'supported') return;
+    this.lobbyStarted = true;
+    const seq = ++this.lobbySeq;
+    // The teams can still be empty while the game loads: asked once more a little later.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) {
+        await new Promise((r) => setTimeout(r, this.lobbyTimings.retryMs));
+        if (seq !== this.lobbySeq) return;
+      }
+      const api = this.lcuApi;
+      if (!api) return;
+      let read: GameRead;
+      try {
+        read = await this.readGame(api);
+      } catch (e) {
+        if (seq !== this.lobbySeq) return;
+        this.deps.log(`lobby not read: ${errorInfo(e).message}`);
+        continue;
+      }
+      if (seq !== this.lobbySeq) return;
+      if (read === 'no_teams') continue;
+      if (read !== 'not_rift' && read !== 'spectating') this.runLobby(read, seq);
+      return;
+    }
+  }
+
+  /** The game in progress, as a lobby run (the same one when this game was read before). */
+  private async readGame(api: LcuApi): Promise<GameRead> {
+    const [gameflow, me, platformId] = await Promise.all([
+      api.getGameflowSession(),
+      api.getCurrentSummoner(),
+      api.getPlatformId().catch(() => null),
+    ]);
+    if (!queueSupport(gameflow).supported) return 'not_rift';
+    const players = lobbyPlayers(gameflow, me);
+    if (!gameflow || !players) {
+      const { teamOne = [], teamTwo = [] } = gameflow?.gameData ?? {};
+      return teamOne.length + teamTwo.length === 0 ? 'no_teams' : 'spectating';
+    }
+    const gameId = gameflow.gameData.gameId;
+    const view = this.state.champSelect;
+    const cached = this.lobbyCache;
+    if (cached && cached.gameId === gameId) {
+      for (const p of cached.players) p.cell = view ? cellOf(view, p) : null;
+      return cached;
+    }
+    // Only players the client does not hide are asked about, each team + champion once.
+    const seen = new Set<string>();
+    let next = 0;
+    const run: LobbyRun = {
+      gameId,
+      queue: rankQueueOf(gameflow.gameData.queue?.id),
+      players: players.map((p) => {
+        const key = `${p.team}:${p.championId}`;
+        const asked = !p.hidden && !seen.has(key);
+        seen.add(key);
+        return {
+          ...p,
+          cell: view ? cellOf(view, p) : null,
+          index: asked ? next++ : null,
+          serverRank: null,
+          serverLoaded: false,
+        };
+      }),
+      request: null,
+      startedAt: Date.now(),
+      clientDone: false,
+      serverDone: true,
+      over: false,
+    };
+    const platform = platformId && isPlatform(platformId) ? platformId : null;
+    const riotId = riotIdSchema.safeParse({ gameName: me?.gameName, tagLine: me?.tagLine });
+    const asked = run.players.filter((p) => p.index !== null);
+    if (platform && riotId.success && Number.isSafeInteger(gameId) && gameId > 0 && asked.length) {
+      run.request = {
+        platform,
+        gameId,
+        me: riotId.data,
+        players: asked.map((p) => ({ championId: p.championId, team: p.team })),
+      };
+      run.serverDone = false;
+    }
+    return run;
+  }
+
+  private runLobby(run: LobbyRun, seq: number): void {
+    this.lobbyRun = run;
+    this.lobbyCache = run;
+    const hidden = run.players.filter((p) => p.hidden).length;
+    this.deps.log(
+      `lobby: ${run.players.length} players (${hidden} hidden), server ${run.request ? 'asked' : 'not asked'}`,
+    );
+    this.showLobby();
+    if (!run.clientDone) void this.readLobbyClient(run, seq);
+    if (!run.serverDone && !run.over) void this.pollLobbyServer(run, seq);
+  }
+
+  /**
+   * The players' Riot ID, then rank and mastery (only for players the client does not hide), at
+   * most `LOBBY_CLIENT_CONCURRENCY` requests at a time; the failures once more after a while.
+   */
+  private async readLobbyClient(run: LobbyRun, seq: number): Promise<void> {
+    let running = 0;
+    const waiting: (() => void)[] = [];
+    const limited = async <T>(call: () => Promise<T>): Promise<T> => {
+      while (running >= LOBBY_CLIENT_CONCURRENCY) await new Promise<void>((r) => waiting.push(r));
+      running++;
+      try {
+        return await call();
+      } finally {
+        running--;
+        waiting.shift()?.();
+      }
+    };
+    const stale = () => seq !== this.lobbySeq;
+    const unread = (p: LobbyRunPlayer) =>
+      !p.hidden &&
+      p.cell !== null &&
+      (p.riotId === undefined ||
+        (typeof p.riotId === 'object' && (p.clientRank === undefined || p.mastery === undefined)));
+
+    const readPlayer = async (p: LobbyRunPlayer): Promise<void> => {
+      const api = this.lcuApi;
+      const puuid = p.puuid;
+      if (!api || !puuid) return;
+      if (p.riotId === undefined) {
+        try {
+          const summoner = await limited(() => api.getSummonerByPuuid(puuid));
+          if (stale()) return;
+          p.riotId = parseSummoner(summoner) ?? 'hidden';
+          this.showLobby();
+        } catch {
+          return;
+        }
+      }
+      // A hidden player's rank and mastery are not even read.
+      if (typeof p.riotId !== 'object') return;
+      await Promise.all([
+        p.clientRank === undefined &&
+          limited(() => api.getRankedStats(puuid)).then(
+            (json) => {
+              if (stale()) return;
+              const record = parseClientRank(json, run.queue);
+              p.clientRank = record === undefined ? null : { record };
+              this.showLobby();
+            },
+            () => undefined,
+          ),
+        p.mastery === undefined &&
+          limited(() => api.getMasteryOf(puuid)).then(
+            (json) => {
+              if (stale()) return;
+              p.mastery = parseMasteryOn(json, p.championId);
+              this.showLobby();
+            },
+            () => undefined,
+          ),
+      ]);
+    };
+
+    await Promise.all(run.players.filter(unread).map(readPlayer));
+    if (stale()) return;
+    if (run.players.some(unread)) {
+      await new Promise((r) => setTimeout(r, this.lobbyTimings.retryMs));
+      if (stale()) return;
+      await Promise.all(run.players.filter(unread).map(readPlayer));
+      if (stale()) return;
+      for (const p of run.players) {
+        if (p.riotId === undefined) p.riotId = 'failed';
+        if (p.clientRank === undefined) p.clientRank = null;
+        if (p.mastery === undefined) p.mastery = null;
+      }
+    }
+    run.clientDone = true;
+    this.showLobby();
+  }
+
+  /**
+   * `POST /lobby` every `LOBBY_POLL_MS` until a final status, for at most `LOBBY_POLL_MAX_MS`
+   * from the game's start, until the game ends. A server that keeps failing, or whose worker
+   * cannot serve the lookup, leaves the client's data as it is.
+   */
+  private async pollLobbyServer(run: LobbyRun, seq: number): Promise<void> {
+    const request = run.request;
+    if (!request) return;
+    const { pollMs, pollMaxMs } = this.lobbyTimings;
+    let errors = 0;
+    while (seq === this.lobbySeq && !run.over && Date.now() - run.startedAt < pollMaxMs) {
+      let answer: LobbyResponse | null = null;
+      try {
+        answer = await this.api.lobby(request);
+      } catch (e) {
+        if (seq !== this.lobbySeq) return;
+        errors++;
+        this.deps.log(`lobby lookup failed: ${errorInfo(e).message}`);
+        if (errors >= LOBBY_SERVER_ERRORS) break;
+      }
+      if (seq !== this.lobbySeq || run.over) return;
+      if (answer) {
+        errors = 0;
+        for (const result of answer.players) {
+          const p = run.players.find((x) => x.index === result.index);
+          if (!p) continue;
+          if (result.rank) p.serverRank = result.rank;
+          if (result.loaded) p.serverLoaded = true;
+        }
+        this.showLobby();
+        if (LOBBY_FINAL_STATUSES.includes(answer.status) || answer.worker !== 'ok') {
+          if (answer.status !== 'done') {
+            this.deps.log(`lobby lookup: ${answer.status} (worker ${answer.worker})`);
+          }
+          break;
+        }
+      }
+      await new Promise((r) => setTimeout(r, pollMs));
+    }
+    if (seq !== this.lobbySeq) return;
+    run.serverDone = true;
+    this.showLobby();
+  }
+
+  /** The game shown is over: no more lookups; the server is told once, for its rank snapshots. */
+  private endLobbyGame(): void {
+    const run = this.lobbyRun;
+    if (!run || run.over) return;
+    run.over = true;
+    this.showLobby();
+    const request = run.request;
+    if (!request) return;
+    this.api
+      .gameEnded({ platform: request.platform, gameId: request.gameId, me: request.me })
+      .catch((e) => this.deps.log(`game end not sent: ${errorInfo(e).message}`));
+  }
+
+  /** `AppState.lobby` from the run: no puuid, nothing about hidden players. */
+  private showLobby(): void {
+    const run = this.lobbyRun;
+    if (!run) return;
+    const serverRunning = !run.serverDone && !run.over;
+    const lobby: Record<number, LobbyEntry> = {};
+    for (const p of run.players) {
+      if (p.cell === null || p.riotId === 'failed') continue;
+      if (p.hidden || p.riotId === 'hidden') {
+        lobby[p.cell] = { status: 'hidden' };
+        continue;
+      }
+      if (p.riotId === undefined) {
+        lobby[p.cell] = { status: 'loading' };
+        continue;
+      }
+      const queue = run.queue;
+      const rank = p.serverRank
+        ? { queue, record: serverRecord(p.serverRank[queue]), source: 'server' as const }
+        : p.clientRank
+          ? { queue, record: p.clientRank.record, source: 'client' as const }
+          : null;
+      lobby[p.cell] = {
+        status: 'done',
+        info: { riotId: p.riotId, mastery: p.mastery ?? null, rank },
+        serverPending: serverRunning && !p.serverLoaded && !p.serverRank,
+      };
+    }
+    this.patch({ lobby });
   }
 
   // ---------------------------------------------------------------------------

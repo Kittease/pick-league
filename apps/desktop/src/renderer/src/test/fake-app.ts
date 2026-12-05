@@ -26,6 +26,7 @@ export function fakeState(settings: Partial<Settings> = {}): AppState {
     stats: { status: null, refreshing: false },
     champSelect: null,
     unsupportedQueue: null,
+    lobby: null,
     inGame: false,
     mastery: {},
     experience: null,

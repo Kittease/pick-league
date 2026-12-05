@@ -3,14 +3,22 @@ import type {
   BuildRequestInput,
   BuildResponse,
   DraftRequestInput,
+  GameEndedRequest,
+  LobbyRequest,
+  LobbyResponse,
   PicksRequestInput,
 } from '@pick-league/shared';
 import type { AppState } from '../core/app-state.ts';
 import {
   champSelectSession,
+  clientQueue,
+  clientRankedStats,
+  ENEMY_PICKS,
   FAKE_SUMMONER,
   gameflowSession,
+  LOCAL_CELL,
   LOCKED_CHAMPION,
+  lobbySummoner,
 } from '../core/fixtures.ts';
 import type {
   LcuChampSelectSession,
@@ -83,7 +91,7 @@ afterEach(() => {
  * Controller wired to an in-memory API and a stand-in League client: tests push client events
  * (`lcu.session`, `lcu.phase`, `lcu.disconnect`…) and count the calls it receives.
  */
-function setup(options: { lcu?: Partial<LcuApi> } = {}) {
+function setup(options: { lcu?: Partial<LcuApi>; api?: Partial<ApiClient> } = {}) {
   const calls = { picks: 0, build: 0, draft: 0, spells: 0, applies: 0 };
   /** Every picks request received, in order. */
   const picksRequests: PicksRequestInput[] = [];
@@ -127,6 +135,7 @@ function setup(options: { lcu?: Partial<LcuApi> } = {}) {
     patchNotes: async () => Promise.reject(new Error('no patch notes in tests')),
     lobby: async () => Promise.reject(new Error('no lobby in tests')),
     gameEnded: async () => Promise.reject(new Error('no lobby in tests')),
+    ...options.api,
   };
   const lcu: LcuApi = {
     getChampSelectSession: async () => null,
@@ -153,6 +162,7 @@ function setup(options: { lcu?: Partial<LcuApi> } = {}) {
     },
     ...options.lcu,
   };
+  const logs: string[] = [];
   let listener: LcuListener | null = null;
   const source: LcuSource = {
     start(l) {
@@ -167,8 +177,9 @@ function setup(options: { lcu?: Partial<LcuApi> } = {}) {
     createApi: () => api,
     loadDdragonStatic: async () => Promise.reject(new Error('offline')),
     saveSettings: async () => undefined,
-    log: () => undefined,
+    log: (message) => logs.push(message),
     autoApplyRetryMs: 20,
+    lobbyTimings: { retryMs: 40, pollMs: 20, pollMaxMs: 5_000 },
   });
   current = controller;
   controller.start();
@@ -189,7 +200,7 @@ function setup(options: { lcu?: Partial<LcuApi> } = {}) {
     },
   };
   const state = (): AppState => controller.getState();
-  return { controller, calls, picksRequests, draftRequests, lcu: lcuEvents, state };
+  return { controller, calls, picksRequests, draftRequests, lcu: lcuEvents, state, logs };
 }
 
 describe('controller: mastery-aware picks', () => {
@@ -612,5 +623,467 @@ describe('controller: draft planner', () => {
     }
     expect(calls.picks).toBe(0);
     expect(calls.build).toBe(0);
+  });
+});
+
+describe('controller: in-game lobby', () => {
+  /** Every League client read about a player of the game, as `kind puuid`. */
+  type Reads = string[];
+
+  /** A client answering for the ten made-up players (everyone public, Gold I in solo/duo). */
+  function lobbyLcu(reads: Reads, over: Partial<LcuApi> = {}): Partial<LcuApi> {
+    return {
+      getPlatformId: async () => 'EUW1',
+      getSummonerByPuuid: async (puuid) => {
+        reads.push(`summoner ${puuid}`);
+        return lobbySummoner(puuid);
+      },
+      getRankedStats: async (puuid) => {
+        reads.push(`ranked ${puuid}`);
+        return clientRankedStats();
+      },
+      getMasteryOf: async (puuid) => {
+        reads.push(`mastery ${puuid}`);
+        return [{ championId: ENEMY_PICKS[0], championLevel: 7, championPoints: 85_000 }];
+      },
+      ...over,
+    };
+  }
+
+  const queueRank = (wins: number, losses: number) => ({
+    tier: 'PLATINUM' as const,
+    division: 4,
+    lp: 12,
+    wins,
+    losses,
+    winRate: wins / (wins + losses),
+  });
+
+  /** A server answering `done`, every player Platinum IV 30W 20L in solo/duo. */
+  function doneLobby(request: LobbyRequest): LobbyResponse {
+    return {
+      status: 'done',
+      worker: 'ok',
+      queueId: 420,
+      players: request.players.map((_, index) => ({
+        index,
+        matched: true,
+        loaded: true,
+        rank: { solo: queueRank(30, 20), flex: null },
+      })),
+    };
+  }
+
+  const enemyCell = (i: number) => 5 + i;
+
+  async function toGame(lcu: ReturnType<typeof setup>['lcu']) {
+    lcu.phase('ChampSelect');
+    lcu.session(champSelectSession());
+    await settle();
+    lcu.phase('GameStart');
+    lcu.session(null);
+    await settle();
+  }
+
+  test('reads the players once the game starts, never during champion select', async () => {
+    const reads: Reads = [];
+    const requests: LobbyRequest[] = [];
+    const { lcu, state, logs } = setup({
+      lcu: lobbyLcu(reads),
+      api: {
+        lobby: async (req) => {
+          requests.push(req);
+          return doneLobby(req);
+        },
+      },
+    });
+    lcu.phase('ChampSelect');
+    lcu.session(champSelectSession());
+    await settle();
+    lcu.session(champSelectSession());
+    await settle();
+    expect(reads).toEqual([]);
+    expect(requests).toEqual([]);
+    expect(state().lobby).toBeNull();
+
+    lcu.phase('GameStart');
+    lcu.session(null);
+    await settle();
+    const lobby = state().lobby ?? {};
+    expect(Object.keys(lobby)).toHaveLength(10);
+    expect(lobby[enemyCell(0)]).toEqual({
+      status: 'done',
+      info: {
+        riotId: { gameName: 'Fake 5', tagLine: 'TEST' },
+        mastery: { level: 7, points: 85_000 },
+        rank: {
+          queue: 'solo',
+          record: { tier: 'PLATINUM', division: 4, lp: 12, wins: 30, losses: 20 },
+          source: 'server',
+        },
+      },
+      serverPending: false,
+    });
+    expect(lobby[LOCAL_CELL]).toMatchObject({
+      status: 'done',
+      info: { riotId: { gameName: 'Fake local' } },
+    });
+    // One read of each kind per player, and the server asked until it said `done`.
+    expect(reads).toHaveLength(30);
+    expect(new Set(reads).size).toBe(30);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      platform: 'EUW1',
+      gameId: 1,
+      me: { gameName: 'FakePlayer', tagLine: 'TEST' },
+    });
+    expect(requests[0]?.players).toHaveLength(10);
+
+    // No player id leaves the main process: not in the state, not in the request, not in logs.
+    expect(JSON.stringify(state())).not.toContain('puuid');
+    expect(JSON.stringify(requests)).not.toContain('puuid');
+    expect(logs.join('\n')).not.toContain('Fake');
+
+    // More gameflow phases of the same game read nothing again.
+    lcu.phase('InProgress');
+    await settle();
+    expect(reads).toHaveLength(30);
+    expect(requests).toHaveLength(1);
+  });
+
+  test('at most four League client requests at a time', async () => {
+    let running = 0;
+    let most = 0;
+    const slow = async <T>(answer: T): Promise<T> => {
+      running++;
+      most = Math.max(most, running);
+      await new Promise((r) => setTimeout(r, 5));
+      running--;
+      return answer;
+    };
+    const { lcu, state } = setup({
+      lcu: lobbyLcu([], {
+        getSummonerByPuuid: (puuid) => slow(lobbySummoner(puuid)),
+        getRankedStats: () => slow(clientRankedStats()),
+        getMasteryOf: () => slow([]),
+      }),
+    });
+    await toGame(lcu);
+    expect(Object.values(state().lobby ?? {}).every((e) => e.status === 'done')).toBe(true);
+    expect(most).toBe(4);
+  });
+
+  test('not on another map: an ARAM game is never looked up', async () => {
+    const reads: Reads = [];
+    let asked = 0;
+    const aram = (): LcuGameflowSession => {
+      const g = gameflowSession([32, 4]);
+      return {
+        ...g,
+        map: { id: 12, name: 'Howling Abyss' },
+        gameData: { ...g.gameData, queue: { id: 450, mapId: 12, description: 'ARAM' } },
+      };
+    };
+    const { lcu, state } = setup({
+      lcu: lobbyLcu(reads, { getGameflowSession: async () => aram() }),
+      api: {
+        lobby: async (req) => {
+          asked++;
+          return doneLobby(req);
+        },
+      },
+    });
+    await toGame(lcu);
+    // Started in game, too.
+    lcu.phase('EndOfGame');
+    lcu.phase('InProgress');
+    await settle();
+    expect(state().lobby).toBeNull();
+    expect(reads).toEqual([]);
+    expect(asked).toBe(0);
+  });
+
+  test('hidden players stay hidden: nothing read, nothing shown, not even the server rank', async () => {
+    const reads: Reads = [];
+    const requests: LobbyRequest[] = [];
+    const hiddenGameflow = (): LcuGameflowSession => {
+      const g = gameflowSession([14, 4]);
+      const teamTwo = g.gameData.teamTwo.map((p, i) => (i === 0 ? { ...p, puuid: undefined } : p));
+      return { ...g, gameData: { ...g.gameData, teamTwo } };
+    };
+    const { lcu, state } = setup({
+      lcu: lobbyLcu(reads, {
+        getGameflowSession: async () => hiddenGameflow(),
+        getSummonerByPuuid: async (puuid) => {
+          reads.push(`summoner ${puuid}`);
+          if (puuid === 'fake-puuid-6') return lobbySummoner(puuid, { privacy: 'PRIVATE' });
+          if (puuid === 'fake-puuid-7') return lobbySummoner(puuid, { gameName: '' });
+          return lobbySummoner(puuid);
+        },
+      }),
+      api: {
+        lobby: async (req) => {
+          requests.push(req);
+          return doneLobby(req);
+        },
+      },
+    });
+    await toGame(lcu);
+    const lobby = state().lobby ?? {};
+    // No puuid, a private profile, no Riot ID: one of each.
+    for (const i of [0, 1, 2]) expect(lobby[enemyCell(i)]).toEqual({ status: 'hidden' });
+    expect(lobby[enemyCell(3)]).toMatchObject({ status: 'done' });
+    for (const puuid of ['fake-puuid-6', 'fake-puuid-7']) {
+      expect(reads).toContain(`summoner ${puuid}`);
+      expect(reads).not.toContain(`ranked ${puuid}`);
+      expect(reads).not.toContain(`mastery ${puuid}`);
+    }
+    // The player the client gave no puuid for is not even asked about.
+    expect(requests[0]?.players).toHaveLength(9);
+    expect(requests[0]?.players).not.toContainEqual({ team: 'enemy', championId: ENEMY_PICKS[0] });
+  });
+
+  test("a server rank replaces the client's, with the season record", async () => {
+    const held = gate();
+    let calls = 0;
+    const { lcu, state } = setup({
+      lcu: lobbyLcu([]),
+      api: {
+        lobby: async (req) => {
+          calls++;
+          if (calls === 1) {
+            await held.opened;
+            return { status: 'finding', worker: 'ok', queueId: null, players: [] };
+          }
+          return doneLobby(req);
+        },
+      },
+    });
+    await toGame(lcu);
+    expect(state().lobby?.[enemyCell(1)]).toEqual({
+      status: 'done',
+      info: {
+        riotId: { gameName: 'Fake 6', tagLine: 'TEST' },
+        mastery: null,
+        rank: {
+          queue: 'solo',
+          record: { tier: 'GOLD', division: 1, lp: 71, wins: 73, losses: null },
+          source: 'client',
+        },
+      },
+      serverPending: true,
+    });
+    held.open();
+    await settle();
+    expect(state().lobby?.[enemyCell(1)]).toMatchObject({
+      info: { rank: { source: 'server', record: { tier: 'PLATINUM', losses: 20 } } },
+      serverPending: false,
+    });
+    expect(calls).toBe(2);
+  });
+
+  test('a flex game shows the flex queue', async () => {
+    const flex = (): LcuGameflowSession => {
+      const g = gameflowSession([14, 4]);
+      return { ...g, gameData: { ...g.gameData, queue: { id: 440, mapId: 11 } } };
+    };
+    const { lcu, state } = setup({
+      lcu: lobbyLcu([], {
+        getGameflowSession: async () => flex(),
+        getRankedStats: async () =>
+          clientRankedStats(undefined, clientQueue('SILVER', 'II', 10, 2)),
+      }),
+    });
+    await toGame(lcu);
+    expect(state().lobby?.[enemyCell(0)]).toMatchObject({
+      info: { rank: { queue: 'flex', record: { tier: 'SILVER', division: 2 }, source: 'client' } },
+    });
+  });
+
+  test('a server that fails, or cannot serve the lookup, keeps the client data', async () => {
+    let failing = 0;
+    const down = setup({
+      lcu: lobbyLcu([]),
+      api: {
+        lobby: async () => {
+          failing++;
+          throw new Error('API unreachable');
+        },
+      },
+    });
+    await toGame(down.lcu);
+    expect(failing).toBe(3);
+    expect(down.state().lobby?.[enemyCell(0)]).toMatchObject({
+      status: 'done',
+      info: { rank: { source: 'client', record: { tier: 'GOLD' } } },
+      serverPending: false,
+    });
+    down.controller.stop();
+
+    for (const status of ['unsupported', 'refused', 'not_found', 'failed'] as const) {
+      let asked = 0;
+      const { controller, lcu, state } = setup({
+        lcu: lobbyLcu([]),
+        api: {
+          lobby: async (req) => {
+            asked++;
+            return {
+              status,
+              worker: status === 'unsupported' ? 'unsupported' : 'ok',
+              queueId: null,
+              players: req.players.map((_, index) => ({
+                index,
+                matched: false,
+                loaded: true,
+                rank: null,
+              })),
+            };
+          },
+        },
+      });
+      await toGame(lcu);
+      expect(asked).toBe(1);
+      expect(state().lobby?.[enemyCell(0)]).toMatchObject({
+        info: { rank: { source: 'client' } },
+        serverPending: false,
+      });
+      controller.stop();
+    }
+  });
+
+  test('a platform PickLeague does not crawl: the client data only, the server never asked', async () => {
+    let asked = 0;
+    const { lcu, state } = setup({
+      lcu: lobbyLcu([], { getPlatformId: async () => 'OC1' }),
+      api: {
+        lobby: async (req) => {
+          asked++;
+          return doneLobby(req);
+        },
+      },
+    });
+    await toGame(lcu);
+    expect(asked).toBe(0);
+    expect(state().lobby?.[enemyCell(0)]).toMatchObject({
+      info: { rank: { source: 'client' } },
+      serverPending: false,
+    });
+  });
+
+  test('an answer arriving after the game ended is dropped', async () => {
+    const held = gate();
+    let asked = 0;
+    const { lcu, state } = setup({
+      lcu: lobbyLcu([], {
+        getSummonerByPuuid: async (puuid) => {
+          await held.opened;
+          return lobbySummoner(puuid);
+        },
+      }),
+      api: {
+        lobby: async () => {
+          asked++;
+          return { status: 'finding', worker: 'ok', queueId: null, players: [] };
+        },
+      },
+    });
+    await toGame(lcu);
+    expect(state().lobby?.[enemyCell(0)]).toEqual({ status: 'loading' });
+    const askedInGame = asked;
+    expect(askedInGame).toBeGreaterThan(1);
+
+    lcu.phase('EndOfGame');
+    held.open();
+    await settle();
+    expect(state()).toMatchObject({ inGame: false, lobby: null });
+    expect(asked).toBe(askedInGame);
+  });
+
+  test('failed reads are tried once more, and empty teams are read again', async () => {
+    const reads: Reads = [];
+    let gameflows = 0;
+    let rankedFailures = 0;
+    const { lcu, state } = setup({
+      lcu: lobbyLcu(reads, {
+        getGameflowSession: async () => {
+          gameflows++;
+          const g = gameflowSession([14, 4]);
+          // The first read at game start (after champion select's): no teams yet.
+          return gameflows === 2
+            ? { ...g, gameData: { ...g.gameData, teamOne: [], teamTwo: [] } }
+            : g;
+        },
+        getRankedStats: async (puuid) => {
+          reads.push(`ranked ${puuid}`);
+          if (puuid === 'fake-puuid-5' && rankedFailures++ === 0) throw new Error('timeout');
+          if (puuid === 'fake-puuid-6') throw new Error('timeout');
+          return clientRankedStats();
+        },
+      }),
+    });
+    await toGame(lcu);
+    await settle();
+    expect(gameflows).toBe(3);
+    const lobby = state().lobby ?? {};
+    expect(lobby[enemyCell(0)]).toMatchObject({ info: { rank: { record: { tier: 'GOLD' } } } });
+    // Failing twice: no rank, the rest of the row is shown.
+    expect(lobby[enemyCell(1)]).toMatchObject({
+      status: 'done',
+      info: { riotId: { gameName: 'Fake 6' }, rank: null },
+    });
+    expect(reads.filter((r) => r === 'ranked fake-puuid-5')).toHaveLength(2);
+    expect(reads.filter((r) => r === 'ranked fake-puuid-6')).toHaveLength(2);
+    expect(reads.filter((r) => r === 'summoner fake-puuid-5')).toHaveLength(1);
+  });
+
+  test('POST /games/ended is sent once when the game is over', async () => {
+    const ended: GameEndedRequest[] = [];
+    const { lcu, state } = setup({
+      lcu: lobbyLcu([]),
+      api: {
+        lobby: async (req) => doneLobby(req),
+        gameEnded: async (req) => {
+          ended.push(req);
+          return { status: 'scheduled' };
+        },
+      },
+    });
+    await toGame(lcu);
+    lcu.phase('InProgress');
+    expect(ended).toEqual([]);
+    lcu.phase('PreEndOfGame');
+    lcu.phase('WaitingForStats');
+    // The board stays up until the end of game screen.
+    expect(state().lobby).not.toBeNull();
+    lcu.phase('EndOfGame');
+    await settle();
+    expect(ended).toEqual([
+      { platform: 'EUW1', gameId: 1, me: { gameName: 'FakePlayer', tagLine: 'TEST' } },
+    ]);
+  });
+
+  test('started in game: the lobby is read from the game in progress', async () => {
+    const reads: Reads = [];
+    const { lcu, state } = setup({ lcu: lobbyLcu(reads) });
+    lcu.phase('InProgress');
+    lcu.session(null);
+    await settle();
+    expect(state().inGame).toBe(true);
+    expect(state().lobby?.[enemyCell(4)]).toMatchObject({
+      status: 'done',
+      info: { riotId: { gameName: 'Fake 9' } },
+    });
+    expect(reads).toHaveLength(30);
+  });
+
+  test('started at the end of a game: nobody is looked up', async () => {
+    const reads: Reads = [];
+    const { lcu, state } = setup({ lcu: lobbyLcu(reads) });
+    lcu.phase('WaitingForStats');
+    lcu.session(null);
+    await settle();
+    expect(state().inGame).toBe(true);
+    expect(state().lobby).toBeNull();
+    expect(reads).toEqual([]);
   });
 });

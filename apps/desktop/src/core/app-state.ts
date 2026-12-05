@@ -13,10 +13,11 @@ import type {
 import type { PickLeagueData } from '@pick-league/ui/lib/data';
 import type { ApiResult, Loadable, MasteryEntry } from '@pick-league/ui/lib/types';
 import type { ChampSelectView } from './champ-select.ts';
+import type { LobbyEntry } from './lobby-info.ts';
 import type { FlashKey } from './spells.ts';
 import type { UpdateBridge } from './update.ts';
 
-export type { ApiResult, Loadable, MasteryEntry };
+export type { ApiResult, Loadable, LobbyEntry, MasteryEntry };
 
 export interface Settings {
   /** PickLeague API base URL: the public gateway by default, http://localhost:3000 in dev. */
@@ -86,6 +87,14 @@ export interface AppState {
    * until the game ends. Nothing is fetched (picks) nor applied anymore.
    */
   inGame: boolean;
+  /**
+   * The players of the game in progress, keyed by the board's `cellId`: Riot ID, mastery on
+   * their champion, rank and season record of the game's ranked queue (League client, then the
+   * server's `POST /lobby`). Only for a Summoner's Rift game, read once it started (never in
+   * champion select); a hidden player is `hidden` and nothing about them is shown. No puuid.
+   * Null outside a game.
+   */
+  lobby: Record<number, LobbyEntry> | null;
   /** championId → the user's mastery. */
   mastery: Record<number, MasteryEntry>;
   /**
