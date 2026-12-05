@@ -17,6 +17,7 @@
 import type {
   DraftEvaluationResponse,
   DraftRequest,
+  DraftRole,
   DraftSide,
   PatchId,
   Platform,
@@ -365,8 +366,18 @@ export function evaluateDraft(
       enemies: teamDamage(enemies, data),
     },
     ...(data.gameLength ? { gameLength: draftGameLength(data.gameLength, roles) } : {}),
+    roles: {
+      allies: roles.allies.map(draftRole),
+      enemies: roles.enemies.map(draftRole),
+    },
   };
 }
+
+const draftRole = ({ championId, role, known }: RoleGuess): DraftRole => ({
+  championId,
+  role,
+  known,
+});
 
 export interface SideEdge {
   /** Blended win rate of the side. */

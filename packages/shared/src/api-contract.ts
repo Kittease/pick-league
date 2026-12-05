@@ -690,6 +690,19 @@ export interface DraftEvaluationResponse {
    * given or guessed roles. Explains, never changes `winProbability`.
    */
   gameLength?: { allies: TeamGameLength; enemies: TeamGameLength };
+  /**
+   * The role each champion was evaluated in: the given one (`known`), else guessed from the
+   * champions' play rates among the roles left. Absent from servers older than this field.
+   */
+  roles?: { allies: DraftRole[]; enemies: DraftRole[] };
+}
+
+/** A drafted champion's role in the evaluation. */
+export interface DraftRole {
+  championId: number;
+  role: Position;
+  /** Given in the request (false: guessed). */
+  known: boolean;
 }
 
 // ---------------------------------------------------------------------------

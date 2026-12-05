@@ -150,6 +150,32 @@ describe('evaluateDraft', () => {
     ]);
   });
 
+  test('the answer names the role each champion was evaluated in, given or guessed', () => {
+    const r = evaluateDraft(
+      req({
+        allies: [
+          { championId: 222, role: 'BOTTOM' },
+          { championId: 412, role: null },
+        ],
+        enemies: [
+          { championId: 51, role: null },
+          { championId: 111, role: 'UTILITY' },
+        ],
+      }),
+      data(),
+    );
+    expect(r.roles).toEqual({
+      allies: [
+        { championId: 222, role: 'BOTTOM', known: true },
+        { championId: 412, role: 'UTILITY', known: false },
+      ],
+      enemies: [
+        { championId: 111, role: 'UTILITY', known: true },
+        { championId: 51, role: 'BOTTOM', known: false },
+      ],
+    });
+  });
+
   test('the probability stays within bounds', () => {
     const r = evaluateDraft(
       req({
