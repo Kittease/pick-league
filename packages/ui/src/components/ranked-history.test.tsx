@@ -234,7 +234,13 @@ test('the blue team is always first, also when the user played on the red side',
   const columns = within(games)
     .getAllByRole('list')
     .map((l) => l.getAttribute('aria-label'));
-  expect(columns).toEqual(['Blue team', 'Red team']);
+  // The names (wide cards), then the icons (narrower cards): blue first in both.
+  expect(columns).toEqual(['Blue team', 'Red team', 'Blue team champions', 'Red team champions']);
+  expect(
+    within(within(games).getByRole('list', { name: 'Blue team champions' })).getByRole('img', {
+      name: 'Fake Player 7 (Champion)',
+    }),
+  ).toBeTruthy();
   expect(within(games).getByRole('list', { name: 'Blue team' }).textContent).toContain(
     'Fake Player 7',
   );

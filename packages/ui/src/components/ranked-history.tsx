@@ -1052,14 +1052,17 @@ function visionLabel(p: HistoryParticipant): string {
  * The game card's one column template per width of the card itself (it is its own container, so
  * the card looks the same in the history and after a game): every card puts the same element at
  * the same x whatever the names. Narrow: two rows. From 560 px: one row of fixed tracks, the free
- * space before the expand strip. From 900 px: the ten players right after the items, at most
- * 320 px wide, so a wide window spreads nothing apart.
+ * space before the expand strip. From 680 px: the champions of both teams as two rows of icons
+ * against the strip. From 900 px: the ten players by name instead. From 680 px the free width is
+ * shared by spacer tracks between the groups (from 900 px each at most 128 px, what is left goes
+ * before the players), so a wide card is neither crammed to the left nor empty in the middle.
  */
 const CARD_GRID = cn(
   'grid min-h-24 gap-x-3',
   "grid-cols-[112px_104px_minmax(0,1fr)_28px] [grid-template-areas:'meta_champ_score_exp'_'stats_items_items_exp']",
   "@min-[560px]:h-24 @min-[560px]:grid-cols-[112px_104px_112px_120px_102px_minmax(0,1fr)_28px] @min-[560px]:[grid-template-areas:'meta_champ_score_stats_items_._exp']",
-  "@min-[900px]:grid-cols-[112px_104px_112px_120px_102px_minmax(240px,320px)_minmax(0,1fr)_28px] @min-[900px]:[grid-template-areas:'meta_champ_score_stats_items_players_._exp']",
+  "@min-[680px]:gap-x-0 @min-[680px]:grid-cols-[104px_minmax(6px,1fr)_98px_minmax(6px,1fr)_100px_minmax(6px,1fr)_112px_minmax(6px,1fr)_102px_minmax(6px,1fr)_110px_28px] @min-[680px]:[grid-template-areas:'meta_._champ_._score_._stats_._items_._icons_exp']",
+  "@min-[900px]:grid-cols-[112px_minmax(12px,128px)_104px_minmax(12px,128px)_112px_minmax(12px,128px)_120px_minmax(12px,128px)_102px_minmax(12px,128px)_minmax(0,1fr)_minmax(240px,320px)_28px] @min-[900px]:[grid-template-areas:'meta_._champ_._score_._stats_._items_._._players_exp']",
 );
 
 /**
@@ -1098,7 +1101,7 @@ export function GameCard({
             </span>
           </span>
         </div>
-        <div className="flex items-center gap-1.5 [grid-area:champ]">
+        <div className="flex items-center gap-1 [grid-area:champ]">
           <ChampionLevel
             championId={me.championId}
             level={me.champLevel}
@@ -1142,6 +1145,7 @@ export function GameCard({
           <Items items={me.items} lookup={lookup} size={24} className="grid-cols-4" />
         </div>
         <PlayerColumns game={game} lookup={lookup} />
+        <PlayerIcons game={game} lookup={lookup} />
         <CollapsibleTrigger
           aria-label="Game details"
           className={cn(
@@ -1167,7 +1171,7 @@ export function GameCard({
 /** The ten players in two fixed columns of five, blue left and red right; the user in bold. */
 function PlayerColumns({ game, lookup }: { game: HistoryGame; lookup: StaticLookup | null }) {
   return (
-    <div className="hidden min-w-0 grid-cols-2 gap-x-3 self-center [grid-area:players] @min-[900px]:grid">
+    <div className="hidden min-w-0 grid-cols-2 gap-x-3 self-center pr-3 [grid-area:players] @min-[900px]:grid">
       {TEAMS.map((team) => (
         <ul
           key={team.id}
@@ -1189,6 +1193,42 @@ function PlayerColumns({ game, lookup }: { game: HistoryGame; lookup: StaticLook
                   >
                     {riotName(p)}
                   </span>
+                </li>
+              );
+            })}
+        </ul>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The ten champions as two rows of icons, blue on top and red below, the user's ringed; each
+ * icon is named by its player and champion. For cards too narrow for the names.
+ */
+function PlayerIcons({ game, lookup }: { game: HistoryGame; lookup: StaticLookup | null }) {
+  return (
+    <div className="hidden flex-col gap-0.5 self-center justify-self-end pr-3 [grid-area:icons] @min-[680px]:flex @min-[900px]:hidden">
+      {TEAMS.map((team) => (
+        <ul key={team.id} aria-label={`${team.name} team champions`} className="flex gap-0.5">
+          {game.participants
+            .filter((p) => p.teamId === team.id)
+            .map((p) => {
+              const c = lookup?.champion(p.championId);
+              return (
+                <li
+                  key={p.participantId}
+                  className={cn(
+                    'relative',
+                    p.me &&
+                      "after:pointer-events-none after:absolute after:inset-0 after:ring-2 after:ring-primary after:ring-inset after:content-['']",
+                  )}
+                >
+                  <GameIcon
+                    src={c?.iconUrl}
+                    alt={`${riotName(p)} (${c?.name ?? 'Champion'})`}
+                    size={18}
+                  />
                 </li>
               );
             })}
