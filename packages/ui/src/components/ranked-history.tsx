@@ -1277,11 +1277,14 @@ function GameCard({ game, lookup }: { game: HistoryGame; lookup: StaticLookup | 
   );
 }
 
+/** Skeletons a shade lighter than the default: the card's own background is the muted one. */
+const SKELETON = 'bg-foreground/10';
+
 /** A skeleton bar centred in a text line of the card, where a figure will be. */
 function Line({ className }: { className: string }) {
   return (
     <span aria-hidden="true" className="flex h-4 items-center">
-      <Skeleton className={cn('h-2.5', className)} />
+      <Skeleton className={cn('h-2.5', SKELETON, className)} />
     </span>
   );
 }
@@ -1302,7 +1305,7 @@ function PendingGameCard({ game, lookup }: { game: PendingGame; lookup: StaticLo
     <section
       aria-label="Game just played"
       aria-busy="true"
-      className="@container border border-l-[5px] border-border border-l-primary/60 bg-card"
+      className="@container border border-l-[5px] border-border border-l-muted-foreground/50 bg-card"
     >
       <div className={CARD_GRID}>
         <div className="flex min-w-0 flex-col justify-center gap-0.5 py-2 pl-2.5 text-[11px] leading-4 [grid-area:meta]">
@@ -1317,7 +1320,7 @@ function PendingGameCard({ game, lookup }: { game: PendingGame; lookup: StaticLo
           <GameIcon src={champ?.iconUrl} alt={champ?.name ?? 'Champion'} size={48} />
           <span aria-hidden="true" className="grid shrink-0 grid-cols-2 gap-0.5">
             {['spell1', 'spell2', 'keystone', 'tree'].map((slot) => (
-              <Skeleton key={slot} className="size-[22px]" />
+              <Skeleton key={slot} className={cn('size-[22px]', SKELETON)} />
             ))}
           </span>
         </div>
@@ -1326,9 +1329,9 @@ function PendingGameCard({ game, lookup }: { game: PendingGame; lookup: StaticLo
           className="flex min-w-0 flex-col justify-center gap-1 whitespace-nowrap [grid-area:score]"
         >
           <span aria-hidden="true" className="flex h-[22px] items-center">
-            <Skeleton className="h-4 w-20" />
+            <Skeleton className={cn('h-4 w-20', SKELETON)} />
           </span>
-          <ProgressLabel className="text-[11px] leading-4 text-muted-foreground">
+          <ProgressLabel className="text-[10px] leading-4 text-muted-foreground">
             Fetching your game…
           </ProgressLabel>
           <ProgressTrack className="h-0.5 w-20 overflow-hidden bg-secondary">
@@ -1343,7 +1346,7 @@ function PendingGameCard({ game, lookup }: { game: PendingGame; lookup: StaticLo
         <div className="flex items-center pb-2 [grid-area:items] @min-[560px]:p-0">
           <span aria-hidden="true" className="grid w-max grid-cols-4 gap-0.5">
             {ITEM_SLOTS.map((slot) => (
-              <Skeleton key={slot} className="size-6" />
+              <Skeleton key={slot} className={cn('size-6', SKELETON)} />
             ))}
           </span>
         </div>
