@@ -218,6 +218,11 @@ describe.skipIf(!URL_)('delete-players (Postgres)', () => {
     // Asked under their Riot ID before the requester was known, another spelling.
     await lookup(UNCONFIRMED_GAME, null, NAME.toLowerCase(), TAG.toLowerCase(), 'failed');
     await lookup(OTHERS_LOBBY, OTHER, 'Fake Other', 'OTHR', 'found');
+    // Registered from the History tab too (another spelling), and the other user.
+    await db`
+      INSERT INTO history_registrations (platform, game_name, tag_line, ip_hash, status)
+      VALUES ('EUW1', ${NAME.toUpperCase()}, ${TAG}, 'fake-ip-hash', 'registered'),
+             ('EUW1', 'Fake Other', 'OTHR', 'fake-ip-hash', 'registered')`;
     await lobbyPlayers(
       OTHERS_LOBBY,
       [OTHER, target, ...Array.from({ length: 8 }, (_, i) => `fake-lobby-${i}`)],
@@ -300,6 +305,7 @@ describe.skipIf(!URL_)('delete-players (Postgres)', () => {
       'anonymise lobby_lookups': 1,
       'delete lobby_players (with their lookup)': 10,
       'delete lobby_lookups': 2,
+      'delete history_registrations': 1,
       'anonymise lobby_players': 2,
     });
     expect(dryRun.unknown).toHaveLength(2);

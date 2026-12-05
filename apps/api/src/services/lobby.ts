@@ -5,10 +5,12 @@
  * team and champion: the League client's player ids are not the API's, and no puuid is ever
  * answered.
  *
- * Registration: a Riot ID becomes an `app_users` row only once the worker found it in a
- * Summoner's Rift game. A request cannot prove it comes from the real app, so an IP may also
- * bring at most `LOBBY_NEW_RIOT_IDS_PER_IP_PER_DAY` Riot IDs that are not registered yet a day.
- * The IP itself is never stored: only a keyed hash, deleted with the lookups.
+ * Registration: a lookup's Riot ID becomes an `app_users` row once the worker found it in a
+ * Summoner's Rift game (the History tab registers one without a game: services/history.ts). A
+ * request cannot prove it comes from the real app, so an IP may bring at most
+ * `LOBBY_NEW_RIOT_IDS_PER_IP_PER_DAY` Riot IDs that are not registered yet a day, lookups and
+ * registration requests together. The IP itself is never stored: only a keyed hash, deleted with
+ * the lookups and requests.
  */
 import { createHmac } from 'node:crypto';
 import {

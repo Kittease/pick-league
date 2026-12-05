@@ -75,7 +75,7 @@ describe('gatewayRoute', () => {
     expect(gatewayRoute('GET', ['history', 'EUW1', 'Fake Me', 'TEST'], '?queue=420')).toEqual({
       method: 'GET',
       path: '/history/EUW1/Fake%20Me/TEST?queue=420',
-      maxAge: 60,
+      maxAge: 5,
     });
     expect(gatewayRoute('GET', ['history', 'EUW1', 'Fäke/Ñame', 'TÉST', 'ranks'], '')?.path).toBe(
       `/history/EUW1/${encodeURIComponent('Fäke/Ñame')}/${encodeURIComponent('TÉST')}/ranks`,
@@ -131,6 +131,28 @@ describe('gatewayAnswer', () => {
     expect(JSON.parse(limited.body)).toEqual({
       error: { code: 'RATE_LIMITED', message: 'slow down' },
     });
+  });
+
+  test('a ranked history still syncing is never cached; one done is, briefly', () => {
+    const history = { method: 'GET', path: '/history/EUW1/Fake%20Me/TEST', maxAge: 5 } as const;
+    const answer = (state: string) =>
+      gatewayAnswer(history, {
+        status: 200,
+        retryAfter: null,
+        text: JSON.stringify({ games: [], sync: { state, games: 0, seasonGames: null } }),
+      }).headers['Cache-Control'];
+    for (const state of ['first_page', 'updating', 'season'])
+      expect(answer(state)).toBe('no-store');
+    expect(answer('done')).toBe('public, max-age=0, s-maxage=5, stale-while-revalidate=5');
+  });
+
+  test('allows the History tab registration as a POST only', () => {
+    expect(gatewayRoute('POST', ['history', 'register'], '')).toEqual({
+      method: 'POST',
+      path: '/history/register',
+      maxAge: null,
+    });
+    expect(gatewayRoute('GET', ['history', 'register'], '')).toBeNull();
   });
 
   test('turns a non-JSON upstream answer into a 502', () => {

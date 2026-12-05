@@ -16,6 +16,7 @@ import {
   type HistoryResponse,
   historyPlayerSchema,
   historyQuerySchema,
+  historyRegisterRequestSchema,
   isPlatform,
   LOBBY_FINAL_STATUSES,
   LOBBY_POLL_MAX_MS,
@@ -37,6 +38,7 @@ import {
   type TierListFilters,
   type TierListResponse,
 } from '@pick-league/shared';
+import type { RankedHistoryRegistration } from '@pick-league/ui/lib/data';
 import type {
   ApiResult,
   AppState,
@@ -105,6 +107,12 @@ const LOBBY_SERVER_ERRORS = 3;
 const LOBBY_LOOKUP_PHASES = new Set(['GameStart', 'InProgress', 'Reconnect']);
 /** The game is over (sent once: `POST /games/ended`). */
 const GAME_END_PHASES = new Set(['PreEndOfGame', 'WaitingForStats', 'EndOfGame']);
+/**
+ * A final answer of `POST /history/register` is reused this long for the same account: entering
+ * the History tab again costs nothing (the server reads a registered user again at most every
+ * 5 minutes too). A pending one is always asked again: the view polls it until it is final.
+ */
+const HISTORY_REGISTER_THROTTLE_MS = 5 * 60_000;
 
 /** A player of the lobby, with what was read about them (main process only: puuids). */
 interface LobbyRunPlayer extends LobbyPlayer {
@@ -151,6 +159,8 @@ export interface ControllerDeps {
   autoApplyRetryMs?: number;
   /** Lobby view delays (tests shorten them). */
   lobbyTimings?: { retryMs: number; pollMs: number; pollMaxMs: number };
+  /** How long a final register answer is reused (tests shorten it). */
+  historyRegisterThrottleMs?: number;
 }
 
 function errorInfo(e: unknown): { message: string; code: string | null } {
@@ -192,6 +202,11 @@ export class Controller {
   private available: number[] | null = null;
   /** Platform of the logged-in account, when the client says and PickLeague crawls it. */
   private platform: Platform | null = null;
+  /** The account logged into the client on a platform PickLeague crawls (its Riot ID). */
+  private account: HistoryPlayer | null = null;
+  /** The last register answer, reused for the same account (see HISTORY_REGISTER_THROTTLE_MS). */
+  private lastRegister: { key: string; at: number; result: RankedHistoryRegistration } | null =
+    null;
   private staticData: StaticDataResponse | null = null;
   private staticLoading: Promise<void> | null = null;
   /** Increments for every champion select (session appears). */
@@ -430,6 +445,34 @@ export class Controller {
     return toResult(this.api.historyRanks(p.data));
   }
 
+  /**
+   * The History view became visible: registers the account logged into the League client (the
+   * main process's own reading of it, never a Riot ID from the renderer). Null when no client is
+   * connected: the view shows the last account's stored history and nothing is sent.
+   */
+  async registerRankedHistory(): Promise<ApiResult<RankedHistoryRegistration | null>> {
+    const account = this.lcuApi ? this.account : null;
+    const parsed = historyRegisterRequestSchema.safeParse(
+      account && {
+        platform: account.platform,
+        me: { gameName: account.gameName, tagLine: account.tagLine },
+      },
+    );
+    if (!account || !parsed.success) return { ok: true, data: null };
+    const key = JSON.stringify(parsed.data);
+    const now = Date.now();
+    const last = this.lastRegister;
+    const throttle = this.deps.historyRegisterThrottleMs ?? HISTORY_REGISTER_THROTTLE_MS;
+    if (last?.key === key && last.result.status !== 'pending' && now - last.at < throttle) {
+      return { ok: true, data: last.result };
+    }
+    const r = await toResult(this.api.registerHistory(parsed.data));
+    if (!r.ok) return r;
+    const result: RankedHistoryRegistration = { ...r.data, player: account };
+    this.lastRegister = { key, at: now, result };
+    return { ok: true, data: result };
+  }
+
   // ---------------------------------------------------------------------------
   // League client
   // ---------------------------------------------------------------------------
@@ -449,6 +492,7 @@ export class Controller {
     if (status.state === 'searching') {
       this.lcuApi = null;
       this.platform = null;
+      this.account = null;
       this.patch({ lcu: { state: 'searching', account: null, message: status.message } });
       return;
     }
@@ -476,11 +520,8 @@ export class Controller {
       const account = s.gameName ? `${s.gameName}#${s.tagLine ?? ''}` : (s.displayName ?? null);
       this.patch({ lcu: { ...this.state.lcu, account } });
       if (this.platform && s.gameName && s.tagLine) {
-        void this.rememberAccount({
-          platform: this.platform,
-          gameName: s.gameName,
-          tagLine: s.tagLine,
-        });
+        this.account = { platform: this.platform, gameName: s.gameName, tagLine: s.tagLine };
+        void this.rememberAccount(this.account);
       }
     }
     if (owned.status === 'fulfilled') {

@@ -1144,9 +1144,10 @@ export interface PatchNotesResponse extends PatchChangeSetSummary {
 // `LOBBY_POLL_MAX_MS`. Never cached. No player id goes in or comes out: players are named by
 // team and champion, answered by their index in the request.
 //
-// A Riot ID is registered (its rank polled, its ranked history kept) only once its lookup found
-// it in a Summoner's Rift game; an IP may bring at most `LOBBY_NEW_RIOT_IDS_PER_IP_PER_DAY` new
-// Riot IDs a day (`refused` beyond that).
+// A lookup registers its Riot ID (its rank polled, its ranked history kept) once it found it in a
+// Summoner's Rift game (the History tab registers one without a game: POST /history/register);
+// an IP may bring at most `LOBBY_NEW_RIOT_IDS_PER_IP_PER_DAY` new Riot IDs a day, lookups and
+// registrations together (`refused` beyond that).
 // ---------------------------------------------------------------------------
 
 export const LOBBY_ROUTE = '/lobby';
@@ -1304,10 +1305,15 @@ export interface GameEndedResponse {
 // ---------------------------------------------------------------------------
 // GET /history/:platform/:gameName/:tagLine and GET /history/:platform/:gameName/:tagLine/ranks
 // The ranked history (solo/duo and flex) of a player who uses the desktop app, public by Riot ID
-// (matched case-insensitively). Games come from match-v5 after each game (and the last 20 at
-// registration); the LP of each game is computed on read from the player's rank snapshots
-// (`lp-timeline.ts`), and every player's rank at the time of the game from the lobby lookup made
-// when it started. Games the snapshots or lookups do not cover show without them.
+// (matched case-insensitively). Games come from match-v5: the last 20 at registration, then the
+// rest of the season in the background, and the new ones after each game; the LP of each game is
+// computed on read from the player's rank snapshots (`lp-timeline.ts`), and every player's rank
+// at the time of the game from the lobby lookup made when it started. Games the snapshots or
+// lookups do not cover show without them.
+//
+// POST /history/register: the desktop's History tab opened. The account logged into the League
+// client is registered (or, registered already, its rank and games are read again), counted
+// with the lobby lookups in the `LOBBY_NEW_RIOT_IDS_PER_IP_PER_DAY` limit. Never cached.
 // ---------------------------------------------------------------------------
 
 export const HISTORY_ROUTE = '/history';
@@ -1439,12 +1445,50 @@ export interface HistoryPlayerInfo {
   platform: Platform;
 }
 
+export const HISTORY_SYNC_STATES = [
+  /** The Riot ID is being registered (the register answer only: the reads are 404 until then). */
+  'registering',
+  /** The last 20 ranked games are being fetched. */
+  'first_page',
+  /** The rank and the games since the last read are being fetched. */
+  'updating',
+  /** The rest of the season's games are being fetched in the background, oldest last. */
+  'season',
+  /** Every game of the season Riot lists is stored. */
+  'done',
+] as const;
+export type HistorySyncState = (typeof HISTORY_SYNC_STATES)[number];
+
+/** States where the answer is about to change: the desktop asks again every `HISTORY_SYNC_POLL_MS`. */
+export const HISTORY_SYNC_ACTIVE_STATES: readonly HistorySyncState[] = [
+  'registering',
+  'first_page',
+  'updating',
+];
+/** The desktop asks again this often while a sync is active… */
+export const HISTORY_SYNC_POLL_MS = 5_000;
+/** …for at most this long. */
+export const HISTORY_SYNC_POLL_MAX_MS = 10 * 60_000;
+
+/** Where the server stands in fetching a player's history (no puuid, no IP). */
+export interface HistorySync {
+  state: HistorySyncState;
+  /** Ranked games stored. */
+  games: number;
+  /** The season's ranked games Riot counts (solo + flex wins + losses); null while not read. */
+  seasonGames: number | null;
+}
+
 export interface HistoryResponse {
   player: HistoryPlayerInfo;
   /** Newest first. */
   games: HistoryGame[];
-  /** `before` of the next page; null when this page is the last one. */
+  /**
+   * `before` of the next page; null when this page is the last one stored (while `sync.state` is
+   * `season`, asking for the page after the last game makes the next ones come sooner).
+   */
   nextBefore: string | null;
+  sync: HistorySync;
 }
 
 /** A point of a rank card's graph: the rank after a game (`matchId`) or an adjustment (null). */
@@ -1475,4 +1519,34 @@ export interface HistoryRanksResponse {
   player: HistoryPlayerInfo;
   /** Solo/duo, then flex. */
   queues: HistoryQueueRanks[];
+  sync: HistorySync;
+}
+
+export const HISTORY_REGISTER_ROUTE = '/history/register';
+
+/** The account logged into the League client, as the desktop's main process reads it. */
+export const historyRegisterRequestSchema = z.object({
+  platform: z.enum(PLATFORMS),
+  me: riotIdSchema,
+});
+export type HistoryRegisterRequest = z.infer<typeof historyRegisterRequestSchema>;
+
+export const HISTORY_REGISTER_STATUSES = [
+  /** Registered: the history reads answer (a refresh is under way when `sync` says so). */
+  'registered',
+  /** Queued: the worker is resolving the Riot ID; ask again. */
+  'pending',
+  /** This IP brought too many new Riot IDs today: nothing is queued. Final. */
+  'refused',
+  /** No worker collects this platform: nothing is queued. Final. */
+  'unsupported',
+  /** Unknown Riot ID, or Riot kept failing. Final. */
+  'failed',
+] as const;
+export type HistoryRegisterStatus = (typeof HISTORY_REGISTER_STATUSES)[number];
+
+export interface HistoryRegisterResponse {
+  status: HistoryRegisterStatus;
+  /** Null when nothing is registered nor queued (`refused`, `unsupported`, `failed`). */
+  sync: HistorySync | null;
 }

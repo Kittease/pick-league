@@ -3,19 +3,36 @@
  * the ranked history of a player who uses the desktop app, public by Riot ID. Stored by the
  * worker (games from match-v5, rank snapshots, the lobby lookups made when the games started);
  * the LP of each game is computed here on every read from the snapshots (`lpTimeline`), so a late
- * snapshot or a late game fixes the past by itself. A few hundred rows at most per player.
+ * snapshot or a late game fixes the past by itself. A few hundred rows at most per player. Each
+ * answer says where the worker stands (`sync`); a page that reaches the end of the stored games
+ * while the season backfill runs asks for the next season page.
+ *
+ * POST /history/register: the desktop's History tab opened. A registered user's rank poll and
+ * listing are made due (once per `HISTORY_REFRESH_THROTTLE_MS`); any other Riot ID is queued for
+ * the worker, within the same limit of new Riot IDs per IP and day as the lobby lookups. A
+ * request cannot prove it comes from the real app: anyone may register a stranger, whose ranked
+ * games are public anyway; the IP limit bounds what that costs.
  */
 import {
   type AppUser,
+  askSeasonPage,
+  countRiotIdsOfIp,
   getAppUserByRiotId,
+  getHistoryRegistration,
   type HistoryGameRow,
   type HistoryParticipantRow,
+  type HistorySyncInfo,
+  historySyncInfo,
   listHistoryGames,
   listHistoryGamesOfQueue,
   listHistoryParticipants,
   listRankSnapshots,
+  listWorkerStatus,
   type Queryable,
   type RankSnapshot,
+  refreshAppUser,
+  requestHistoryRegistration,
+  touchAppUser,
 } from '@pick-league/db';
 import {
   HISTORY_SERIES_GAMES,
@@ -28,7 +45,11 @@ import {
   type HistoryQueueRanks,
   type HistoryRankAtGame,
   type HistoryRanksResponse,
+  type HistoryRegisterRequest,
+  type HistoryRegisterResponse,
   type HistoryResponse,
+  type HistorySync,
+  LOBBY_NEW_RIOT_IDS_PER_IP_PER_DAY,
   type LpChange,
   type LpSnapshot,
   lpSeries,
@@ -37,6 +58,30 @@ import {
   RANKED_QUEUE_IDS,
 } from '@pick-league/shared';
 import { ApiError } from '../errors.ts';
+import { ACTIVE_RANK_POLL_MS, lobbyWorkerState } from './lobby.ts';
+
+const DAY = 86_400_000;
+/** A registered user's rank and games are read again at most this often on opening the tab. */
+export const HISTORY_REFRESH_THROTTLE_MS = 5 * 60_000;
+/** A history page reaching the end of the stored games asks for a season page at most this often. */
+export const SEASON_ASK_THROTTLE_MS = 60_000;
+
+/** The `sync` block: the most urgent thing the worker has left to do for the player. */
+export function toHistorySync(info: HistorySyncInfo): HistorySync {
+  const state = info.firstPage
+    ? 'first_page'
+    : info.updating
+      ? 'updating'
+      : info.seasonDone
+        ? 'done'
+        : 'season';
+  return { state, games: info.games, seasonGames: info.seasonGames };
+}
+
+async function syncOf(db: Queryable, puuid: string, now: Date): Promise<HistorySync> {
+  const info = await historySyncInfo(db, puuid, now);
+  return info ? toHistorySync(info) : { state: 'done', games: 0, seasonGames: null };
+}
 
 async function userOf(db: Queryable, player: HistoryPlayer): Promise<AppUser> {
   const user = await getAppUserByRiotId(db, player.platform, player.gameName, player.tagLine);
@@ -155,6 +200,7 @@ export async function history(
   db: Queryable,
   player: HistoryPlayer,
   query: HistoryQuery,
+  now: Date = new Date(),
 ): Promise<HistoryResponse> {
   const user = await userOf(db, player);
   const rows = await listHistoryGames(db, user.puuid, {
@@ -194,16 +240,23 @@ export async function history(
       },
     ];
   });
+  const nextBefore = rows.length > query.limit ? (page.at(-1)?.matchId ?? null) : null;
+  // The viewer scrolled past the last stored game: the next season page is wanted now.
+  if (query.before && nextBefore === null) {
+    await askSeasonPage(db, user.puuid, now, SEASON_ASK_THROTTLE_MS);
+  }
   return {
     player: playerInfo(user),
     games,
-    nextBefore: rows.length > query.limit ? (page.at(-1)?.matchId ?? null) : null,
+    nextBefore,
+    sync: await syncOf(db, user.puuid, now),
   };
 }
 
 export async function historyRanks(
   db: Queryable,
   player: HistoryPlayer,
+  now: Date = new Date(),
 ): Promise<HistoryRanksResponse> {
   const user = await userOf(db, player);
   const snapshots = await listRankSnapshots(db, user.puuid);
@@ -225,5 +278,55 @@ export async function historyRanks(
       })),
     });
   }
-  return { player: playerInfo(user), queues };
+  return { player: playerInfo(user), queues, sync: await syncOf(db, user.puuid, now) };
+}
+
+/**
+ * POST /history/register. `refreshed`: a registered user's rank and games were made due (the
+ * cached answers of their history are stale).
+ */
+export async function registerHistory(
+  db: Queryable,
+  req: HistoryRegisterRequest,
+  clientIpHash: string,
+  now: Date = new Date(),
+): Promise<{ response: HistoryRegisterResponse; refreshed: boolean }> {
+  const worker = lobbyWorkerState(await listWorkerStatus(db), req.platform, now);
+  if (worker === 'unsupported') {
+    return { response: { status: 'unsupported', sync: null }, refreshed: false };
+  }
+  const { gameName, tagLine } = req.me;
+  const user = await getAppUserByRiotId(db, req.platform, gameName, tagLine);
+  if (user) {
+    await touchAppUser(db, user.puuid, now, ACTIVE_RANK_POLL_MS);
+    const refreshed = await refreshAppUser(db, user.puuid, now, HISTORY_REFRESH_THROTTLE_MS);
+    return {
+      response: { status: 'registered', sync: await syncOf(db, user.puuid, now) },
+      refreshed,
+    };
+  }
+  let registration = await getHistoryRegistration(db, req.platform, gameName, tagLine);
+  if (!registration) {
+    const others = await countRiotIdsOfIp(db, clientIpHash, new Date(now.getTime() - DAY), {
+      gameName,
+      tagLine,
+    });
+    if (others >= LOBBY_NEW_RIOT_IDS_PER_IP_PER_DAY) {
+      return { response: { status: 'refused', sync: null }, refreshed: false };
+    }
+  }
+  if (registration?.status !== 'pending') {
+    registration = await requestHistoryRegistration(
+      db,
+      { platform: req.platform, gameName, tagLine, ipHash: clientIpHash },
+      now,
+    );
+  }
+  if (registration.status === 'pending') {
+    return {
+      response: { status: 'pending', sync: { state: 'registering', games: 0, seasonGames: null } },
+      refreshed: false,
+    };
+  }
+  return { response: { status: 'failed', sync: null }, refreshed: false };
 }

@@ -3,6 +3,7 @@ import {
   type ApiErrorCode,
   type ApiErrorResponse,
   GAME_ENDED_ROUTE,
+  HISTORY_REGISTER_ROUTE,
   HISTORY_ROUTE,
   historyPlayerSchema,
   historyRanksRoute,
@@ -46,6 +47,7 @@ const POST_ROUTES: ReadonlySet<string> = new Set([
   API_ROUTES.draft,
   LOBBY_ROUTE,
   GAME_ENDED_ROUTE,
+  HISTORY_REGISTER_ROUTE,
 ]);
 
 /** `GET /static/:patch` with a patch id or 'latest'. */
@@ -147,16 +149,28 @@ export interface GatewayAnswer {
 }
 
 /**
+ * Whether a ranked history answer says the worker is still fetching (`sync.state` other than
+ * done): the next answer will differ, so no CDN keeps it.
+ */
+function historySyncing(route: GatewayRoute, body: unknown): boolean {
+  if (route.method !== 'GET' || !route.path.startsWith(`${HISTORY_ROUTE}/`)) return false;
+  const state = (body as { sync?: { state?: unknown } } | null)?.sync?.state;
+  return state !== undefined && state !== 'done';
+}
+
+/**
  * What the gateway answers for an API response: its status, body and `Retry-After`, with a CDN
- * cache lifetime for successful GETs only. A non-JSON upstream body becomes a 502.
+ * cache lifetime for successful GETs only (none for a ranked history still syncing). A non-JSON
+ * upstream body becomes a 502.
  */
 export function gatewayAnswer(
   route: GatewayRoute,
   upstream: { status: number; retryAfter: string | null; text: string },
 ): GatewayAnswer {
   const headers: Record<string, string> = { 'Content-Type': 'application/json; charset=utf-8' };
+  let body: unknown;
   try {
-    JSON.parse(upstream.text);
+    body = JSON.parse(upstream.text);
   } catch {
     return {
       status: 502,
@@ -166,7 +180,7 @@ export function gatewayAnswer(
   }
   if (upstream.retryAfter) headers['Retry-After'] = upstream.retryAfter;
   headers['Cache-Control'] =
-    route.maxAge !== null && upstream.status === 200
+    route.maxAge !== null && upstream.status === 200 && !historySyncing(route, body)
       ? `public, max-age=0, s-maxage=${route.maxAge}, stale-while-revalidate=${route.maxAge}`
       : 'no-store';
   return { status: upstream.status, headers, body: upstream.text };

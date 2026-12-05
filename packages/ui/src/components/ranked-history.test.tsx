@@ -6,16 +6,18 @@ import type {
   HistoryQueryInput,
   HistoryRanksResponse,
   HistoryResponse,
+  HistorySync,
 } from '@pick-league/shared';
 import { PickLeagueDataProvider } from '@pick-league/ui/components/data-provider';
 import { RankedHistoryPage } from '@pick-league/ui/components/ranked-history';
-import type { PickLeagueData } from '@pick-league/ui/lib/data';
+import type { PickLeagueData, RankedHistoryRegistration } from '@pick-league/ui/lib/data';
 import type { ApiResult } from '@pick-league/ui/lib/types';
 import { page } from '@pick-league/ui/test/dom';
 import { render, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const PLAYER: HistoryPlayer = { platform: 'EUW1', gameName: 'Fake Me', tagLine: 'TEST' };
+const DONE: HistorySync = { state: 'done', games: 3, seasonGames: 3 };
 
 function participant(id: number, over: Partial<HistoryParticipant> = {}): HistoryParticipant {
   return {
@@ -99,6 +101,7 @@ const RANKS: HistoryRanksResponse = {
     },
     { queueId: 440, current: null, series: [] },
   ],
+  sync: DONE,
 };
 
 function fakeData(pages: Record<string, HistoryResponse>) {
@@ -135,7 +138,7 @@ function renderPage(data: PickLeagueData) {
 test('rank cards, games with their LP, and the next page on demand', async () => {
   const first = Array.from({ length: 2 }, (_, i) => game(i + 1));
   const { data, asked } = fakeData({
-    '420:': { player: PLAYER, games: first, nextBefore: 'EUW1_2' },
+    '420:': { player: PLAYER, games: first, nextBefore: 'EUW1_2', sync: DONE },
     '420:EUW1_2': {
       player: PLAYER,
       games: [
@@ -145,6 +148,7 @@ test('rank cards, games with their LP, and the next page on demand', async () =>
         }),
       ],
       nextBefore: null,
+      sync: DONE,
     },
   });
   renderPage(data);
@@ -174,8 +178,8 @@ test('rank cards, games with their LP, and the next page on demand', async () =>
 
 test('the queue selector asks for that queue; an empty history says when games appear', async () => {
   const { data, asked } = fakeData({
-    '420:': { player: PLAYER, games: [game(1)], nextBefore: null },
-    '440:': { player: PLAYER, games: [], nextBefore: null },
+    '420:': { player: PLAYER, games: [game(1)], nextBefore: null, sync: DONE },
+    '440:': { player: PLAYER, games: [], nextBefore: null, sync: DONE },
   });
   renderPage(data);
   await page().findByRole('list', { name: 'Games' });
@@ -187,7 +191,9 @@ test('the queue selector asks for that queue; an empty history says when games a
 });
 
 test('a game expands into one table per team, with the ranks at the time and vision', async () => {
-  const { data } = fakeData({ '420:': { player: PLAYER, games: [game(1)], nextBefore: null } });
+  const { data } = fakeData({
+    '420:': { player: PLAYER, games: [game(1)], nextBefore: null, sync: DONE },
+  });
   renderPage(data);
   const games = await page().findByRole('list', { name: 'Games' });
   const user = userEvent.setup();
@@ -217,4 +223,153 @@ test('without a known account, it says how to get one', () => {
     </PickLeagueDataProvider>,
   );
   expect(page().getByText(/Open League of Legends once/)).toBeTruthy();
+});
+
+/** A host whose answers the test changes as it goes, counting the calls. */
+function liveData() {
+  const notFound = { ok: false as const, code: 'NOT_FOUND', message: 'No ranked history' };
+  const host = {
+    calls: { history: 0, ranks: 0, register: 0 },
+    registered: false,
+    register: null as RankedHistoryRegistration | null,
+    games: [] as HistoryGame[],
+    sync: DONE as HistorySync,
+    befores: [] as (string | undefined)[],
+  };
+  const unused = () => Promise.resolve({ ok: false as const, code: null, message: 'unused' });
+  const data: PickLeagueData = {
+    getTierList: unused,
+    getTierListChampion: unused,
+    getGenericBuild: unused,
+    draftPicks: unused,
+    draftBuild: unused,
+    evaluateDraft: unused,
+    getPatchNotesIndex: unused,
+    getPatchNotes: unused,
+    getRankedHistory: async (_p, query) => {
+      host.calls.history++;
+      host.befores.push(query.before);
+      if (!host.registered) return notFound;
+      const games = query.before ? [] : host.games;
+      return { ok: true, data: { player: PLAYER, games, nextBefore: null, sync: host.sync } };
+    },
+    getRankedHistoryRanks: async () => {
+      host.calls.ranks++;
+      if (!host.registered) return notFound;
+      return { ok: true, data: { ...RANKS, sync: host.sync } };
+    },
+    registerRankedHistory: async () => {
+      host.calls.register++;
+      return { ok: true, data: host.register };
+    },
+  };
+  return { host, data };
+}
+
+const POLL_MS = 30;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function liveView(data: PickLeagueData, over: { player?: HistoryPlayer; active?: boolean } = {}) {
+  return (
+    <PickLeagueDataProvider value={data}>
+      <RankedHistoryPage
+        player={over.player ?? PLAYER}
+        lookup={null}
+        dataKey="k"
+        active={over.active ?? true}
+        pollMs={POLL_MS}
+      />
+    </PickLeagueDataProvider>
+  );
+}
+
+test('a host re-rendering with an equal but new player object reloads nothing', async () => {
+  const { host, data } = liveData();
+  host.registered = true;
+  host.games = [game(1)];
+  const { rerender } = render(liveView(data, { player: { ...PLAYER } }));
+  const games = await page().findByRole('list', { name: 'Games' });
+  await waitFor(() => expect(games.children).toHaveLength(1));
+  const asked = host.calls.history;
+  for (let i = 0; i < 5; i++) rerender(liveView(data, { player: { ...PLAYER } }));
+  await wait(300);
+  expect(host.calls.history).toBe(asked);
+  expect(page().queryByText('Loading games…')).toBeNull();
+  expect(page().queryByText('Ranked history unavailable')).toBeNull();
+});
+
+test('a Riot ID being registered shows progress, then its games once registered', async () => {
+  const { host, data } = liveData();
+  host.register = { status: 'pending', sync: null, player: PLAYER };
+  render(liveView(data));
+  await page().findByRole('progressbar', { name: 'Fetching your ranked games…' });
+  expect(page().queryByText('Ranked history unavailable')).toBeNull();
+  // The register call is asked again while it is pending.
+  await waitFor(() => expect(host.calls.register).toBeGreaterThan(1));
+
+  host.registered = true;
+  host.sync = { state: 'first_page', games: 0, seasonGames: 70 };
+  host.register = { status: 'registered', sync: host.sync, player: PLAYER };
+  await waitFor(() => expect(host.calls.history).toBeGreaterThan(1));
+  // Registered, first page not in yet: still progress, never the failure.
+  await page().findByRole('progressbar', { name: 'Fetching your ranked games…' });
+  expect(page().queryByText('Ranked history unavailable')).toBeNull();
+
+  host.games = [game(1), game(2)];
+  host.sync = { state: 'season', games: 2, seasonGames: 70 };
+  const games = await page().findByRole('list', { name: 'Games' });
+  await waitFor(() => expect(games.children).toHaveLength(2));
+  await page().findByRole('progressbar', { name: "Fetching this season's games" });
+});
+
+test('polling stops once the sync is done', async () => {
+  const { host, data } = liveData();
+  host.registered = true;
+  host.games = [game(1)];
+  host.sync = { state: 'updating', games: 1, seasonGames: 1 };
+  host.register = { status: 'registered', sync: host.sync, player: PLAYER };
+  render(liveView(data));
+  await page().findByRole('list', { name: 'Games' });
+  await waitFor(() => expect(host.calls.history).toBeGreaterThan(2));
+  host.sync = DONE;
+  // The rank cards' call settles after its debounce (250 ms).
+  await wait(600);
+  const settled = { ...host.calls };
+  expect(settled.ranks).toBeGreaterThan(0);
+  await wait(400);
+  expect(host.calls).toEqual(settled);
+  expect(host.calls.register).toBe(1);
+});
+
+test('without a registration, a Riot ID the server does not know is not a failure', async () => {
+  const { host, data } = liveData();
+  render(liveView(data));
+  await page().findByText(/Open League of Legends, then this tab/);
+  expect(page().queryByText('Ranked history unavailable')).toBeNull();
+  expect(page().queryByRole('progressbar')).toBeNull();
+  expect(host.calls.register).toBe(1);
+});
+
+test('a hidden view registers nothing until it is shown', async () => {
+  const { host, data } = liveData();
+  host.registered = true;
+  host.games = [game(1)];
+  host.register = { status: 'registered', sync: DONE, player: PLAYER };
+  const { rerender } = render(liveView(data, { active: false }));
+  await page().findByRole('list', { name: 'Games' });
+  expect(host.calls.register).toBe(0);
+  rerender(liveView(data, { active: true }));
+  await waitFor(() => expect(host.calls.register).toBe(1));
+});
+
+test('the end of the list during the season backfill asks for older games', async () => {
+  const { host, data } = liveData();
+  host.registered = true;
+  host.games = [game(1)];
+  host.sync = { state: 'season', games: 1, seasonGames: 40 };
+  render(liveView(data));
+  const user = userEvent.setup();
+  await user.click(await page().findByRole('button', { name: 'Load more games' }));
+  await page().findByRole('progressbar', { name: 'Fetching older games…' });
+  await waitFor(() => expect(host.befores.filter((b) => b === 'EUW1_1').length).toBeGreaterThan(1));
 });

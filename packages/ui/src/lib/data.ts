@@ -6,6 +6,7 @@ import type {
   HistoryPlayer,
   HistoryQueryInput,
   HistoryRanksResponse,
+  HistoryRegisterResponse,
   HistoryResponse,
   PatchChangesIndexResponse,
   PatchNotesResponse,
@@ -17,6 +18,12 @@ import type {
   TierListResponse,
 } from '@pick-league/shared';
 import type { ApiResult } from './types';
+
+/** A registration the host sent for the account logged into the League client. */
+export interface RankedHistoryRegistration extends HistoryRegisterResponse {
+  /** The account it was sent for. */
+  player: HistoryPlayer;
+}
 
 /**
  * The API calls the shared views make, provided by the host app (`PickLeagueDataProvider`): the
@@ -54,4 +61,10 @@ export interface PickLeagueData {
   ): Promise<ApiResult<HistoryResponse>>;
   /** The rank cards (current rank and LP graph of both ranked queues) of the same player. */
   getRankedHistoryRanks?(player: HistoryPlayer): Promise<ApiResult<HistoryRanksResponse>>;
+  /**
+   * The History view became visible: the host registers the account logged into the League
+   * client (its own reading of it, never one the view passes), or reads its rank and games again.
+   * Null when no client is connected (nothing sent). Absent where there is no League client.
+   */
+  registerRankedHistory?(): Promise<ApiResult<RankedHistoryRegistration | null>>;
 }

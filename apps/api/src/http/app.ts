@@ -6,9 +6,11 @@ import {
   draftRequestSchema,
   GAME_ENDED_ROUTE,
   gameEndedRequestSchema,
+  HISTORY_REGISTER_ROUTE,
   HISTORY_ROUTE,
   historyPlayerSchema,
   historyQuerySchema,
+  historyRegisterRequestSchema,
   LOBBY_ROUTE,
   lobbyRequestSchema,
   MAX_REQUEST_BODY_BYTES,
@@ -66,7 +68,11 @@ export interface AppDeps {
   historyCache?: TtlCache<unknown>;
 }
 
-/** Ranked history answers change after each game of the player: kept a minute. */
+/**
+ * Ranked history answers change after each game of the player: kept a minute, and only once the
+ * worker has nothing left to fetch for the player (`sync.state` done), so the desktop sees a
+ * sync progress at each poll.
+ */
 export const HISTORY_CACHE_TTL_MS = 60_000;
 
 interface BunServerLike {
@@ -184,8 +190,13 @@ export function createApp(deps: AppDeps): Hono<Env> {
     key: string,
     compute: () => Promise<T>,
     from: TtlCache<unknown> = cache,
+    keep?: (value: T) => boolean,
   ) => {
-    const { value, hit } = await from.getOrCompute(key, compute);
+    const { value, hit } = await from.getOrCompute(
+      key,
+      compute,
+      keep as ((value: unknown) => boolean) | undefined,
+    );
     c.set('cache', hit ? 'hit' : 'miss');
     return c.json(value as T);
   };
@@ -252,6 +263,9 @@ export function createApp(deps: AppDeps): Hono<Env> {
   });
 
   // Ranked history, public by Riot ID (matched case-insensitively: so is the cache key).
+  const historyKey = (p: { platform: string; gameName: string; tagLine: string }) =>
+    JSON.stringify([p.platform, p.gameName.toLowerCase(), p.tagLine.toLowerCase()]);
+  const syncDone = (value: { sync: { state: string } }) => value.sync.state === 'done';
   const historyPlayer = (c: Context<Env>) => {
     const parsed = historyPlayerSchema.safeParse({
       platform: c.req.param('platform'),
@@ -260,14 +274,17 @@ export function createApp(deps: AppDeps): Hono<Env> {
     });
     if (!parsed.success) throw new ApiError('BAD_REQUEST', 'Invalid Riot ID', parsed.error.issues);
     const p = parsed.data;
-    return {
-      player: p,
-      key: JSON.stringify([p.platform, p.gameName.toLowerCase(), p.tagLine.toLowerCase()]),
-    };
+    return { player: p, key: historyKey(p) };
   };
   app.get(`${HISTORY_ROUTE}/:platform/:gameName/:tagLine/ranks`, (c) => {
     const { player, key } = historyPlayer(c);
-    return cached(c, `history-ranks|${key}`, () => history.historyRanks(db, player), historyCache);
+    return cached(
+      c,
+      `history-ranks|${key}`,
+      () => history.historyRanks(db, player),
+      historyCache,
+      syncDone,
+    );
   });
   app.get(`${HISTORY_ROUTE}/:platform/:gameName/:tagLine`, (c) => {
     const { player, key } = historyPlayer(c);
@@ -280,6 +297,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
       `history|${key}|${JSON.stringify(query)}`,
       () => history.history(db, player, query),
       historyCache,
+      syncDone,
     );
   });
 
@@ -293,6 +311,20 @@ export function createApp(deps: AppDeps): Hono<Env> {
   app.post(GAME_ENDED_ROUTE, async (c) => {
     const req = await parseBody(c, gameEndedRequestSchema);
     return c.json(await lobby.gameEnded(db, req));
+  });
+  // The History tab opened: never cached. A refresh makes the player's cached answers stale.
+  app.post(HISTORY_REGISTER_ROUTE, async (c) => {
+    const req = await parseBody(c, historyRegisterRequestSchema);
+    const { response, refreshed } = await history.registerHistory(
+      db,
+      req,
+      lobby.ipHash(ipOf(c), ipKey),
+    );
+    if (refreshed) {
+      const key = historyKey({ ...req.me, platform: req.platform });
+      historyCache.deleteWhere((k) => k.includes(`|${key}`));
+    }
+    return c.json(response);
   });
 
   if (deps.stats) {

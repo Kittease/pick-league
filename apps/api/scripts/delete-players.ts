@@ -47,6 +47,8 @@
  *   lobby_players.puuid, .game_name, .tag_line
  *                                          → pseudonym, names NULL (ranks at the game kept, the
  *                                          worker never asked for them again)
+ *   history_registrations.game_name, .tag_line (and .ip_hash)
+ *                                          the registration requests of their Riot IDs: deleted
  *
  * Not stored, so not handled: accountId (Riot's example identifier in its lists) and the
  * summoner id. Converting an accountId would need a Riot request, which only the worker makes:
@@ -92,6 +94,9 @@ export const IDENTITY_COLUMNS: Readonly<Record<string, string>> = {
   'lobby_players.puuid': 'pseudonym, or deleted with the lookup',
   'lobby_players.game_name': 'NULL',
   'lobby_players.tag_line': 'NULL',
+  'history_registrations.game_name': 'deleted',
+  'history_registrations.tag_line': 'deleted',
+  'history_registrations.ip_hash': 'deleted',
 };
 
 export interface RiotId {
@@ -207,12 +212,25 @@ async function riotIdsOfPuuid(q: Queryable, puuid: string): Promise<RiotId[]> {
     WHERE game_name IS NOT NULL AND tag_line IS NOT NULL`;
 }
 
-/** Lookups asked before their requester was known under one of these Riot IDs. */
+/**
+ * Lookups asked before their requester was known under one of these Riot IDs, or registration
+ * requests of one of them (a Riot ID the History tab asked for, not resolved yet).
+ */
 async function hasUnconfirmedLookups(q: Queryable, riotIds: readonly RiotId[]): Promise<boolean> {
   if (riotIds.length === 0) return false;
   const [row] = await q<{ n: number }[]>`
-    SELECT count(*)::int AS n FROM lobby_lookups l WHERE ${unconfirmedOf(q, riotIds)}`;
+    SELECT (SELECT count(*) FROM lobby_lookups l WHERE ${unconfirmedOf(q, riotIds)})::int
+      + (SELECT count(*) FROM history_registrations r WHERE ${registrationOf(q, riotIds)})::int AS n`;
   return (row?.n ?? 0) > 0;
+}
+
+/** The registration request's Riot ID is one of these (case ignored). */
+function registrationOf(q: Queryable, riotIds: readonly RiotId[]): Fragment {
+  const platforms = riotIds.map((r) => r.platform);
+  const names = riotIds.map((r) => r.gameName.toLowerCase());
+  const tags = riotIds.map((r) => r.tagLine.toLowerCase());
+  return q`((r.platform::text, lower(r.game_name), lower(r.tag_line)) IN (
+    SELECT * FROM unnest(${platforms}::text[], ${names}::text[], ${tags}::text[])))`;
 }
 
 /** `l.requester IS NULL` and the lookup's Riot ID is one of these (case ignored). */
@@ -500,6 +518,18 @@ function stepsFor(subject: Subject, pseudonym: string): Step[] {
     apply: (q) =>
       changed(q`DELETE FROM lobby_lookups l WHERE ${theirs(q)} AND NOT (${keptGame(q)})`),
   });
+  if (subject.riotIds.length > 0) {
+    steps.push({
+      table: 'history_registrations',
+      action: 'delete',
+      count: (q) =>
+        countOf(
+          q`SELECT count(*)::int AS n FROM history_registrations r WHERE ${registrationOf(q, subject.riotIds)}`,
+        ),
+      apply: (q) =>
+        changed(q`DELETE FROM history_registrations r WHERE ${registrationOf(q, subject.riotIds)}`),
+    });
+  }
   if (P !== null) {
     // Their row in the other lobbies: the rank at the game stays, the worker must not ask Riot for
     // the pseudonym's (an unread rank is marked refused, a game-end check is dropped).

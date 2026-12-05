@@ -1,13 +1,18 @@
 'use client';
 
-import type {
-  HistoryGame,
-  HistoryParticipant,
-  HistoryPlayer,
-  HistoryQueue,
-  HistoryQueueRanks,
-  HistorySeriesPoint,
-  SoloTier,
+import {
+  HISTORY_SYNC_ACTIVE_STATES,
+  HISTORY_SYNC_POLL_MAX_MS,
+  HISTORY_SYNC_POLL_MS,
+  type HistoryGame,
+  type HistoryParticipant,
+  type HistoryPlayer,
+  type HistoryQueue,
+  type HistoryQueueRanks,
+  type HistoryRegisterStatus,
+  type HistorySeriesPoint,
+  type HistorySync,
+  type SoloTier,
 } from '@pick-league/shared';
 import { usePickLeagueData } from '@pick-league/ui/components/data-provider';
 import { GameIcon } from '@pick-league/ui/components/game-icon';
@@ -43,6 +48,7 @@ import {
 import type { StaticLookup } from '@pick-league/ui/lib/static-lookup';
 import { cn } from '@pick-league/ui/lib/utils';
 import { Meter, MeterIndicator, MeterTrack } from '@ui-sdk/react/meter';
+import { Progress, ProgressIndicator, ProgressLabel, ProgressTrack } from '@ui-sdk/react/progress';
 import { ChevronDownIcon } from 'lucide-react';
 import { type PointerEvent, useCallback, useEffect, useRef, useState } from 'react';
 
@@ -82,18 +88,114 @@ const QUEUES: { value: HistoryQueue; label: string }[] = [
   { value: 'all', label: 'All ranked' },
 ];
 
+/**
+ * Where the registration of the account logged into the League client stands: `none` when the
+ * host sent nothing (no client connected, or no League client at all).
+ */
+type Registration = 'idle' | 'asking' | 'none' | 'error' | HistoryRegisterStatus;
+
+const isActive = (sync: HistorySync | null) =>
+  sync !== null && HISTORY_SYNC_ACTIVE_STATES.includes(sync.state);
+
+/**
+ * Registers the client's account when the view is shown (the host decides for which account and
+ * how often), then asks the reads again every `HISTORY_SYNC_POLL_MS` while the registration is
+ * pending or the server says a sync is active, for at most `HISTORY_SYNC_POLL_MAX_MS`.
+ */
+function useHistorySync(
+  api: PickLeagueData,
+  player: HistoryPlayer | null,
+  active: boolean,
+  clientKey: string | null,
+  pollMs: number,
+) {
+  const playerKey = player ? JSON.stringify(player) : null;
+  const [registration, setRegistration] = useState<Registration>('idle');
+  const [sync, setSync] = useState<HistorySync | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const [tick, setTick] = useState(0);
+  const pollStarted = useRef<number | null>(null);
+  const register = useRef(api.registerRankedHistory);
+  register.current = api.registerRankedHistory;
+
+  const ask = useCallback(async () => {
+    const send = register.current;
+    if (!send) {
+      setRegistration('none');
+      return;
+    }
+    setRegistration((r) => (r === 'idle' ? 'asking' : r));
+    const r = await send();
+    if (!r.ok) {
+      setRegistration('error');
+      return;
+    }
+    if (!r.data) {
+      setRegistration('none');
+      return;
+    }
+    const { status, sync: next } = r.data;
+    setRegistration(status);
+    if (next) setSync(next);
+    // Registered: the server may have just made a refresh due, which the reads must show.
+    if (status === 'registered') setRefresh((n) => n + 1);
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the player and client account are the triggers (a new account, a client that connected), read through `register`
+  useEffect(() => {
+    if (!active || playerKey === null) return;
+    setSync(null);
+    void ask();
+  }, [active, playerKey, clientKey, ask]);
+
+  const syncing = registration === 'pending' || registration === 'asking' || isActive(sync);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each tick arms the next poll (a pending answer repeated changes no state)
+  useEffect(() => {
+    if (!syncing || !active) {
+      pollStarted.current = null;
+      return;
+    }
+    pollStarted.current ??= Date.now();
+    if (Date.now() - pollStarted.current > HISTORY_SYNC_POLL_MAX_MS) return;
+    const timer = setTimeout(() => {
+      if (registration === 'pending') void ask();
+      else setRefresh((n) => n + 1);
+      setTick((n) => n + 1);
+    }, pollMs);
+    return () => clearTimeout(timer);
+  }, [syncing, active, registration, tick, ask, pollMs]);
+
+  return { registration, sync, setSync, refresh };
+}
+
 export function RankedHistoryPage({
   player,
   lookup,
   dataKey,
+  active = true,
+  clientKey = null,
+  pollMs = HISTORY_SYNC_POLL_MS,
 }: {
   /** The account whose history is shown; null while none is known. */
   player: HistoryPlayer | null;
   lookup: StaticLookup | null;
   dataKey: string;
+  /** The view is on screen: the host registers the client's account then. */
+  active?: boolean;
+  /** Changes when the account logged into the League client does (registered again then). */
+  clientKey?: string | null;
+  /** How often a sync in progress is asked again (tests shorten it). */
+  pollMs?: number;
 }) {
   const api = usePickLeagueData();
   const [queue, setQueue] = useState<HistoryQueue>('420');
+  const { registration, sync, setSync, refresh } = useHistorySync(
+    api,
+    player,
+    active,
+    clientKey,
+    pollMs,
+  );
   if (!api.getRankedHistory || !api.getRankedHistoryRanks) {
     return <Empty title="Ranked history" text="The ranked history is not available here yet." />;
   }
@@ -105,17 +207,26 @@ export function RankedHistoryPage({
       />
     );
   }
+  const readsKey = `${dataKey}|${refresh}`;
+  const fetching = registration === 'asking' || registration === 'pending' || isActive(sync);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <header className="flex items-baseline gap-2 px-4 pt-3">
+      <header className="flex flex-wrap items-baseline gap-x-2 gap-y-1 px-4 pt-3">
         <h1 className="text-lg font-semibold">
           {player.gameName}
           <span className="text-muted-foreground"> #{player.tagLine}</span>
         </h1>
         <span className="text-xs text-muted-foreground">{player.platform}</span>
+        {sync?.state === 'season' && <SeasonProgress sync={sync} />}
       </header>
       <div className="flex flex-wrap items-start gap-3 p-3">
-        <RankColumn api={api} player={player} dataKey={dataKey} />
+        <RankColumn
+          api={api}
+          player={player}
+          dataKey={readsKey}
+          fetching={fetching}
+          onSync={setSync}
+        />
         <section aria-label="Match History" className="flex min-w-0 flex-1 basis-96 flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xs font-semibold tracking-widest uppercase">Match History</h2>
@@ -133,10 +244,57 @@ export function RankedHistoryPage({
               ))}
             </SegmentedControl>
           </div>
-          <GameList api={api} player={player} queue={queue} lookup={lookup} dataKey={dataKey} />
+          <GameList
+            api={api}
+            player={player}
+            queue={queue}
+            lookup={lookup}
+            dataKey={dataKey}
+            refresh={refresh}
+            registration={registration}
+            fetching={fetching}
+            onSync={setSync}
+            pollMs={pollMs}
+          />
         </section>
       </div>
     </div>
+  );
+}
+
+/** The season's games still coming in the background: stored against Riot's count. */
+function SeasonProgress({ sync }: { sync: HistorySync }) {
+  const total = sync.seasonGames;
+  return (
+    <Progress
+      value={total ? Math.min(sync.games, total) : null}
+      max={total ?? 100}
+      className="ml-auto flex w-56 flex-col gap-1"
+    >
+      <div className="flex justify-between text-xs text-muted-foreground">
+        <ProgressLabel>Fetching this season's games</ProgressLabel>
+        {total ? (
+          <span className="num">
+            {Math.min(sync.games, total)} / {total}
+          </span>
+        ) : null}
+      </div>
+      <ProgressTrack className="h-1 w-full overflow-hidden bg-secondary">
+        <ProgressIndicator className="h-full bg-primary data-indeterminate:w-1/3" />
+      </ProgressTrack>
+    </Progress>
+  );
+}
+
+/** A sync whose games are not in yet: an indeterminate bar with what is being fetched. */
+function Fetching({ label }: { label: string }) {
+  return (
+    <Progress value={null} className="flex flex-col gap-2 border border-border bg-card p-6">
+      <ProgressLabel className="text-center text-sm text-muted-foreground">{label}</ProgressLabel>
+      <ProgressTrack className="h-1 w-full overflow-hidden bg-secondary">
+        <ProgressIndicator className="h-full w-1/3 bg-primary motion-safe:animate-pulse" />
+      </ProgressTrack>
+    </Progress>
   );
 }
 
@@ -161,10 +319,15 @@ function RankColumn({
   api,
   player,
   dataKey,
+  fetching,
+  onSync,
 }: {
   api: PickLeagueData;
   player: HistoryPlayer;
   dataKey: string;
+  /** A registration or a sync is under way: no rank yet means one may still come. */
+  fetching: boolean;
+  onSync: (sync: HistorySync) => void;
 }) {
   const getRanks = api.getRankedHistoryRanks;
   const { result } = useApiCall(
@@ -175,6 +338,12 @@ function RankColumn({
     true,
   );
   const queues = result.status === 'ok' || result.status === 'loading' ? result.data?.queues : null;
+  const sync = result.status === 'ok' ? result.data.sync : null;
+  const report = useRef(onSync);
+  report.current = onSync;
+  useEffect(() => {
+    if (sync) report.current(sync);
+  }, [sync]);
   return (
     <aside aria-label="Ranks" className="flex w-full flex-col gap-3 sm:w-72">
       {[420, 440].map((queueId) => (
@@ -182,7 +351,7 @@ function RankColumn({
           key={queueId}
           queueId={queueId}
           ranks={queues?.find((q) => q.queueId === queueId) ?? null}
-          loading={result.status === 'loading' || result.status === 'idle'}
+          loading={result.status === 'loading' || result.status === 'idle' || fetching}
         />
       ))}
     </aside>
@@ -402,59 +571,157 @@ export function LpChart({
 // Games
 // ---------------------------------------------------------------------------
 
-type Pages =
-  | { status: 'loading'; games: HistoryGame[]; next: string | null }
-  | { status: 'ok'; games: HistoryGame[]; next: string | null }
-  | { status: 'error'; games: HistoryGame[]; next: string | null; message: string };
+type Pages = {
+  status: 'loading' | 'ok' | 'error';
+  games: HistoryGame[];
+  next: string | null;
+  /** The last answer's sync (null before the first one). */
+  sync: HistorySync | null;
+  /** The page after the last stored game was asked for: older games are being fetched. */
+  tail: boolean;
+  code: string | null;
+  message: string;
+};
 
-/** Pages of games, each one asked when the previous one's end is reached. */
+type LoadMode = 'reset' | 'more' | 'refresh' | 'tail';
+
+/**
+ * Pages of games, each one asked when the previous one's end is reached. Keyed by value: a host
+ * re-rendering with an equal player object does not reload anything. `refresh` reloads the first
+ * page in place (the games shown stay until it lands).
+ */
 function useHistoryPages(
   api: PickLeagueData,
   player: HistoryPlayer,
   queue: HistoryQueue,
   dataKey: string,
+  refresh: number,
+  onSync: (sync: HistorySync) => void,
+  pollMs: number,
 ) {
   const key = JSON.stringify([player, queue, dataKey]);
-  const [pages, setPages] = useState<Pages>({ status: 'loading', games: [], next: null });
+  const [pages, setPages] = useState<Pages>({
+    status: 'loading',
+    games: [],
+    next: null,
+    sync: null,
+    tail: false,
+    code: null,
+    message: '',
+  });
+  const latest = useRef({ api, player, queue, onSync });
+  latest.current = { api, player, queue, onSync };
   const current = useRef(key);
   const busy = useRef(false);
 
-  const load = useCallback(
-    async (before: string | null, reset: boolean) => {
-      const get = api.getRankedHistory;
-      if (!get || busy.current) return;
-      busy.current = true;
-      const asked = key;
-      setPages((p) => ({ status: 'loading', games: reset ? [] : p.games, next: p.next }));
-      const r = await get(player, before ? { queue, before } : { queue });
-      busy.current = false;
-      if (current.current !== asked) return;
-      setPages((p) =>
-        r.ok
-          ? {
-              status: 'ok',
-              games: [...(reset ? [] : p.games), ...r.data.games],
-              next: r.data.nextBefore,
-            }
-          : { status: 'error', games: reset ? [] : p.games, next: p.next, message: r.message },
-      );
-    },
-    [api, player, queue, key],
-  );
+  const load = useCallback(async (before: string | null, mode: LoadMode) => {
+    const { api: data, player: p, queue: q } = latest.current;
+    const get = data.getRankedHistory;
+    if (!get || busy.current) return;
+    busy.current = true;
+    const asked = current.current;
+    if (mode === 'reset' || mode === 'more' || mode === 'tail') {
+      setPages((prev) => ({
+        ...prev,
+        status: mode === 'tail' ? prev.status : 'loading',
+        games: mode === 'reset' ? [] : prev.games,
+        tail: mode === 'tail' || (mode !== 'reset' && prev.tail),
+      }));
+    }
+    const r = await get(p, before ? { queue: q, before } : { queue: q });
+    busy.current = false;
+    if (current.current !== asked) return;
+    if (r.ok) latest.current.onSync(r.data.sync);
+    setPages((prev) => {
+      if (!r.ok) {
+        // A refresh that fails leaves the games shown; without any, its error is the page's.
+        if (mode === 'refresh' && prev.games.length > 0) return prev;
+        if (mode === 'tail') return { ...prev, tail: false, code: r.code, message: r.message };
+        return {
+          ...prev,
+          status: 'error',
+          games: mode === 'reset' || mode === 'refresh' ? [] : prev.games,
+          code: r.code,
+          message: r.message,
+        };
+      }
+      const { games, nextBefore, sync } = r.data;
+      const base = { status: 'ok' as const, sync, code: null, message: '' };
+      if (mode === 'reset') return { ...base, games, next: nextBefore, tail: false };
+      if (mode === 'refresh') {
+        // The newest games replace the first page; older pages already loaded stay below them.
+        const last = games.at(-1);
+        const ids = new Set(games.map((g) => g.matchId));
+        const older = last
+          ? prev.games.filter((g) => !ids.has(g.matchId) && g.startedAt < last.startedAt)
+          : [];
+        return {
+          ...base,
+          games: [...games, ...older],
+          next: older.length > 0 ? prev.next : nextBefore,
+          tail: prev.tail,
+        };
+      }
+      return {
+        ...base,
+        games: [...prev.games, ...games],
+        next: nextBefore,
+        // Still at the end: the older games are not stored yet.
+        tail: mode === 'tail' && games.length === 0 && sync.state === 'season',
+      };
+    });
+  }, []);
 
   useEffect(() => {
     current.current = key;
     busy.current = false;
-    void load(null, true);
+    void load(null, 'reset');
   }, [key, load]);
 
+  const lastRefresh = useRef(refresh);
+  useEffect(() => {
+    if (lastRefresh.current === refresh) return;
+    lastRefresh.current = refresh;
+    void load(null, 'refresh');
+  }, [refresh, load]);
+
+  const lastId = pages.games.at(-1)?.matchId ?? null;
+  // Older games asked for: the next page is asked again until they are stored.
+  const tailStarted = useRef<number | null>(null);
+  useEffect(() => {
+    if (!pages.tail || lastId === null) {
+      tailStarted.current = null;
+      return;
+    }
+    tailStarted.current ??= Date.now();
+    if (Date.now() - tailStarted.current > HISTORY_SYNC_POLL_MAX_MS) return;
+    const timer = setTimeout(() => void load(lastId, 'tail'), pollMs);
+    return () => clearTimeout(timer);
+  }, [pages, lastId, load, pollMs]);
+
   const more = useCallback(() => {
-    if (pages.status === 'ok' && pages.next) void load(pages.next, false);
-  }, [pages, load]);
+    if (pages.status !== 'ok' || pages.tail || lastId === null) return;
+    if (pages.next) void load(pages.next, 'more');
+    else if (pages.sync?.state === 'season') void load(lastId, 'tail');
+  }, [pages, lastId, load]);
   const retry = useCallback(() => {
-    void load(pages.games.at(-1)?.matchId ?? null, pages.games.length === 0);
-  }, [pages, load]);
+    void load(lastId, pages.games.length === 0 ? 'reset' : 'more');
+  }, [pages, lastId, load]);
   return { pages, more, retry };
+}
+
+/** Why there is no history to show for a Riot ID the server does not know. */
+function unregisteredText(registration: Registration): string {
+  switch (registration) {
+    case 'refused':
+      return 'Too many new accounts were registered from this network today. Try again tomorrow.';
+    case 'failed':
+      return 'Riot could not find this account. Open this tab again later to retry.';
+    case 'unsupported':
+      return 'PickLeague does not collect the ranked games of this server.';
+    default:
+      return 'Open League of Legends, then this tab: your ranked games are fetched for the account logged in.';
+  }
 }
 
 function GameList({
@@ -463,14 +730,33 @@ function GameList({
   queue,
   lookup,
   dataKey,
+  refresh,
+  registration,
+  fetching,
+  onSync,
+  pollMs,
 }: {
   api: PickLeagueData;
   player: HistoryPlayer;
   queue: HistoryQueue;
   lookup: StaticLookup | null;
   dataKey: string;
+  refresh: number;
+  registration: Registration;
+  /** A registration or a sync is under way: games may still come. */
+  fetching: boolean;
+  onSync: (sync: HistorySync) => void;
+  pollMs: number;
 }) {
-  const { pages, more, retry } = useHistoryPages(api, player, queue, dataKey);
+  const { pages, more, retry } = useHistoryPages(
+    api,
+    player,
+    queue,
+    dataKey,
+    refresh,
+    onSync,
+    pollMs,
+  );
   const sentinel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = sentinel.current;
@@ -482,24 +768,39 @@ function GameList({
     return () => observer.disconnect();
   }, [more]);
 
-  if (pages.status === 'error' && pages.games.length === 0) {
-    return (
-      <Notice
-        tone="bad"
-        title="Ranked history unavailable"
-        message={pages.message}
-        action={{ label: 'Retry', onClick: retry }}
-        className="m-0"
-      />
-    );
+  if (pages.games.length === 0) {
+    if (pages.status === 'error' && pages.code === 'NOT_FOUND') {
+      // Not registered (yet): a state of its own, not a failure.
+      if (fetching) return <Fetching label="Fetching your ranked games…" />;
+      return (
+        <p className="border border-border bg-card p-6 text-center text-sm text-muted-foreground">
+          {unregisteredText(registration)}
+        </p>
+      );
+    }
+    if (pages.status === 'error') {
+      return (
+        <Notice
+          tone="bad"
+          title="Ranked history unavailable"
+          message={pages.message}
+          action={{ label: 'Retry', onClick: retry }}
+          className="m-0"
+        />
+      );
+    }
+    if (pages.status === 'ok') {
+      if (fetching || pages.sync?.state === 'season') {
+        return <Fetching label="Fetching your ranked games…" />;
+      }
+      return (
+        <p className="border border-border bg-card p-6 text-center text-sm text-muted-foreground">
+          Your ranked games appear here after your next game.
+        </p>
+      );
+    }
   }
-  if (pages.status === 'ok' && pages.games.length === 0) {
-    return (
-      <p className="border border-border bg-card p-6 text-center text-sm text-muted-foreground">
-        Your ranked games appear here after your next game.
-      </p>
-    );
-  }
+  const atEnd = pages.status === 'ok' && !pages.next;
   return (
     <div className="flex flex-col gap-2">
       <ul aria-label="Games" className="flex flex-col gap-2">
@@ -521,13 +822,16 @@ function GameList({
           className="m-0"
         />
       )}
-      {pages.status === 'ok' && pages.next && (
-        <div ref={sentinel} className="flex justify-center p-2">
-          <Button size="xs" variant="outline" onClick={more}>
-            Load more games
-          </Button>
-        </div>
-      )}
+      {pages.tail && <Fetching label="Fetching older games…" />}
+      {pages.status === 'ok' &&
+        !pages.tail &&
+        (pages.next || (atEnd && pages.sync?.state === 'season')) && (
+          <div ref={sentinel} className="flex justify-center p-2">
+            <Button size="xs" variant="outline" onClick={more}>
+              Load more games
+            </Button>
+          </div>
+        )}
     </div>
   );
 }

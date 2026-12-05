@@ -144,6 +144,7 @@ export const IPC = {
   patchNotes: 'pickleague:patch-notes',
   rankedHistory: 'pickleague:ranked-history',
   rankedHistoryRanks: 'pickleague:ranked-history-ranks',
+  registerRankedHistory: 'pickleague:register-ranked-history',
 } as const;
 
 /** Window chrome drawn by the app itself (frameless window on Windows and Linux). */

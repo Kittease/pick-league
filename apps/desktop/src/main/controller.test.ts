@@ -4,6 +4,8 @@ import type {
   BuildResponse,
   DraftRequestInput,
   GameEndedRequest,
+  HistoryRegisterRequest,
+  HistoryRegisterResponse,
   LobbyRequest,
   LobbyResponse,
   PicksRequestInput,
@@ -91,7 +93,9 @@ afterEach(() => {
  * Controller wired to an in-memory API and a stand-in League client: tests push client events
  * (`lcu.session`, `lcu.phase`, `lcu.disconnect`…) and count the calls it receives.
  */
-function setup(options: { lcu?: Partial<LcuApi>; api?: Partial<ApiClient> } = {}) {
+function setup(
+  options: { lcu?: Partial<LcuApi>; api?: Partial<ApiClient>; registerThrottleMs?: number } = {},
+) {
   const calls = { picks: 0, build: 0, draft: 0, spells: 0, applies: 0 };
   /** Every picks request received, in order. */
   const picksRequests: PicksRequestInput[] = [];
@@ -137,6 +141,7 @@ function setup(options: { lcu?: Partial<LcuApi>; api?: Partial<ApiClient> } = {}
     gameEnded: async () => Promise.reject(new Error('no lobby in tests')),
     history: async () => Promise.reject(new Error('no history in tests')),
     historyRanks: async () => Promise.reject(new Error('no history in tests')),
+    registerHistory: async () => Promise.reject(new Error('no history in tests')),
     ...options.api,
   };
   const lcu: LcuApi = {
@@ -182,6 +187,7 @@ function setup(options: { lcu?: Partial<LcuApi>; api?: Partial<ApiClient> } = {}
     log: (message) => logs.push(message),
     autoApplyRetryMs: 20,
     lobbyTimings: { retryMs: 40, pollMs: 20, pollMaxMs: 5_000 },
+    historyRegisterThrottleMs: options.registerThrottleMs,
   });
   current = controller;
   controller.start();
@@ -1090,6 +1096,8 @@ describe('controller: in-game lobby', () => {
   });
 });
 
+const DONE = { state: 'done', games: 0, seasonGames: null } as const;
+
 describe('controller: ranked history', () => {
   test("the account logged in is remembered as the history's player, with its platform", async () => {
     const { state } = setup({ lcu: { getPlatformId: async () => 'EUW1' } });
@@ -1111,9 +1119,9 @@ describe('controller: ranked history', () => {
       api: {
         history: async (player, query) => {
           asked.push([player, query]);
-          return { player, games: [], nextBefore: null };
+          return { player, games: [], nextBefore: null, sync: DONE };
         },
-        historyRanks: async (player) => ({ player, queues: [] }),
+        historyRanks: async (player) => ({ player, queues: [], sync: DONE }),
       },
     });
     const player = { platform: 'EUW1', gameName: 'Fake Me', tagLine: 'TEST' };
@@ -1136,5 +1144,84 @@ describe('controller: ranked history', () => {
     }
     expect(await controller.rankedHistory(player, { queue: '400' })).toMatchObject({ ok: false });
     expect(asked).toHaveLength(1);
+  });
+
+  test('opening the History tab registers the account logged into the client, throttled', async () => {
+    const sent: HistoryRegisterRequest[] = [];
+    let status: HistoryRegisterResponse['status'] = 'pending';
+    const { controller, lcu } = setup({
+      lcu: { getPlatformId: async () => 'EUW1' },
+      api: {
+        registerHistory: async (request) => {
+          sent.push(request);
+          return { status, sync: null };
+        },
+      },
+      registerThrottleMs: 60_000,
+    });
+    await settle();
+    const me: HistoryRegisterRequest = {
+      platform: 'EUW1',
+      me: { gameName: 'FakePlayer', tagLine: 'TEST' },
+    };
+    // Pending: asked again each time (the view polls it until it is final).
+    expect(await controller.registerRankedHistory()).toMatchObject({
+      ok: true,
+      data: { status: 'pending', player: { platform: 'EUW1', gameName: 'FakePlayer' } },
+    });
+    await controller.registerRankedHistory();
+    expect(sent).toEqual([me, me]);
+    // Final: reused while the throttle lasts, for the same account.
+    status = 'registered';
+    expect((await controller.registerRankedHistory()).ok).toBe(true);
+    expect(await controller.registerRankedHistory()).toMatchObject({
+      data: { status: 'registered' },
+    });
+    expect(sent).toHaveLength(3);
+
+    // No client: nothing sent, the view shows the last account's stored history.
+    lcu.disconnect();
+    expect(await controller.registerRankedHistory()).toEqual({ ok: true, data: null });
+    expect(sent).toHaveLength(3);
+  });
+
+  test('a final register answer is asked again once the throttle is over; errors are results', async () => {
+    let calls = 0;
+    const { controller } = setup({
+      lcu: { getPlatformId: async () => 'EUW1' },
+      api: {
+        registerHistory: async () => {
+          calls++;
+          if (calls === 3) throw new Error('offline');
+          return { status: 'registered', sync: DONE };
+        },
+      },
+      registerThrottleMs: 30,
+    });
+    await settle();
+    await controller.registerRankedHistory();
+    await controller.registerRankedHistory();
+    expect(calls).toBe(1);
+    await new Promise((r) => setTimeout(r, 50));
+    await controller.registerRankedHistory();
+    expect(calls).toBe(2);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await controller.registerRankedHistory()).toMatchObject({ ok: false });
+  });
+
+  test('a platform PickLeague does not crawl sends no registration', async () => {
+    let calls = 0;
+    const { controller } = setup({
+      lcu: { getPlatformId: async () => 'OC1' },
+      api: {
+        registerHistory: async () => {
+          calls++;
+          return { status: 'registered', sync: DONE };
+        },
+      },
+    });
+    await settle();
+    expect(await controller.registerRankedHistory()).toEqual({ ok: true, data: null });
+    expect(calls).toBe(0);
   });
 });

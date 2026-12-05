@@ -236,6 +236,8 @@ export function App() {
               player={state.settings.lastAccount}
               lookup={lookup}
               dataKey={apiDataKey(state)}
+              active={view === 'history'}
+              clientKey={state.lcu.state === 'connected' ? state.lcu.account : null}
             />
           </TabsPanel>
           <TabsPanel value="select" className={cn(PANEL, 'flex-col')}>

@@ -11,8 +11,11 @@ export const REVALIDATE = {
   tierList: 600,
   tierListChampion: 600,
   patchNotes: 600,
-  /** The ranked history of an app user: new games after each of their games. */
-  history: 60,
+  /**
+   * The ranked history of an app user (CDN only; the API keeps its answers a minute): short, so
+   * that an answer cached before the History tab was reopened does not hide the refresh it asks.
+   */
+  history: 5,
 } as const;
 
 /** Cache tags of the API's GET answers (for `revalidateTag`). */

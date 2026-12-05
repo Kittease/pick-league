@@ -42,9 +42,13 @@ export class TtlCache<T> {
   /**
    * Returns the cached value, or joins the compute of `key` already running in this generation,
    * or computes it and stores it unless `clear()` was called meanwhile. `hit` = served from the
-   * cache. A failed compute is not stored.
+   * cache. A failed compute is not stored, nor a value `keep` says no to.
    */
-  async getOrCompute(key: string, compute: () => Promise<T>): Promise<{ value: T; hit: boolean }> {
+  async getOrCompute(
+    key: string,
+    compute: () => Promise<T>,
+    keep: (value: T) => boolean = () => true,
+  ): Promise<{ value: T; hit: boolean }> {
     const cached = this.get(key);
     if (cached !== undefined) return { value: cached, hit: true };
     const running = this.pending.get(key);
@@ -56,10 +60,17 @@ export class TtlCache<T> {
     this.pending.set(key, job);
     try {
       const value = await job.promise;
-      if (generation === this.generation) this.set(key, value);
+      if (generation === this.generation && keep(value)) this.set(key, value);
       return { value, hit: false };
     } finally {
       if (this.pending.get(key) === job) this.pending.delete(key);
+    }
+  }
+
+  /** Drops the entries whose key matches (computes already running may still store theirs). */
+  deleteWhere(match: (key: string) => boolean): void {
+    for (const key of [...this.entries.keys()]) {
+      if (match(key)) this.entries.delete(key);
     }
   }
 

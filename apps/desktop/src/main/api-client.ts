@@ -12,9 +12,12 @@ import {
   type GameEndedRequest,
   type GameEndedResponse,
   type HealthResponse,
+  HISTORY_REGISTER_ROUTE,
   type HistoryPlayer,
   type HistoryQuery,
   type HistoryRanksResponse,
+  type HistoryRegisterRequest,
+  type HistoryRegisterResponse,
   type HistoryResponse,
   historyRanksRoute,
   historyRoute,
@@ -81,6 +84,11 @@ export interface ApiClient {
   history(player: HistoryPlayer, query: HistoryQuery): Promise<HistoryResponse>;
   /** The rank cards of the same player. */
   historyRanks(player: HistoryPlayer): Promise<HistoryRanksResponse>;
+  /**
+   * The History tab opened: registers the account logged into the League client (or reads its
+   * rank and games again). Carries the user's own Riot ID only.
+   */
+  registerHistory(request: HistoryRegisterRequest): Promise<HistoryRegisterResponse>;
 }
 
 export function normaliseApiUrl(url: string): string {
@@ -157,5 +165,6 @@ export function createApiClient(
         })}`,
       ),
     historyRanks: (p) => call(historyRanksRoute(p.platform, p.gameName, p.tagLine)),
+    registerHistory: (request) => call(HISTORY_REGISTER_ROUTE, request),
   };
 }
