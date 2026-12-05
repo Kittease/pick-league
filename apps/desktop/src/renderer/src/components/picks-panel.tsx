@@ -9,15 +9,15 @@ import {
   ReasonList,
   ReasonStrip,
 } from '@pick-league/ui/components/reasons';
-import { Button } from '@pick-league/ui/components/ui/button';
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@pick-league/ui/components/ui/collapsible';
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from '@pick-league/ui/components/ui/accordion';
+import { Button } from '@pick-league/ui/components/ui/button';
 import { Skeleton } from '@pick-league/ui/components/ui/skeleton';
 import { useMinConfidence } from '@pick-league/ui/hooks/use-min-confidence';
-import { type RovingItemProps, useRoving } from '@pick-league/ui/hooks/use-roving';
 import { MIN_CONFIDENCE_LABEL, meetsConfidence } from '@pick-league/ui/lib/confidence';
 import {
   compact,
@@ -26,8 +26,8 @@ import {
   percent,
   ROLE_LABEL,
 } from '@pick-league/ui/lib/format';
-import { cn } from '@pick-league/ui/lib/utils';
-import { ChevronDownIcon, HammerIcon } from 'lucide-react';
+
+import { HammerIcon } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { AppState } from '../../../core/app-state.ts';
 import type { StaticLookup } from '../hooks/use-app';
@@ -38,33 +38,23 @@ function CandidateRow({
   lookup,
   mastery,
   previewing,
-  defaultOpen,
-  focus,
+  open,
 }: {
   rank: number;
   candidate: PickCandidate;
   lookup: StaticLookup | null;
   mastery: AppState['mastery'];
   previewing: boolean;
-  defaultOpen: boolean;
-  /** Arrow-key navigation between rows (one tab stop for the whole list). */
-  focus: RovingItemProps;
+  open: boolean;
 }) {
-  // The top pick stays expanded until the user toggles it themselves.
-  const [toggled, setOpen] = useState<boolean | null>(null);
-  const open = toggled ?? defaultOpen;
   const champ = lookup?.champion(candidate.championId);
   const name = champ?.name ?? `#${candidate.championId}`;
   return (
-    <Collapsible
-      open={open}
-      onOpenChange={setOpen}
-      className={cn('border-b border-border', open && 'bg-card')}
+    <AccordionItem
+      value={String(candidate.championId)}
+      className="border-b border-border data-open:bg-card"
     >
-      <CollapsibleTrigger
-        {...focus}
-        className="grid w-full grid-cols-[22px_44px_1fr_64px_80px_60px_16px] items-center gap-3 px-3 py-2 text-left hover:bg-accent/60 focus-visible:outline-1 focus-visible:outline-ring"
-      >
+      <AccordionTrigger className="grid w-full grid-cols-[22px_44px_1fr_64px_80px_60px_16px] items-center gap-3 border-0 px-3 py-2 font-normal hover:bg-accent/60 hover:no-underline focus-visible:ring-0 focus-visible:outline-1 focus-visible:outline-ring">
         <span className="num text-[11px] text-muted-foreground">{rank}</span>
         <ChampionIcon
           src={champ?.iconUrl}
@@ -92,14 +82,8 @@ function CandidateRow({
         <span className="flex justify-end">
           <ConfidencePips confidence={candidate.confidence} />
         </span>
-        <ChevronDownIcon
-          className={cn(
-            'size-3.5 text-muted-foreground transition-transform',
-            open && 'rotate-180',
-          )}
-        />
-      </CollapsibleTrigger>
-      <CollapsibleContent>
+      </AccordionTrigger>
+      <AccordionContent className="pt-0 pb-0">
         <div className="flex flex-col gap-3 pr-3 pb-3 pl-[81px]">
           <ReasonList reasons={candidate.reasons} />
           <div className="flex items-center gap-3">
@@ -119,8 +103,8 @@ function CandidateRow({
             </span>
           </div>
         </div>
-      </CollapsibleContent>
-    </Collapsible>
+      </AccordionContent>
+    </AccordionItem>
   );
 }
 
@@ -137,8 +121,18 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
         .filter(({ candidate }) => meetsConfidence(candidate.confidence, minConfidence)),
     [data, minConfidence],
   );
-  const ids = shown.map(({ candidate }) => candidate.championId);
-  const roving = useRoving(ids, 'vertical');
+  // The top pick stays expanded until the user toggles it themselves.
+  const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const keys = shown.map(({ candidate }) => String(candidate.championId));
+  const openKeys = keys.filter((key, i) => toggled.get(key) ?? i === 0);
+  const onOpenChange = (next: string[]) =>
+    setToggled((prev) => {
+      const map = new Map(prev);
+      for (const key of keys) {
+        if (next.includes(key) !== openKeys.includes(key)) map.set(key, next.includes(key));
+      }
+      return map;
+    });
   const hidden = (data?.candidates.length ?? 0) - shown.length;
 
   return (
@@ -172,12 +166,7 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
         />
       )}
 
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move focus between the rows (roving tabindex), the rows themselves are buttons */}
-      <div
-        ref={roving.containerRef}
-        onKeyDown={roving.onKeyDown}
-        className="min-h-0 flex-1 overflow-y-auto"
-      >
+      <div className="min-h-0 flex-1 overflow-y-auto">
         {!data && picks.status === 'loading' && (
           <div className="flex flex-col gap-2 p-3">
             {Array.from({ length: 6 }, (_, i) => (
@@ -197,19 +186,21 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
             confidence filter to see all {data.candidates.length}.
           </p>
         )}
-        {data &&
-          shown.map(({ candidate: c, rank }, i) => (
-            <CandidateRow
-              key={c.championId}
-              rank={rank}
-              candidate={c}
-              lookup={lookup}
-              mastery={state.mastery}
-              previewing={previewId === c.championId}
-              defaultOpen={i === 0}
-              focus={roving.itemProps(c.championId)}
-            />
-          ))}
+        {data && shown.length > 0 && (
+          <Accordion multiple value={openKeys} onValueChange={onOpenChange} aria-label="Picks">
+            {shown.map(({ candidate: c, rank }) => (
+              <CandidateRow
+                key={c.championId}
+                rank={rank}
+                candidate={c}
+                lookup={lookup}
+                mastery={state.mastery}
+                previewing={previewId === c.championId}
+                open={openKeys.includes(String(c.championId))}
+              />
+            ))}
+          </Accordion>
+        )}
       </div>
     </div>
   );
