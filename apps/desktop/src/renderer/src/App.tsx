@@ -1,3 +1,4 @@
+import type { HistoryGame } from '@pick-league/shared';
 import { AgentBridge } from '@pick-league/ui/components/agent-bridge';
 import { PickLeagueDataProvider } from '@pick-league/ui/components/data-provider';
 import { type DraftHandle, DraftPlanner } from '@pick-league/ui/components/draft-planner';
@@ -16,6 +17,7 @@ import type { AppState } from '../../core/app-state.ts';
 import { BuildPanel } from './components/build-panel';
 import { ChampSelectBoard } from './components/champ-select-board';
 import { PicksPanel } from './components/picks-panel';
+import { PostGame, usePostGame } from './components/post-game';
 import { StatusBar } from './components/status-bar';
 import { useAutoView, type View, ViewNav } from './components/view-nav';
 import { type StaticLookup, useAppState, useStatic } from './hooks/use-app';
@@ -28,7 +30,16 @@ function isTab(value: string | null): value is Tab {
   return value === 'picks' || value === 'build';
 }
 
-function Waiting({ state }: { state: AppState }) {
+function Waiting({
+  state,
+  lastGame,
+  lookup,
+}: {
+  state: AppState;
+  /** The game just played, once the history lists it. */
+  lastGame: HistoryGame | null;
+  lookup: StaticLookup | null;
+}) {
   const connected = state.lcu.state === 'connected';
   if (connected && state.unsupportedQueue !== null) {
     return (
@@ -43,6 +54,22 @@ function Waiting({ state }: { state: AppState }) {
             for this mode. It comes back on its own in your next Summoner's Rift champ select.
           </p>
         </div>
+      </main>
+    );
+  }
+  if (lastGame) {
+    // After a game: that game, opened, under a line about the next champion select.
+    return (
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-5 overflow-x-hidden overflow-y-auto p-4">
+        <div className="flex flex-col gap-1">
+          <span className="text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
+            Out of champion select
+          </span>
+          <p className="text-sm text-muted-foreground">
+            Queue up — picks show here in champ select.
+          </p>
+        </div>
+        <PostGame game={lastGame} lookup={lookup} />
       </main>
     );
   }
@@ -101,6 +128,7 @@ function ChampSelect({ state, lookup }: { state: AppState; lookup: StaticLookup 
         lookup={lookup}
         mastery={state.mastery}
         inGame={inGame}
+        gameOver={state.gameOver}
         lobby={state.lobby}
         apiKey={apiDataKey(state)}
       />
@@ -135,6 +163,8 @@ export function App() {
   const state = useAppState();
   const lookup = useStatic(state?.staticVersion);
   const { view, setView, setBusy } = useAutoView(Boolean(state?.champSelect));
+  // Asked from here, not from the waiting view: the game is looked for while other views show.
+  const lastGame = usePostGame(state?.lastGame ?? null);
   const [patchesVisited, setPatchesVisited] = useState(false);
   if (view === 'patches' && !patchesVisited) setPatchesVisited(true);
   const [historyVisited, setHistoryVisited] = useState(false);
@@ -244,7 +274,7 @@ export function App() {
             {state.champSelect ? (
               <ChampSelect state={state} lookup={lookup} />
             ) : (
-              <Waiting state={state} />
+              <Waiting state={state} lastGame={lastGame} lookup={lookup} />
             )}
           </TabsPanel>
         </ViewTabs>
