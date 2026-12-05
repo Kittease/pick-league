@@ -1,8 +1,10 @@
 import {
   type DraftEvaluationResponse,
   GAME_LENGTH_MINUTES,
+  POWER_BAND_MINUTES,
   type TeamDamage,
   type TeamGameLength,
+  type TeamPower,
 } from '@pick-league/shared';
 import { deltaPoints } from './format';
 
@@ -119,6 +121,84 @@ export function gameLengthTakeaway(
 ): string | null {
   if (!g) return null;
   const verdict = gameLengthVerdict(g);
+  if (verdict === 'even') return null;
+  if (own)
+    return verdict === 'allies_scale'
+      ? 'You outscale: favoured if the game goes long'
+      : 'They outscale: favoured if the game goes long';
+  return verdict === 'allies_scale'
+    ? `${allies} outscales: favoured if the game goes long`
+    : `${enemies} outscales: favoured if the game goes long`;
+}
+
+/**
+ * A team's early or late power sum worth naming (1.5 points): the game-length threshold kept, the
+ * band sums having the same scale as the old bucket sums.
+ */
+export const POWER_NOTABLE = 0.015;
+/**
+ * Gap between the teams' late-minus-early power that makes a takeaway (19 points of summed bands):
+ * the 90th percentile of |swing| over 202k held-out drafts on 16.23 with the bands as served
+ * (median 7.7 points, 75th percentile 13.2), so about the 10 % clearest drafts get one.
+ */
+export const POWER_CLEAR = 0.19;
+
+export type DraftPower = NonNullable<DraftEvaluationResponse['power']>;
+
+/** "Stronger early (+2.4%) — weaker late (-1.8%)", "No clear early or late lean", or "—". */
+export function teamPowerText(t: TeamPower | null | undefined): string {
+  if (!t || t.champions === 0) return '—';
+  const early =
+    t.early >= POWER_NOTABLE
+      ? `Stronger early (${pointsPct(t.early)})`
+      : t.early <= -POWER_NOTABLE
+        ? `Weaker early (${pointsPct(t.early)})`
+        : null;
+  const late =
+    t.late >= POWER_NOTABLE
+      ? `stronger late (${pointsPct(t.late)})`
+      : t.late <= -POWER_NOTABLE
+        ? `weaker late (${pointsPct(t.late)})`
+        : null;
+  if (!early && !late) return 'No clear early or late lean';
+  return `${early ?? 'Even early'} — ${late ?? 'even late'}`;
+}
+
+/** Tooltip of a team's power line. */
+export function powerTitle(t: TeamPower | null | undefined): string {
+  const n = t?.champions ?? 0;
+  const { early, mid, late } = POWER_BAND_MINUTES;
+  const bands = t
+    ? ` Early ${pointsPct(t.early)} · mid ${pointsPct(t.mid)} · late ${pointsPct(t.late)}.`
+    : '';
+  return (
+    `Sum of this team's champions' early (${early[0]}–${early[1]} min), mid (${mid[0]}–${mid[1]}) ` +
+    `and late (${late[0]}+) power, from team gold and XP vs each role's average ` +
+    `(${n} ${n === 1 ? 'champion' : 'champions'} with a curve).${bands} Not part of the win chance.`
+  );
+}
+
+/**
+ * Which team gains from a long game: the allies' late-minus-early power against the enemies'.
+ * Even until both teams have a champion with a curve.
+ */
+export function powerVerdict(g: DraftPower): 'allies_scale' | 'enemies_scale' | 'even' {
+  if (g.allies.champions < 1 || g.enemies.champions < 1) return 'even';
+  const swing = g.allies.late - g.allies.early - (g.enemies.late - g.enemies.early);
+  if (swing >= POWER_CLEAR) return 'allies_scale';
+  if (swing <= -POWER_CLEAR) return 'enemies_scale';
+  return 'even';
+}
+
+/** The game-length takeaway's sentences, from the teams' power bands. */
+export function powerTakeaway(
+  g: DraftPower | null | undefined,
+  allies: string,
+  enemies: string,
+  own: boolean,
+): string | null {
+  if (!g) return null;
+  const verdict = powerVerdict(g);
   if (verdict === 'even') return null;
   if (own)
     return verdict === 'allies_scale'
