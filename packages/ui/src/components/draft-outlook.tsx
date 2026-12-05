@@ -5,6 +5,7 @@ import type {
   Reason,
   TeamDamage,
   TeamGameLength,
+  TeamPower,
 } from '@pick-league/shared';
 import { ReasonList } from '@pick-league/ui/components/reasons';
 import {
@@ -20,8 +21,12 @@ import {
   gameLengthTakeaway,
   gameLengthTitle,
   gameLengthVerdict,
+  powerTakeaway,
+  powerTitle,
+  powerVerdict,
   roundedShares,
   teamGameLengthText,
+  teamPowerText,
 } from '@pick-league/ui/lib/outlook';
 import type { StaticLookup } from '@pick-league/ui/lib/static-lookup';
 import type { Loadable } from '@pick-league/ui/lib/types';
@@ -226,6 +231,72 @@ export function GameLengthLine({
       </span>
       <span className={cn('text-[10px]', muted && 'text-muted-foreground')}>{text}</span>
     </div>
+  );
+}
+
+/**
+ * A team's early / late power: the sums of its champions' power bands. Falls back to the
+ * game-length line when the server sends no power (an older API).
+ */
+export function PowerLine({
+  power,
+  gameLength,
+  className,
+}: {
+  power: TeamPower | null | undefined;
+  gameLength: TeamGameLength | null | undefined;
+  className?: string;
+}) {
+  if (!power) return <GameLengthLine profile={gameLength} className={className} />;
+  const text = teamPowerText(power);
+  const muted = power.champions === 0 || text === 'No clear early or late lean';
+  return (
+    <div className={cn('flex flex-col gap-0.5', className)} title={powerTitle(power)}>
+      <span className="text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
+        Power curve
+      </span>
+      <span className={cn('text-[10px]', muted && 'text-muted-foreground')}>{text}</span>
+    </div>
+  );
+}
+
+/** The takeaway from the teams' power bands, else from their game length. */
+export function PowerTakeaway({
+  power,
+  gameLength,
+  allies,
+  enemies,
+  own,
+  className,
+}: {
+  power: DraftEvaluationResponse['power'] | null | undefined;
+  gameLength: DraftEvaluationResponse['gameLength'] | null | undefined;
+  allies: OutlookSide;
+  enemies: OutlookSide;
+  own: boolean;
+  className?: string;
+}) {
+  if (!power) {
+    return (
+      <GameLengthTakeaway
+        gameLength={gameLength}
+        allies={allies}
+        enemies={enemies}
+        own={own}
+        className={className}
+      />
+    );
+  }
+  const text = powerTakeaway(power, allies.label, enemies.label, own);
+  if (!text) return null;
+  const side = powerVerdict(power) === 'allies_scale' ? allies : enemies;
+  return (
+    <p
+      className={cn('text-[11px]', side.text, className)}
+      title="Compares how much each team's power curves gain late over early (from team gold and XP vs each role's average). Not part of the win chance."
+    >
+      {text}
+    </p>
   );
 }
 

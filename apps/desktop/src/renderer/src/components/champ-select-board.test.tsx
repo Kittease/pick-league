@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'bun:test';
 import type { DraftEvaluationResponse, DraftRequestInput } from '@pick-league/shared';
 import { page } from '@pick-league/ui/test/dom';
-import { act, fireEvent, render, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
 import type { AppState } from '../../../core/app-state.ts';
 import { deriveChampSelect } from '../../../core/champ-select.ts';
 import {
@@ -20,6 +20,8 @@ const ROWS = ['Top', 'Jungle', 'Mid', 'Bot', 'Support'];
 
 /** Draft evaluation requests the board sent, in order. */
 let requests: DraftRequestInput[] = [];
+/** Power bands of the evaluations (none: an older server). */
+let power: DraftEvaluationResponse['power'];
 
 /** The server guesses the enemies in reverse order: the support first. */
 function evaluation(request: DraftRequestInput): DraftEvaluationResponse {
@@ -31,6 +33,7 @@ function evaluation(request: DraftRequestInput): DraftEvaluationResponse {
     winProbability: 0.52,
     reasons: [],
     damage: { allies: team, enemies: team },
+    ...(power ? { power } : {}),
     roles: {
       allies: (request.allies ?? []).map((a) => ({
         championId: a.championId,
@@ -55,6 +58,7 @@ beforeEach(() => {
     message: null,
   });
   requests = [];
+  power = undefined;
   Object.assign(window.pickleague, {
     evaluateDraft: async (request: DraftRequestInput) => {
       requests.push(request);
@@ -287,6 +291,25 @@ test('in champion select the board lists both teams, with their bans', async () 
   expect(enemy.textContent).toContain('locked');
   expect(page().getByText('Bans')).toBeTruthy();
   expect(page().queryByRole('list', { name: 'Lanes' })).toBeNull();
+});
+
+test('team lines and the takeaway come from the power bands when the server sends them', async () => {
+  power = {
+    allies: { early: 0.03, mid: 0, late: -0.02, champions: 5 },
+    enemies: { early: -0.1, mid: 0.01, late: 0.12, champions: 5 },
+  };
+  board(false);
+  await settle();
+  expect(page().getByText('They outscale: favoured if the game goes long')).toBeTruthy();
+  expect(page().getByText('Stronger early (+3.0%) — weaker late (-2.0%)')).toBeTruthy();
+  expect(page().getByText('Weaker early (-10.0%) — stronger late (+12.0%)')).toBeTruthy();
+  expect(page().queryByText('Game length')).toBeNull();
+  cleanup();
+
+  board(true);
+  await settle();
+  expect(page().getByText('Stronger early (+3.0%) — weaker late (-2.0%)')).toBeTruthy();
+  expect(page().queryByText(/outscale/)).toBeNull();
 });
 
 test('the board stays once the game is over, headed "Game over"', async () => {

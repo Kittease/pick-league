@@ -6,6 +6,7 @@ import {
   POSITIONS,
   type Position,
   type TeamGameLength,
+  type TeamPower,
   type TierListEntry,
 } from '@pick-league/shared';
 import { BuildView } from '@pick-league/ui/components/build-view';
@@ -18,9 +19,9 @@ import { ConfidencePips } from '@pick-league/ui/components/confidence-pips';
 import { usePickLeagueData } from '@pick-league/ui/components/data-provider';
 import {
   DamageSplit,
-  GameLengthLine,
-  GameLengthTakeaway,
   type OutlookSide,
+  PowerLine,
+  PowerTakeaway,
   WinProbability,
 } from '@pick-league/ui/components/draft-outlook';
 import { ConfidenceFilter } from '@pick-league/ui/components/filter-select';
@@ -298,6 +299,7 @@ function TeamColumn({
   lookup,
   damage,
   gameLength,
+  power,
   onChooseRole,
   onShowBuild,
   onSwap,
@@ -311,8 +313,10 @@ function TeamColumn({
   lookup: StaticLookup | null;
   /** The team's damage split (from the draft evaluation). */
   damage: Parameters<typeof DamageSplit>[0]['damage'];
-  /** The team's early / late lean (from the draft evaluation). */
+  /** The team's early / late lean (from the draft evaluation), shown without `power`. */
   gameLength: TeamGameLength | undefined;
+  /** The team's power bands (from the draft evaluation). */
+  power: TeamPower | undefined;
   onChooseRole: (role: Position) => void;
   onShowBuild: (slot: Slot) => void;
   onSwap: (from: Position, to: Position) => void;
@@ -424,7 +428,7 @@ function TeamColumn({
       </ul>
       <div className="mt-auto flex flex-col gap-2 px-3">
         <DamageSplit damage={damage} lookup={lookup} />
-        <GameLengthLine profile={gameLength} />
+        <PowerLine power={power} gameLength={gameLength} />
       </div>
     </aside>
   );
@@ -865,7 +869,8 @@ export function DraftPlanner({
           enemies={OUTLOOK.red}
           onRetry={retryEvaluation}
         />
-        <GameLengthTakeaway
+        <PowerTakeaway
+          power={evaluated?.power}
           gameLength={evaluated?.gameLength}
           allies={OUTLOOK.blue}
           enemies={OUTLOOK.red}
@@ -884,6 +889,7 @@ export function DraftPlanner({
           lookup={lookup}
           damage={evaluated?.damage.allies}
           gameLength={evaluated?.gameLength?.allies}
+          power={evaluated?.power?.allies}
           onChooseRole={(r) => chooseRole('blue', r)}
           onShowBuild={showBuild}
           onSwap={(from, to) => swap('blue', from, to)}
@@ -1052,6 +1058,7 @@ export function DraftPlanner({
           lookup={lookup}
           damage={evaluated?.damage.enemies}
           gameLength={evaluated?.gameLength?.enemies}
+          power={evaluated?.power?.enemies}
           onChooseRole={(r) => chooseRole('red', r)}
           onShowBuild={showBuild}
           onSwap={(from, to) => swap('red', from, to)}

@@ -1,15 +1,20 @@
-import type { TeamGameLength } from '@pick-league/shared';
+import type { TeamGameLength, TeamPower } from '@pick-league/shared';
 import {
   DamageSplit,
-  GameLengthLine,
-  GameLengthTakeaway,
   type OutlookSide,
+  PowerLine,
+  PowerTakeaway,
   WinProbability,
 } from '@pick-league/ui/components/draft-outlook';
 import { ChampionIcon, GameIcon } from '@pick-league/ui/components/game-icon';
 import { useApiCall } from '@pick-league/ui/hooks/use-api-call';
 import { ROLE_LABEL } from '@pick-league/ui/lib/format';
-import { gameLengthTitle, teamGameLengthText } from '@pick-league/ui/lib/outlook';
+import {
+  gameLengthTitle,
+  powerTitle,
+  teamGameLengthText,
+  teamPowerText,
+} from '@pick-league/ui/lib/outlook';
 import { cn } from '@pick-league/ui/lib/utils';
 import type { AppState } from '../../../core/app-state.ts';
 import {
@@ -154,10 +159,16 @@ export function ChampSelectBoard({
           className="px-1"
         />
         <div className="grid grid-cols-2 gap-x-8 px-1">
-          <TeamLength label="Your team" tone="text-up" profile={evaluated?.gameLength?.allies} />
+          <TeamLength
+            label="Your team"
+            tone="text-up"
+            power={evaluated?.power?.allies}
+            profile={evaluated?.gameLength?.allies}
+          />
           <TeamLength
             label="Enemy team"
             tone="text-down"
+            power={evaluated?.power?.enemies}
             profile={evaluated?.gameLength?.enemies}
           />
         </div>
@@ -198,7 +209,8 @@ export function ChampSelectBoard({
         onRetry={retry}
         className="px-1 tall:col-span-2"
       />
-      <GameLengthTakeaway
+      <PowerTakeaway
+        power={evaluated?.power}
         gameLength={evaluated?.gameLength}
         allies={ALLIES}
         enemies={ENEMIES}
@@ -228,7 +240,11 @@ export function ChampSelectBoard({
           ))}
         </ul>
         <DamageSplit damage={evaluated?.damage.allies} lookup={lookup} className="mt-1.5 px-2.5" />
-        <GameLengthLine profile={evaluated?.gameLength?.allies} className="mt-1.5 px-2.5" />
+        <PowerLine
+          power={evaluated?.power?.allies}
+          gameLength={evaluated?.gameLength?.allies}
+          className="mt-1.5 px-2.5"
+        />
       </section>
 
       <section>
@@ -241,7 +257,11 @@ export function ChampSelectBoard({
           ))}
         </ul>
         <DamageSplit damage={evaluated?.damage.enemies} lookup={lookup} className="mt-1.5 px-2.5" />
-        <GameLengthLine profile={evaluated?.gameLength?.enemies} className="mt-1.5 px-2.5" />
+        <PowerLine
+          power={evaluated?.power?.enemies}
+          gameLength={evaluated?.gameLength?.enemies}
+          className="mt-1.5 px-2.5"
+        />
       </section>
 
       <section className="flex flex-col gap-2 px-1 tall:col-span-2 tall:grid tall:grid-cols-2 tall:gap-x-8">
@@ -255,20 +275,26 @@ export function ChampSelectBoard({
   );
 }
 
-/** A team's title with its early / late lean under it. */
+/** A team's title with its early / late lean under it: its power bands, else its game length. */
 function TeamLength({
   label,
   tone,
+  power,
   profile,
 }: {
   label: string;
   tone: string;
+  power: TeamPower | null | undefined;
   profile: TeamGameLength | null | undefined;
 }) {
-  const text = teamGameLengthText(profile);
-  const muted = !profile || profile.champions === 0 || text === 'No clear early or late lean';
+  const team = power ?? profile;
+  const text = power ? teamPowerText(power) : teamGameLengthText(profile);
+  const muted = !team || team.champions === 0 || text === 'No clear early or late lean';
   return (
-    <section className="flex min-w-0 flex-col gap-0.5" title={gameLengthTitle(profile)}>
+    <section
+      className="flex min-w-0 flex-col gap-0.5"
+      title={power ? powerTitle(power) : gameLengthTitle(profile)}
+    >
       <h3 className={cn('text-[10px] font-semibold tracking-[0.18em] uppercase', tone)}>{label}</h3>
       <span className={cn('text-[11px]', muted && 'text-muted-foreground')}>{text}</span>
     </section>
