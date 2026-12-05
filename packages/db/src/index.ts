@@ -15,6 +15,7 @@ export {
   migrate,
 } from './migrate.ts';
 export * from './queries/history.ts';
+export * from './queries/history-sync.ts';
 export * from './queries/lobby.ts';
 export * from './queries/maintenance.ts';
 export * from './queries/matches.ts';

@@ -141,14 +141,22 @@ export async function linkAppUserMatches(
 // ---------------------------------------------------------------------------
 
 /**
- * A listing of the user's games is due now (a game end, or a rank read that saw their games
- * counter move). A sooner one already due stays; the tries start over.
+ * A listing of the user's games is due now (a game end, a rank read that saw their games counter
+ * move, a registration). A sooner one already due stays; the tries start over. `expectsGame`: a
+ * game was counted, so a listing that finds no new game is made again (match-v5 can list a game
+ * after the ranked counter counted it).
  */
-export async function requestHistorySync(q: Queryable, puuid: string, now: Date): Promise<void> {
+export async function requestHistorySync(
+  q: Queryable,
+  puuid: string,
+  now: Date,
+  opts: { expectsGame: boolean } = { expectsGame: true },
+): Promise<void> {
   await q`
     UPDATE app_users SET
       history_sync_at = LEAST(coalesce(history_sync_at, ${now}), ${now}),
-      history_sync_tries = 0
+      history_sync_tries = 0,
+      history_expects_game = history_expects_game OR ${opts.expectsGame}
     WHERE puuid = ${puuid}`;
 }
 
@@ -160,6 +168,8 @@ export interface HistorySync {
   /** When the listing is due (null: the first backfill try of a new user). */
   requestedAt: Date | null;
   tries: number;
+  /** A counted game asked for this listing: made again when it finds no new game. */
+  expectsGame: boolean;
 }
 
 /**
@@ -179,9 +189,11 @@ export async function claimHistorySyncs(
       backfilled_at: Date | null;
       history_sync_at: Date | null;
       history_sync_tries: number;
+      history_expects_game: boolean;
     }[]
   >`
-    SELECT puuid, matches_synced_until, backfilled_at, history_sync_at, history_sync_tries
+    SELECT puuid, matches_synced_until, backfilled_at, history_sync_at, history_sync_tries,
+      history_expects_game
     FROM app_users
     WHERE platform = ${platform}
       AND (history_sync_at <= ${now} OR (backfilled_at IS NULL AND history_sync_at IS NULL))
@@ -193,6 +205,7 @@ export async function claimHistorySyncs(
     backfilledAt: r.backfilled_at,
     requestedAt: r.history_sync_at,
     tries: r.history_sync_tries,
+    expectsGame: r.history_expects_game,
   }));
 }
 
@@ -216,6 +229,10 @@ export async function finishHistorySync(
         WHEN history_sync_at > ${opts.startedAt} THEN 0
         WHEN ${opts.retryAt}::timestamptz IS NOT NULL THEN history_sync_tries + 1
         ELSE 0 END,
+      history_expects_game = CASE
+        WHEN history_sync_at > ${opts.startedAt} THEN history_expects_game
+        WHEN ${opts.retryAt}::timestamptz IS NOT NULL THEN history_expects_game
+        ELSE false END,
       history_sync_at = CASE
         WHEN history_sync_at > ${opts.startedAt} THEN history_sync_at
         ELSE ${opts.retryAt}::timestamptz END

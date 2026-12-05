@@ -129,7 +129,8 @@ export async function touchAppUser(
 }
 
 /**
- * Registers a player found in a Summoner's Rift game (or refreshes their Riot ID and platform);
+ * Registers a player found in a Summoner's Rift game or resolved for the History tab (or
+ * refreshes their Riot ID and platform);
  * a new player's first rank poll is at `firstPollAt`. A Riot ID held by another registered puuid
  * is left alone (that row is stale: the Riot ID changed hands); the player is then not registered
  * under it. Returns whether the player is registered.
@@ -181,7 +182,7 @@ export async function setNextRankPoll(q: Queryable, puuid: string, at: Date): Pr
 // rank_snapshots
 // ---------------------------------------------------------------------------
 
-export type RankSnapshotSource = 'poll' | 'game_start' | 'game_end';
+export type RankSnapshotSource = 'poll' | 'game_start' | 'game_end' | 'register';
 
 export interface RankSnapshotInput {
   queue: RankedQueueId;
@@ -288,8 +289,8 @@ export async function requestLobbyLookup(
 }
 
 /**
- * Distinct Riot IDs (other than `except`) the lookups asked from this IP since `since` carried:
- * an IP may bring only a few new Riot IDs a day.
+ * Distinct Riot IDs (other than `except`) this IP brought since `since`, in its lobby lookups and
+ * its registration requests together: an IP may bring only a few new Riot IDs a day.
  */
 export async function countRiotIdsOfIp(
   q: Queryable,
@@ -298,10 +299,14 @@ export async function countRiotIdsOfIp(
   except: { gameName: string; tagLine: string },
 ): Promise<number> {
   const [row] = await q<{ n: number }[]>`
-    SELECT count(DISTINCT (lower(game_name), lower(tag_line)))::int AS n FROM lobby_lookups
-    WHERE ip_hash = ${ipHash} AND requested_at >= ${since}
-      AND NOT (lower(game_name) = lower(${except.gameName})
-               AND lower(tag_line) = lower(${except.tagLine}))`;
+    SELECT count(DISTINCT (name, tag))::int AS n FROM (
+      SELECT lower(game_name) AS name, lower(tag_line) AS tag FROM lobby_lookups
+      WHERE ip_hash = ${ipHash} AND requested_at >= ${since}
+      UNION ALL
+      SELECT lower(game_name), lower(tag_line) FROM history_registrations
+      WHERE ip_hash = ${ipHash} AND requested_at >= ${since}
+    ) ids
+    WHERE NOT (name = lower(${except.gameName}) AND tag = lower(${except.tagLine}))`;
   return row?.n ?? 0;
 }
 
