@@ -218,11 +218,16 @@ const TIER_NAME: Record<SoloTier, string> = {
 
 const DIVISION_NAME = ['I', 'II', 'III', 'IV'];
 
+/** `Gold I`, `Master` (no division above Diamond). */
+export function rankName(record: QueueRecord): string {
+  const division = record.division === null ? '' : ` ${DIVISION_NAME[record.division - 1] ?? ''}`;
+  return `${TIER_NAME[record.tier]}${division}`;
+}
+
 /** `Gold I · 71 LP`, `Master · 312 LP` (no division above Diamond), `Unranked`. */
 export function rankText(record: QueueRecord | null): string {
   if (!record) return 'Unranked';
-  const division = record.division === null ? '' : ` ${DIVISION_NAME[record.division - 1] ?? ''}`;
-  return `${TIER_NAME[record.tier]}${division} · ${record.lp} LP`;
+  return `${rankName(record)} · ${record.lp} LP`;
 }
 
 /** `73W 61L · 54%`; null while the losses are unknown. */

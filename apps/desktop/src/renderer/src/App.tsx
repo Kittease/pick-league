@@ -16,18 +16,19 @@ import { useEffect, useRef, useState } from 'react';
 import type { AppState } from '../../core/app-state.ts';
 import { BuildPanel } from './components/build-panel';
 import { ChampSelectBoard } from './components/champ-select-board';
+import { LobbyPanel } from './components/lobby-panel';
 import { PicksPanel } from './components/picks-panel';
 import { PostGame, usePostGame } from './components/post-game';
 import { StatusBar } from './components/status-bar';
 import { useAutoView, type View, ViewNav } from './components/view-nav';
 import { type StaticLookup, useAppState, useStatic } from './hooks/use-app';
 
-type Tab = 'picks' | 'build';
+type Tab = 'picks' | 'build' | 'lobby';
 
 const PANEL = 'flex min-h-0 min-w-0 flex-1 outline-none';
 
 function isTab(value: string | null): value is Tab {
-  return value === 'picks' || value === 'build';
+  return value === 'picks' || value === 'build' || value === 'lobby';
 }
 
 function Waiting({
@@ -117,10 +118,23 @@ function ChampSelect({ state, lookup }: { state: AppState; lookup: StaticLookup 
     lastPreview.current = preview;
   }, [target]);
 
-  if (!view) return null;
-  // In game: no picks, nothing to apply; the build stays until the game ends.
+  // The game starts: the lobby first.
   const inGame = state.inGame;
-  const shown: Tab = !inGame && tab === 'picks' ? 'picks' : 'build';
+  const lastInGame = useRef(false);
+  useEffect(() => {
+    if (inGame && !lastInGame.current) setTab('lobby');
+    lastInGame.current = inGame;
+  }, [inGame]);
+
+  if (!view) return null;
+  // In game: no picks, nothing to apply; the lobby, and the build that stays until the game ends.
+  const shown: Tab = inGame
+    ? tab === 'build'
+      ? 'build'
+      : 'lobby'
+    : tab === 'picks'
+      ? 'picks'
+      : 'build';
   return (
     <div className="flex min-h-0 flex-1 tall:flex-col">
       <ChampSelectBoard
@@ -140,6 +154,7 @@ function ChampSelect({ state, lookup }: { state: AppState; lookup: StaticLookup 
         >
           <TabsList variant="line" className="mx-3 mt-2">
             {!inGame && <TabsTrigger value="picks">Picks</TabsTrigger>}
+            {inGame && <TabsTrigger value="lobby">Lobby</TabsTrigger>}
             <TabsTrigger value="build">
               Build
               {!inGame && target && !target.preview && (
@@ -149,6 +164,9 @@ function ChampSelect({ state, lookup }: { state: AppState; lookup: StaticLookup 
           </TabsList>
           <TabsContent value="picks" className={cn(PANEL, 'flex-col')}>
             <PicksPanel state={state} lookup={lookup} />
+          </TabsContent>
+          <TabsContent value="lobby" className={cn(PANEL, 'flex-col')}>
+            <LobbyPanel view={view} lobby={state.lobby} lookup={lookup} gameOver={state.gameOver} />
           </TabsContent>
           <TabsContent value="build" className={cn(PANEL, 'flex-col')}>
             <BuildPanel state={state} lookup={lookup} />
