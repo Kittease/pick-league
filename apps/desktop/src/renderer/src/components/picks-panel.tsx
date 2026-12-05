@@ -50,10 +50,7 @@ function CandidateRow({
   const champ = lookup?.champion(candidate.championId);
   const name = champ?.name ?? `#${candidate.championId}`;
   return (
-    <AccordionItem
-      value={String(candidate.championId)}
-      className="border-b border-border data-open:bg-card"
-    >
+    <AccordionItem value={name} className="border-b border-border data-open:bg-card">
       <AccordionTrigger className="grid w-full grid-cols-[22px_44px_1fr_64px_80px_60px_16px] items-center gap-3 border-0 px-3 py-2 font-normal hover:bg-accent/60 hover:no-underline focus-visible:ring-0 focus-visible:outline-1 focus-visible:outline-ring">
         <span className="num text-[11px] text-muted-foreground">{rank}</span>
         <ChampionIcon
@@ -95,7 +92,8 @@ function CandidateRow({
               }
             >
               <HammerIcon data-icon="inline-start" />
-              {previewing ? 'Hide build preview' : 'Preview build'}
+              {previewing ? 'Hide build preview' : 'Preview build'}{' '}
+              <span className="sr-only">for {name}</span>
             </Button>
             <span className="text-[11px] text-muted-foreground">
               {confidenceLabel(candidate.confidence)} confidence · patch{' '}
@@ -123,7 +121,9 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
   );
   // The top pick stays expanded until the user toggles it themselves.
   const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(new Map());
-  const keys = shown.map(({ candidate }) => String(candidate.championId));
+  // Items are keyed by champion name: an assistant opens one by the name it reads.
+  const nameOf = (id: number) => lookup?.champion(id)?.name ?? `#${id}`;
+  const keys = shown.map(({ candidate }) => nameOf(candidate.championId));
   const openKeys = keys.filter((key, i) => toggled.get(key) ?? i === 0);
   const onOpenChange = (next: string[]) =>
     setToggled((prev) => {
@@ -196,7 +196,7 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
                 lookup={lookup}
                 mastery={state.mastery}
                 previewing={previewId === c.championId}
-                open={openKeys.includes(String(c.championId))}
+                open={openKeys.includes(nameOf(c.championId))}
               />
             ))}
           </Accordion>
