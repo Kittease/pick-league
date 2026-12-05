@@ -15,15 +15,23 @@ export type { View };
  * Current view, moved by the app only when a champion select starts or ends (see `autoView`):
  * champion select as soon as one starts — unless the user is looking at a champion in the tier
  * list (`setBusy(true)`): then the nav only shows a live dot and the user switches when ready —
- * and back to the tier list when it ends (after the game it led to), unless the draft planner is
- * shown. Leaving it in between (nav, Escape) is not undone.
+ * and when it ends (after the game it led to) back to the tier list, or to the ranked history
+ * when `finishedGame` (the key of the game just played, null when none) is new, unless the user
+ * left the champion select view. Each finished game moves it once. Leaving it in between (nav,
+ * Escape) is not undone.
  */
-export function useAutoView(inSelect: boolean) {
+export function useAutoView(inSelect: boolean, finishedGame: string | null = null) {
   const [view, setView] = useState<View>(inSelect ? 'select' : 'tierlist');
   const busy = useRef(false);
   const prev = useRef(inSelect);
+  const finished = useRef(finishedGame);
+  finished.current = finishedGame;
+  const shown = useRef<string | null>(null);
   useEffect(() => {
-    const change = { wasInSelect: prev.current, inSelect, busy: busy.current };
+    const game = finished.current;
+    const gameEnded = !inSelect && game !== null && game !== shown.current;
+    const change = { wasInSelect: prev.current, inSelect, busy: busy.current, gameEnded };
+    if (prev.current && gameEnded) shown.current = game;
     prev.current = inSelect;
     setView((v) => autoView(v, change));
   }, [inSelect]);

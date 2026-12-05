@@ -32,6 +32,7 @@ import {
   type Position,
   patchNotesQuerySchema,
   picksRequestSchema,
+  RANKED_QUEUE_IDS,
   riotIdSchema,
   type StaticDataResponse,
   type TierListChampionResponse,
@@ -68,6 +69,7 @@ import {
 import {
   cellOf,
   type LobbyPlayer,
+  lastGamePlayers,
   lobbyPlayers,
   parseClientRank,
   parseMasteryOn,
@@ -133,6 +135,8 @@ interface LobbyRunPlayer extends LobbyPlayer {
 
 interface LobbyRun {
   gameId: number;
+  /** The client's queue id; null when it did not say. */
+  queueId: number | null;
   queue: RankQueue;
   players: LobbyRunPlayer[];
   /** Null when the server cannot be asked (platform PickLeague does not crawl, no Riot ID). */
@@ -793,6 +797,7 @@ export class Controller {
     let next = 0;
     const run: LobbyRun = {
       gameId,
+      queueId: gameflow.gameData.queue?.id ?? null,
       queue: rankQueueOf(gameflow.gameData.queue?.id),
       players: players.map((p) => {
         const key = `${p.team}:${p.championId}`;
@@ -971,13 +976,19 @@ export class Controller {
     this.showLobby();
     const request = run.request;
     if (!request) return;
-    this.patch({
-      lastGame: {
-        player: { platform: request.platform, ...request.me },
-        matchId: `${request.platform}_${request.gameId}`,
-        endedAt: Date.now(),
-      },
-    });
+    // Only a game the ranked history can list is kept for it (the server is told either way).
+    const queueId = run.queueId;
+    if (queueId === null || (RANKED_QUEUE_IDS as readonly number[]).includes(queueId)) {
+      this.patch({
+        lastGame: {
+          player: { platform: request.platform, ...request.me },
+          matchId: `${request.platform}_${request.gameId}`,
+          queueId,
+          endedAt: Date.now(),
+          players: lastGamePlayers(run.players, this.state.champSelect),
+        },
+      });
+    }
     this.api
       .gameEnded({ platform: request.platform, gameId: request.gameId, me: request.me })
       .catch((e) => this.deps.log(`game end not sent: ${errorInfo(e).message}`));

@@ -14,6 +14,7 @@ import {
 import type { LcuGameflowSession } from './lcu-types.ts';
 import {
   cellOf,
+  lastGamePlayers,
   lobbyPlayers,
   parseClientRank,
   parseMasteryOn,
@@ -172,6 +173,66 @@ describe('cellOf', () => {
 
   test('the same champion on the other team is not that row', () => {
     expect(cellOf(view, { team: 'enemy', championId: LOCKED_CHAMPION })).toBeNull();
+  });
+});
+
+describe('lastGamePlayers', () => {
+  const view = deriveChampSelect(champSelectSession(), 'MIDDLE');
+  const read = (players: ReturnType<typeof lobbyPlayers>) =>
+    (players ?? []).map((p, i) => ({
+      ...p,
+      riotId: p.hidden ? ('hidden' as const) : { gameName: `Fake ${i}`, tagLine: 'TEST' },
+    }));
+
+  test('blue side first, our team in role order, Riot IDs only', () => {
+    const players = lastGamePlayers(
+      read(lobbyPlayers(gameflowSession([14, 4]), FAKE_SUMMONER)),
+      view,
+    );
+    expect(players.map((p) => p.teamId)).toEqual([
+      100, 100, 100, 100, 100, 200, 200, 200, 200, 200,
+    ]);
+    expect(players.map((p) => p.championId)).toEqual([
+      ...ALLY_PICKS,
+      LOCKED_CHAMPION,
+      ...ENEMY_PICKS,
+    ]);
+    expect(players[0]).toEqual({
+      key: expect.any(String),
+      teamId: 100,
+      championId: ALLY_PICKS[0] ?? 0,
+      riotId: { gameName: 'Fake 0', tagLine: 'TEST' },
+      hidden: false,
+      me: false,
+    });
+    expect(new Set(players.map((p) => p.key)).size).toBe(10);
+  });
+
+  test('on the red side our team comes second; a hidden player has no Riot ID', () => {
+    const g = gameflowSession([14, 4]);
+    const [first, ...rest] = g.gameData.teamTwo;
+    const swapped: LcuGameflowSession = {
+      ...g,
+      gameData: {
+        ...g.gameData,
+        teamOne: [{ ...first, puuid: undefined } as never, ...rest],
+        teamTwo: g.gameData.teamOne,
+      },
+    };
+    // Champion select did not say the side: the client's order does.
+    const players = lastGamePlayers(read(lobbyPlayers(swapped, FAKE_SUMMONER)), {
+      ...view,
+      side: null,
+    });
+    expect(players.slice(0, 5).map((p) => p.championId)).toEqual(ENEMY_PICKS);
+    expect(players.find((p) => p.me)?.teamId).toBe(200);
+    expect(players[0]).toMatchObject({ hidden: true, riotId: null });
+    // Champion select's side wins over the client's order.
+    const red = lastGamePlayers(read(lobbyPlayers(swapped, FAKE_SUMMONER)), {
+      ...view,
+      side: 'red',
+    });
+    expect(red.find((p) => p.me)?.teamId).toBe(200);
   });
 });
 

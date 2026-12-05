@@ -12,6 +12,7 @@ import type {
 } from '@pick-league/shared';
 import type { AppState } from '../core/app-state.ts';
 import {
+  ALLY_PICKS,
   champSelectSession,
   clientQueue,
   clientRankedStats,
@@ -1070,18 +1071,57 @@ describe('controller: in-game lobby', () => {
     expect(ended).toEqual([
       { platform: 'EUW1', gameId: 1, me: { gameName: 'FakePlayer', tagLine: 'TEST' } },
     ]);
-    // The finished game is kept for the waiting view until the next champion select.
+    // The finished game is kept for the history until the next champion select, with the ten
+    // players as the board showed them: blue side first, Riot IDs, no puuid.
     expect(state()).toMatchObject({
       inGame: false,
       gameOver: false,
       lastGame: {
         player: { platform: 'EUW1', gameName: 'FakePlayer', tagLine: 'TEST' },
         matchId: 'EUW1_1',
+        queueId: null,
       },
     });
+    const players = state().lastGame?.players ?? [];
+    expect(players.map((p) => p.teamId)).toEqual([
+      100, 100, 100, 100, 100, 200, 200, 200, 200, 200,
+    ]);
+    expect(players.map((p) => p.championId)).toEqual([
+      ...ALLY_PICKS,
+      LOCKED_CHAMPION,
+      ...ENEMY_PICKS,
+    ]);
+    expect(players.find((p) => p.me)).toMatchObject({ championId: LOCKED_CHAMPION });
+    expect(players[5]).toMatchObject({ riotId: { gameName: 'Fake 5', tagLine: 'TEST' } });
+    expect(JSON.stringify(players)).not.toContain('puuid');
     lcu.phase('ChampSelect');
     lcu.session(champSelectSession());
     await settle();
+    expect(state().lastGame).toBeNull();
+  });
+
+  test('a game the ranked history cannot list is not kept as the last game', async () => {
+    const ended: GameEndedRequest[] = [];
+    const normal = (): LcuGameflowSession => {
+      const g = gameflowSession([14, 4]);
+      return { ...g, gameData: { ...g.gameData, queue: { id: 400, mapId: 11 } } };
+    };
+    const { lcu, state } = setup({
+      lcu: lobbyLcu([], { getGameflowSession: async () => normal() }),
+      api: {
+        lobby: async (req) => doneLobby(req),
+        gameEnded: async (req) => {
+          ended.push(req);
+          return { status: 'ignored' };
+        },
+      },
+    });
+    await toGame(lcu);
+    lcu.phase('InProgress');
+    lcu.phase('EndOfGame');
+    await settle();
+    // The server still hears of it; the history will not list it.
+    expect(ended).toHaveLength(1);
     expect(state().lastGame).toBeNull();
   });
 

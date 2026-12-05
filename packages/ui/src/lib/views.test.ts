@@ -44,3 +44,15 @@ test('autoView: the ranked history stays after a champion select ends, and leave
   expect(autoView('history', { wasInSelect: true, inSelect: false, busy: false })).toBe('history');
   expect(autoView('history', { wasInSelect: false, inSelect: true, busy: false })).toBe('select');
 });
+
+test('autoView: the end of a game the history will list shows the history, from champion select only', () => {
+  const end = { wasInSelect: true, inSelect: false, busy: false, gameEnded: true };
+  expect(autoView('select', end)).toBe('history');
+  expect(autoView('tierlist', end)).toBe('tierlist');
+  expect(autoView('draft', end)).toBe('draft');
+  expect(autoView('patches', end)).toBe('patches');
+  // A champion select left without a game (dodge) still goes back to the tier list.
+  expect(autoView('select', { ...end, gameEnded: false })).toBe('tierlist');
+  // The next champion select still takes over.
+  expect(autoView('history', { wasInSelect: false, inSelect: true, busy: false })).toBe('select');
+});

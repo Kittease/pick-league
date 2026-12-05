@@ -1185,24 +1185,15 @@ const CARD_GRID = cn(
 
 /**
  * One ranked game: result, LP, champion, score, stats, items and the ten players, expanding into
- * both teams' tables. Exported for the desktop's view of the game just played.
+ * both teams' tables.
  */
-export function GameCard({
-  game,
-  lookup,
-  defaultOpen = false,
-}: {
-  game: HistoryGame;
-  lookup: StaticLookup | null;
-  defaultOpen?: boolean;
-}) {
+function GameCard({ game, lookup }: { game: HistoryGame; lookup: StaticLookup | null }) {
   const me = game.me;
   const result = resultOf(game);
   const style = RESULT_STYLE[result];
   const tone = kdaTone(me.kills, me.deaths, me.assists);
   return (
     <Collapsible
-      defaultOpen={defaultOpen}
       className={cn('@container border border-l-[5px] border-border', style.strip, style.tint)}
     >
       <div className={CARD_GRID}>

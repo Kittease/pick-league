@@ -15,11 +15,13 @@ import {
   isSoloTier,
   type LobbyQueueRank,
   type LobbyTeam,
+  POSITIONS,
   RANKED_FLEX_QUEUE_ID,
   type SoloTier,
 } from '@pick-league/shared';
+import type { PendingGamePlayer } from '@pick-league/ui/lib/ranked-history';
 import type { MasteryEntry } from '@pick-league/ui/lib/types';
-import type { SelectPlayerView } from './champ-select.ts';
+import type { ChampSelectView, SelectPlayerView } from './champ-select.ts';
 import { isMe } from './game-flow.ts';
 import type { LcuCurrentSummoner, LcuGameflowSession } from './lcu-types.ts';
 
@@ -159,8 +161,9 @@ export const RANK_QUEUE_NAME: Record<RankQueue, string> = {
 };
 
 /**
- * The players of a game in progress, teams relative to the user. Null when the user is not one
- * of them (spectating) or the client sent no teams.
+ * The players of a game in progress, teams relative to the user, in the client's order: its
+ * `teamOne` (the blue side) first. Null when the user is not one of them (spectating) or the
+ * client sent no teams.
  */
 export function lobbyPlayers(
   gameflow: LcuGameflowSession | null,
@@ -201,6 +204,44 @@ export function cellOf(
 ): number | null {
   const rows = player.team === 'ally' ? [view.me, ...view.allies] : view.enemies;
   return rows.find((r) => r.championId === player.championId)?.cellId ?? null;
+}
+
+/**
+ * The players of a game that just ended, for the history's placeholder until the server lists
+ * it: blue side first, our team in its champion select role order, Riot IDs of the players the
+ * client showed (a hidden player stays hidden), never a puuid. `players` come in the client's
+ * order (`lobbyPlayers`), which gives the side when champion select did not.
+ */
+export function lastGamePlayers(
+  players: readonly (Pick<LobbyPlayer, 'team' | 'championId' | 'hidden' | 'me'> & {
+    riotId?: RiotId | 'hidden' | 'failed';
+  })[],
+  view: Pick<ChampSelectView, 'me' | 'allies' | 'side'> | null,
+): PendingGamePlayer[] {
+  const allyIsBlue = view?.side ? view.side === 'blue' : players[0]?.team === 'ally';
+  const roleOf = new Map<number, number>();
+  for (const p of view ? [view.me, ...view.allies] : []) {
+    if (p.championId !== null && p.role) roleOf.set(p.championId, POSITIONS.indexOf(p.role));
+  }
+  const out = players.map((p, i) => {
+    const hidden = p.hidden || p.riotId === 'hidden';
+    const riotId = !hidden && typeof p.riotId === 'object' ? p.riotId : null;
+    const teamId: 100 | 200 = (p.team === 'ally') === allyIsBlue ? 100 : 200;
+    return {
+      player: {
+        key: `${teamId}:${p.championId}:${i}`,
+        teamId,
+        championId: p.championId,
+        riotId: riotId ? { gameName: riotId.gameName, tagLine: riotId.tagLine } : null,
+        hidden,
+        me: p.me,
+      },
+      order: p.team === 'ally' ? (roleOf.get(p.championId) ?? POSITIONS.length) : 0,
+      i,
+    };
+  });
+  out.sort((a, b) => a.player.teamId - b.player.teamId || a.order - b.order || a.i - b.i);
+  return out.map((x) => x.player);
 }
 
 const TIER_NAME: Record<SoloTier, string> = {

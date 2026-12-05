@@ -12,6 +12,7 @@ import type {
   StatsStatusResponse,
 } from '@pick-league/shared';
 import type { PickLeagueData } from '@pick-league/ui/lib/data';
+import type { PendingGamePlayer } from '@pick-league/ui/lib/ranked-history';
 import type { ApiResult, Loadable, MasteryEntry } from '@pick-league/ui/lib/types';
 import type { ChampSelectView } from './champ-select.ts';
 import type { LobbyEntry } from './lobby-info.ts';
@@ -99,11 +100,20 @@ export interface AppState {
    */
   gameOver: boolean;
   /**
-   * The user's last finished game the server was told about (`POST /games/ended`): the waiting
-   * view shows it from the ranked history once the history lists it, until the next champion
-   * select starts. Null before any game, or for a game the server cannot list.
+   * The user's last finished ranked game the server was told about (`POST /games/ended`): the
+   * History view shows it as a placeholder, from what the app saw in game, until the history
+   * lists it; kept until the next champion select starts. Null before any game, or for a game
+   * the history cannot list (a queue other than ranked solo/duo or flex).
    */
-  lastGame: { player: HistoryPlayer; matchId: string; endedAt: number } | null;
+  lastGame: {
+    player: HistoryPlayer;
+    matchId: string;
+    /** 420 or 440; null when the client did not say. */
+    queueId: number | null;
+    endedAt: number;
+    /** The ten players as the board showed them: Riot IDs only, hidden players hidden. */
+    players: PendingGamePlayer[];
+  } | null;
   /**
    * The players of the game in progress, keyed by the board's `cellId`: Riot ID, mastery on
    * their champion, rank and season record of the game's ranked queue (League client, then the
