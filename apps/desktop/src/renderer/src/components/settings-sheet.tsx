@@ -55,7 +55,7 @@ export function SettingsSheet({ state }: { state: AppState }) {
   const appUpdate = useUpdateState();
 
   return (
-    <Sheet>
+    <Sheet container={document.body}>
       <SheetTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Settings" />}>
         <SettingsIcon />
       </SheetTrigger>
