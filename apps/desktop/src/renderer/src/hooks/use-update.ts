@@ -25,7 +25,15 @@ export function useUpdateState(): UpdateState | null {
     toast.info(`Update ${readyVersion} ready`, {
       description: 'It installs when you quit PickLeague.',
       duration: 15_000,
-      action: { label: 'Restart', onAction: () => window.pickleague.update.install() },
+      action: {
+        label: 'Restart',
+        // A toast action can't carry `data-agent-confirm`: an assistant restarts from Settings,
+        // whose "Restart to update" asks the person first.
+        onAction: (_event, { source }) =>
+          source === 'agent'
+            ? Promise.reject(new Error('Use "Restart to update" in Settings'))
+            : window.pickleague.update.install(),
+      },
     });
   }, [readyVersion]);
 

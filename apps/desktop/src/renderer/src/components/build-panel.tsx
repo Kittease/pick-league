@@ -44,6 +44,7 @@ function ApplyBar({ state }: { state: AppState }) {
         size="sm"
         disabled={!canApply || applying}
         onClick={() => void window.pickleague.applyNow()}
+        data-agent-confirm="Writes the PickLeague rune page and sets your summoner spells in the League client"
       >
         {applying ? (
           <Loader2Icon data-icon="inline-start" className="animate-spin" />
