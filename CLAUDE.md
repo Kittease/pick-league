@@ -6,7 +6,7 @@ Read `docs/architecture.md` (what we build, how) and `docs/database-schema.md` (
 
 - TypeScript everywhere, `strict: true`. Bun is the runtime and package manager (`bun install`, `bun test`, `bunx`).
 - Biome for lint + format (`bun run check` at the root). Code must pass it and `bun run typecheck` before each commit.
-- Tests with `bun test`, next to the code (`*.test.ts`). Test behaviour through public interfaces; use fixtures, never call the real Riot API in tests.
+- Tests with `bun run test` (`bun test --isolate`: each file gets its own globals, which component tests need), next to the code (`*.test.ts`, `*.test.tsx`). Test behaviour through public interfaces; use fixtures, never call the real Riot API in tests.
 - No secrets in the repo. The Riot key lives only in `.env` (git-ignored) and is only read by `apps/worker`.
 - Never copy real player names/PUUIDs into fixtures or docs: use obviously fake values.
 
