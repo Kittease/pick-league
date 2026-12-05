@@ -216,8 +216,9 @@ function chargeWindow(
 }
 
 /**
- * The points of the graph: the last `games` points that follow a game, and the adjustments
- * among or after them, oldest first.
+ * The points of the graph: the last `games` points that follow a game and the adjustments among
+ * them, oldest first, after the point just before them (the rank the first of those games
+ * started from), when there is one.
  */
 export function lpSeries(timeline: LpTimeline, games: number): LpPoint[] {
   const points = [...timeline.points].sort((a, b) => a.at - b.at);
@@ -227,7 +228,6 @@ export function lpSeries(timeline: LpTimeline, games: number): LpPoint[] {
     start--;
     if (points[start]?.matchId !== null) kept++;
   }
-  // Adjustments just before the first kept game add nothing the line can show.
   while (start < points.length && points[start]?.matchId === null) start++;
-  return points.slice(start);
+  return points.slice(Math.max(0, start - 1));
 }

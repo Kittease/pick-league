@@ -203,7 +203,7 @@ describe('lpTimeline', () => {
 });
 
 describe('lpSeries', () => {
-  test('the last N games and the adjustments among them', () => {
+  test('the last N games and the adjustments among them, after the rank they started from', () => {
     const snaps = [snap(0, gold(2, 0), 0, 0)];
     const games: LpGame[] = [];
     for (let i = 1; i <= 5; i++) {
@@ -213,8 +213,9 @@ describe('lpSeries', () => {
       if (i === 2) snaps.push(snap(i * 100 + 50, gold(2, i * 10 - 3), i, 0));
     }
     const t = lpTimeline(snaps, games);
-    expect(lpSeries(t, 3).map((p) => p.matchId)).toEqual(['G3', 'G4', 'G5']);
-    expect(lpSeries(t, 4).map((p) => p.matchId)).toEqual(['G2', null, 'G3', 'G4', 'G5']);
+    expect(lpSeries(t, 2).map((p) => p.matchId)).toEqual(['G3', 'G4', 'G5']);
+    expect(lpSeries(t, 3).map((p) => p.matchId)).toEqual([null, 'G3', 'G4', 'G5']);
+    expect(lpSeries(t, 4).map((p) => p.matchId)).toEqual(['G1', 'G2', null, 'G3', 'G4', 'G5']);
     expect(lpSeries(t, 50)).toHaveLength(6);
   });
 });

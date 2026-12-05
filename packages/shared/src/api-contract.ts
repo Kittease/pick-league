@@ -1464,7 +1464,10 @@ export interface HistoryQueueRanks {
   queueId: number;
   /** From the latest snapshot; null when unranked or never read. */
   current: (HistoryRank & { wins: number; losses: number; winRate: number }) | null;
-  /** The last `HISTORY_SERIES_GAMES` games with a known rank after them, and adjustments. */
+  /**
+   * The last `HISTORY_SERIES_GAMES` games with a known rank after them and the adjustments among
+   * them, after the point just before them (the rank the first one started from), oldest first.
+   */
   series: HistorySeriesPoint[];
 }
 
