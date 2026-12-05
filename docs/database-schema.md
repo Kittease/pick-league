@@ -835,7 +835,8 @@ objects:
 - **Incremental aggregate tables** (`0037_incremental_aggregates.sql`): the seven served aggregates
   that are plain sums of what each match brings (matchups, allies, choices, choice matchups and
   duos, lane phase, bans). The refresh adds the new matches' share to them; a patch that lost
-  matches is recomputed whole.
+  matches is recomputed whole. The power curve sums (`0045_power_curves.sql`) work the same way,
+  with their own bookkeeping.
 - **Materialized views**: the other aggregates the API serves (the `GROUP BY`s) and the few
   intermediates that depend on a whole patch. Recomputed by every refresh from the incremental
   tables (and from `participants` / `matches` for the simplest ones): served views have a unique
@@ -1117,7 +1118,8 @@ them.
   patch's rows: the plain view leaves them out, so nothing is served twice.
 - **The aggregate tables** of 0037 are not copied: `pl_stats_aggregate` skips frozen patches (never
   dirty, no new match added), and `pl_stats_fill` no longer computes their matches, so they keep the
-  rows they had at the freeze once the matches are deleted.
+  rows they had at the freeze once the matches are deleted. Same for the power curve sums of 0045
+  (`pl_stats_power`).
 - **The experience curve** reads across patches: a game's 14-day window reaches into the previous
   patch. `stats_experience_history (patch, puuid, champion_id, started_at)` (`patch` references
   `patches` ON DELETE CASCADE, no link to `players`) holds the frozen patch's non-remake games with a
@@ -1131,6 +1133,83 @@ are those of the freeze. A later change to what a served view computes recreates
 `<view>` (and decides whether the existing frozen rows are still comparable); a new served view
 gets the same three objects and joins `STATS_FROZEN_VIEWS`. Deleting a patch (the worker keeps the
 newest and `STATS_FROZEN_PATCHES` frozen ones) deletes its frozen rows.
+
+### Power curves (`0045_power_curves.sql`)
+
+The sums behind the power curves (docs/architecture.md, Engine, power curves): each match's change
+of win probability from minute t to t + 1, credited to every participant from its side, by a
+champion-blind model of team gold and XP. Explains, never scores. Four objects:
+
+```sql
+-- The model, fitted offline (apps/api/scripts/fit-power-model.ts; 16.23, 807,935 matches).
+-- WP(t) = 1 / (1 + exp(-z)), z = intercept + gold·g + xp·x + gold3·g³/100 + xp3·x³/100, with g and
+-- x the blue − red team gold and XP at minute t in thousands (gold_by_minute[t + 1]); minute 0 =
+-- intercept only. WP(t) = the outcome once the game is over (t > frames − 2, the last frame being
+-- the partial minute of the end) and at t = 36.
+CREATE TABLE stats_wp_model (
+  minute    smallint PRIMARY KEY,           -- 0..35
+  intercept float8 NOT NULL,
+  gold      float8 NOT NULL,
+  xp        float8 NOT NULL,
+  gold3     float8 NOT NULL,
+  xp3       float8 NOT NULL
+);
+
+CREATE TABLE stats_champion_power_sums (
+  patch       text     NOT NULL REFERENCES patches ON DELETE CASCADE,
+  position    text     NOT NULL,
+  champion_id integer  NOT NULL,
+  axis        smallint NOT NULL,   -- 0 = minute (x = 0..35), 1 = level (x = 1..18)
+  x           smallint NOT NULL,
+  games       integer  NOT NULL,   -- participants with at least one step at x
+  steps       integer  NOT NULL,   -- participant-minutes at x (= games on the minute axis)
+  dwp_sum     bigint   NOT NULL,   -- Σ own side's ΔWP(t → t+1), millionths
+  PRIMARY KEY (patch, position, champion_id, axis, x)
+) WITH (fillfactor = 80);          -- index (patch, champion_id, position)
+
+-- Bookkeeping, as stats_aggregated_matches / stats_aggregate_patches.
+CREATE TABLE stats_power_matches (
+  match_id text PRIMARY KEY REFERENCES stats_matches ON DELETE CASCADE,
+  patch    text NOT NULL                     -- index (patch)
+);
+CREATE TABLE stats_power_patches (
+  patch   text PRIMARY KEY REFERENCES patches ON DELETE CASCADE,
+  matches integer NOT NULL
+);
+```
+
+**Axes.** On the minute axis every participant of a counted match adds one step at each x = t in
+0..35 (after the end of the game its change is 0, but for the step where WP jumps to the outcome).
+On the level axis a participant adds the step t at x = its level at minute t, derived from
+`xp_by_minute[t + 1]` with Riot's cumulative XP thresholds (280, 660, … 18,360; `LEVEL_XP` of
+`engine/power.ts`, `width_bucket` in SQL), for the steps of the game only
+(t ≤ min(35, frames − 2)); the last one holds the jump to the outcome. Only matches whose ten
+participants fill ten distinct (team, position) slots count (≈ 0.1 % do not); remakes never do.
+Each participant-minute adds `round(ΔWP × 1e6)` as a bigint, so the sums over any batches equal a
+full recomputation exactly. The level axis is stored but not served on 16.23 (unstable high
+levels, see docs/architecture.md).
+
+**How a refresh fills it.** Right after `pl_stats_aggregate`, the refresh calls
+`pl_stats_power(max_matches)` (`powerBatchMatches`, 50,000 per call; one transaction per call)
+until a call adds fewer matches than it may take, then analyzes `stats_champion_power_sums`. A
+patch is **dirty** under the rule of `pl_stats_aggregate` (no `stats_power_patches` row, or a count
+that differs from its `stats_power_matches` rows), with the same frozen-patch exclusions and the
+same `FOR KEY SHARE` locking. Unlike the aggregates, a dirty patch is not recomputed in one call: the
+call deletes its sums and its `stats_power_matches` rows and sets its count to 0, then adds up to
+`max_matches` computed matches not counted yet, of any live patch, like every call (remakes and
+incomplete matches are counted for nothing, so that they are not new forever). A whole live patch
+(~1M matches, 360M participant-minutes) would not fit one call; in batches, the refresh fills it
+over several calls (about 17 s per 10,000 synthetic matches on the test server). This happens on the
+first refresh after 0045 (every live patch has no row), after a forced rebuild (`TRUNCATE
+stats_matches CASCADE` empties `stats_power_matches`), and while the disk guard trims the previous
+patch, until it is frozen. The `stats refreshed` log line has `matchesPowered` (matches added,
+refills included), `patchesRepowered` (patches emptied to be added again) and the durations of
+`stats_power_matches` (listing the matches and computing their changes of win probability) and
+`stats_champion_power_sums` (adding them, and the analyze).
+
+**Refit.** A migration that replaces the rows of `stats_wp_model` empties `stats_power_patches` in
+the same transaction: every live patch is then dirty and filled again by the next refresh. Frozen
+patches keep their sums (their raw matches are gone).
 
 ### Materialized views
 
