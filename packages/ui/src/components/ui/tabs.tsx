@@ -8,13 +8,11 @@ import { cn } from "cn"
 function Tabs({
   className,
   orientation = "horizontal",
-  activation = "manual",
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Tabs>) {
   return (
     <TabsPrimitive.Tabs
       orientation={orientation}
-      activation={activation}
       className={cn(
         "group/tabs flex gap-2 data-horizontal:flex-col",
         className

@@ -754,6 +754,7 @@ export function TierListPage({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-3 pt-2 pb-1">
         <Tabs
           value={lane}
+          activation="manual"
           onValueChange={(v) => {
             setLane(v as Lane);
             setSelectedKey(null);
