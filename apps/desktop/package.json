@@ -1,7 +1,7 @@
 {
   "name": "@pick-league/desktop",
   "productName": "PickLeague",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "private": true,
   "description": "PickLeague champion-select helper",
   "author": "PickLeague",
