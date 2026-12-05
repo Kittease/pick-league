@@ -25,9 +25,9 @@ export function FilterSelect<T extends string>({
   return (
     <Select
       value={value}
-      items={labels}
+      items={(Object.keys(labels) as T[]).map((k) => ({ value: k, label: labels[k] }))}
       onValueChange={(v) => {
-        if (typeof v === 'string' && v in labels) onChange(v as T);
+        if (v !== null) onChange(v);
       }}
     >
       <SelectTrigger size="sm" aria-label={label} title={label} className="h-8 text-xs">

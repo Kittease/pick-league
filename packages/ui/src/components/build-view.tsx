@@ -173,13 +173,17 @@ function CoreBuilds({
   }
   return (
     <div className="min-w-0">
-      <Tabs value={active} onValueChange={(v) => onSelect(Number(v))} className="mb-2 gap-0">
+      <Tabs
+        value={String(active)}
+        onValueChange={(v) => onSelect(Number(v))}
+        className="mb-2 gap-0"
+      >
         <TabsList variant="line" className="h-auto w-full p-0 stacked:w-fit">
           {builds.map((b, i) => (
             <TabsTrigger
               // biome-ignore lint/suspicious/noArrayIndexKey: builds are ranked, the index is their id
               key={i}
-              value={i}
+              value={String(i)}
               className="flex-col gap-0 px-1.5 py-1 text-[10px]"
               title={coreBuildMeta(b)}
             >

@@ -2,6 +2,7 @@
  * PickLeague theme, shared by the desktop renderer and the web app: Tailwind, shadcn tokens,
  * fonts and base styles. Apps import this file from their own stylesheet.
  */
+@import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";

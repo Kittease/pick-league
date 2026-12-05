@@ -240,16 +240,13 @@ function RoleSwap({
   lookup: StaticLookup | null;
   onSwap: (from: Position, to: Position) => void;
 }) {
-  const labels = Object.fromEntries(POSITIONS.map((p) => [p, ROLE_LABEL[p]])) as Record<
-    Position,
-    string
-  >;
+  const items = POSITIONS.map((p) => ({ value: p, label: ROLE_LABEL[p] }));
   return (
     <Select
       value={role}
-      items={labels}
+      items={items}
       onValueChange={(v) => {
-        if (typeof v === 'string' && v in labels && v !== role) onSwap(role, v as Position);
+        if (v !== null && v !== role) onSwap(role, v);
       }}
     >
       <SelectTrigger
@@ -512,9 +509,8 @@ function RankedTile({
 }) {
   const { champion, candidate, rank } = ranked;
   return (
-    <HoverCard>
+    <HoverCard delay={350}>
       <HoverCardTrigger
-        delay={350}
         render={<button type="button" onClick={onChoose} className={TILE} {...focus} />}
       >
         <GameIcon src={champion.iconUrl} alt={champion.name} size={44} />

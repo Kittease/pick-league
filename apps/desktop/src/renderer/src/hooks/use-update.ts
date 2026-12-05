@@ -1,5 +1,5 @@
+import { toast } from '@pick-league/ui/components/ui/toast';
 import { useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import type { UpdateState } from '../../../core/update.ts';
 
 /** Auto-update state from the main process; toasts once when an update is ready. */
@@ -25,7 +25,7 @@ export function useUpdateState(): UpdateState | null {
     toast.info(`Update ${readyVersion} ready`, {
       description: 'It installs when you quit PickLeague.',
       duration: 15_000,
-      action: { label: 'Restart', onClick: () => window.pickleague.update.install() },
+      action: { label: 'Restart', onAction: () => window.pickleague.update.install() },
     });
   }, [readyVersion]);
 

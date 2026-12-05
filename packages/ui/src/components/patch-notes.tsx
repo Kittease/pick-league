@@ -141,15 +141,12 @@ function PatchSelector({
   onSelect: (s: PatchNotesSelection) => void;
 }) {
   const options = useMemo(() => selectorOptions(entries), [entries]);
-  const labels = useMemo(
-    () => Object.fromEntries(options.map((o) => [o.value, o.label])),
-    [options],
-  );
+  const items = useMemo(() => options.map((o) => ({ value: o.value, label: o.label })), [options]);
   const value = selected ? selectionValue(selected) : null;
   return (
     <Select
       value={value}
-      items={labels}
+      items={items}
       onValueChange={(v) => {
         const option = options.find((o) => o.value === v);
         if (option) onSelect(option.selection);

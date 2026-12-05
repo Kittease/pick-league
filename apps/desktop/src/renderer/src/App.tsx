@@ -2,14 +2,12 @@ import { PickLeagueDataProvider } from '@pick-league/ui/components/data-provider
 import { type DraftHandle, DraftPlanner } from '@pick-league/ui/components/draft-planner';
 import { PatchNotesPage } from '@pick-league/ui/components/patch-notes';
 import { type TierListHandle, TierListPage } from '@pick-league/ui/components/tier-list';
-import { Toaster } from '@pick-league/ui/components/ui/sonner';
 import { Tabs, TabsList, TabsTrigger } from '@pick-league/ui/components/ui/tabs';
-import { TooltipProvider } from '@pick-league/ui/components/ui/tooltip';
+import { Toaster, toast } from '@pick-league/ui/components/ui/toast';
 import { apiDataKey } from '@pick-league/ui/hooks/use-api-call';
 import { useShortcuts } from '@pick-league/ui/hooks/use-shortcuts';
 import { draftEscapeAction, escapeAction } from '@pick-league/ui/lib/shortcuts';
 import { useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import type { AppState } from '../../core/app-state.ts';
 import { BuildPanel } from './components/build-panel';
 import { ChampSelectBoard } from './components/champ-select-board';
@@ -178,58 +176,56 @@ export function App() {
   if (!state) return <div className="h-full bg-background" />;
   return (
     <PickLeagueDataProvider value={window.pickleague}>
-      <TooltipProvider>
-        <div className="flex h-full flex-col bg-background text-foreground">
-          <StatusBar state={state} />
-          <div className="flex min-h-0 flex-1">
-            <ViewNav
-              view={view}
-              onChange={setView}
-              liveSelect={state.champSelect !== null}
-              inGame={state.inGame}
+      <div className="flex h-full flex-col bg-background text-foreground">
+        <StatusBar state={state} />
+        <div className="flex min-h-0 flex-1">
+          <ViewNav
+            view={view}
+            onChange={setView}
+            liveSelect={state.champSelect !== null}
+            inGame={state.inGame}
+          />
+          {/* Kept mounted so role, filters and selection survive a trip to champ select. */}
+          <div className={view === 'tierlist' ? 'flex min-h-0 min-w-0 flex-1' : 'hidden'}>
+            <TierListPage
+              lookup={lookup}
+              dataKey={apiDataKey(state)}
+              initialRole={state.settings.fallbackRole}
+              mastery={state.mastery}
+              ownedChampionIds={state.ownedChampionIds}
+              flashKey={state.settings.flashKey}
+              onBusyChange={setBusy}
+              handleRef={tierList}
             />
-            {/* Kept mounted so role, filters and selection survive a trip to champ select. */}
-            <div className={view === 'tierlist' ? 'flex min-h-0 min-w-0 flex-1' : 'hidden'}>
-              <TierListPage
-                lookup={lookup}
-                dataKey={apiDataKey(state)}
-                initialRole={state.settings.fallbackRole}
-                mastery={state.mastery}
-                ownedChampionIds={state.ownedChampionIds}
-                flashKey={state.settings.flashKey}
-                onBusyChange={setBusy}
-                handleRef={tierList}
-              />
-            </div>
-            {/* Kept mounted too: the draft survives a trip to the other views. */}
-            <div className={view === 'draft' ? 'flex min-h-0 min-w-0 flex-1' : 'hidden'}>
-              <DraftPlanner
-                lookup={lookup}
-                dataKey={apiDataKey(state)}
-                mastery={state.mastery}
-                flashKey={state.settings.flashKey}
-                handleRef={draft}
-              />
-            </div>
-            {/* Mounted on its first visit, then kept: the selected patch survives the other views. */}
-            {(view === 'patches' || patchesVisited) && (
-              <div className={view === 'patches' ? 'flex min-h-0 min-w-0 flex-1' : 'hidden'}>
-                <PatchNotesPage lookup={lookup} dataKey={apiDataKey(state)} />
-              </div>
-            )}
-            {view === 'select' && (
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                {state.champSelect ? (
-                  <ChampSelect state={state} lookup={lookup} />
-                ) : (
-                  <Waiting state={state} />
-                )}
-              </div>
-            )}
           </div>
+          {/* Kept mounted too: the draft survives a trip to the other views. */}
+          <div className={view === 'draft' ? 'flex min-h-0 min-w-0 flex-1' : 'hidden'}>
+            <DraftPlanner
+              lookup={lookup}
+              dataKey={apiDataKey(state)}
+              mastery={state.mastery}
+              flashKey={state.settings.flashKey}
+              handleRef={draft}
+            />
+          </div>
+          {/* Mounted on its first visit, then kept: the selected patch survives the other views. */}
+          {(view === 'patches' || patchesVisited) && (
+            <div className={view === 'patches' ? 'flex min-h-0 min-w-0 flex-1' : 'hidden'}>
+              <PatchNotesPage lookup={lookup} dataKey={apiDataKey(state)} />
+            </div>
+          )}
+          {view === 'select' && (
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              {state.champSelect ? (
+                <ChampSelect state={state} lookup={lookup} />
+              ) : (
+                <Waiting state={state} />
+              )}
+            </div>
+          )}
         </div>
-        <Toaster theme="dark" position="bottom-right" />
-      </TooltipProvider>
+      </div>
+      <Toaster side="bottom" align="end" />
     </PickLeagueDataProvider>
   );
 }

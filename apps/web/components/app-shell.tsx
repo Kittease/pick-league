@@ -1,7 +1,6 @@
 'use client';
 
 import type { StaticDataResponse, TierListResponse } from '@pick-league/shared';
-import { TooltipProvider } from '@pick-league/ui/components/ui/tooltip';
 import { createStaticLookup } from '@pick-league/ui/lib/static-lookup';
 import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
@@ -79,15 +78,13 @@ export function AppShell({
 
   return (
     <DataProvider actions={actions} initialTierList={initialTierList}>
-      <TooltipProvider>
-        <StatusHeader status={status} live={live} />
-        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-          <ViewNav view={view} />
-          <main className="flex min-h-0 min-w-0 flex-1">
-            <Views view={view} lookup={lookup} dataKey={dataKey} />
-          </main>
-        </div>
-      </TooltipProvider>
+      <StatusHeader status={status} live={live} />
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <ViewNav view={view} />
+        <main className="flex min-h-0 min-w-0 flex-1">
+          <Views view={view} lookup={lookup} dataKey={dataKey} />
+        </main>
+      </div>
     </DataProvider>
   );
 }

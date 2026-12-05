@@ -84,9 +84,8 @@ export function WinProbability({
   const mine = Math.round(p * 1000) / 10;
   const theirs = Math.round((100 - mine) * 10) / 10;
   return (
-    <HoverCard>
+    <HoverCard delay={250}>
       <HoverCardTrigger
-        delay={250}
         render={
           <button
             type="button"
