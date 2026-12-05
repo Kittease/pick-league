@@ -9,6 +9,11 @@ import {
   type TierListEntry,
 } from '@pick-league/shared';
 import { BuildView } from '@pick-league/ui/components/build-view';
+import {
+  ChampionPool,
+  ChampionPoolSection,
+  ChampionPoolTile,
+} from '@pick-league/ui/components/champion-pool-parts';
 import { ConfidencePips } from '@pick-league/ui/components/confidence-pips';
 import { usePickLeagueData } from '@pick-league/ui/components/data-provider';
 import {
@@ -22,6 +27,10 @@ import { ConfidenceFilter } from '@pick-league/ui/components/filter-select';
 import { ChampionIcon, GameIcon } from '@pick-league/ui/components/game-icon';
 import { Notice } from '@pick-league/ui/components/notice';
 import { DeltaText, ReasonList } from '@pick-league/ui/components/reasons';
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '@pick-league/ui/components/segmented-control';
 import { Button } from '@pick-league/ui/components/ui/button';
 import {
   HoverCard,
@@ -41,12 +50,12 @@ import { Switch } from '@pick-league/ui/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger } from '@pick-league/ui/components/ui/tabs';
 import { useApiCall } from '@pick-league/ui/hooks/use-api-call';
 import { useMinConfidence } from '@pick-league/ui/hooks/use-min-confidence';
-import {
-  enterListFromSearch,
-  type RovingItemProps,
-  useRoving,
-} from '@pick-league/ui/hooks/use-roving';
+import { enterListFromSearch } from '@pick-league/ui/hooks/use-roving';
 import { IS_MAC } from '@pick-league/ui/hooks/use-shortcuts';
+import {
+  type ChampionPoolController,
+  createChampionPoolController,
+} from '@pick-league/ui/lib/champion-pool';
 import { meetsConfidence } from '@pick-league/ui/lib/confidence';
 import {
   ban,
@@ -91,6 +100,8 @@ import type { FlashKey } from '@pick-league/ui/lib/spells';
 import type { StaticLookup } from '@pick-league/ui/lib/static-lookup';
 import type { MasteryEntry } from '@pick-league/ui/lib/types';
 import { cn } from '@pick-league/ui/lib/utils';
+import { Button as ButtonPrimitive } from '@ui-sdk/react/button';
+import { createHoverCardController } from '@ui-sdk/react/hover-card';
 import {
   ArrowLeftIcon,
   ArrowLeftRightIcon,
@@ -356,8 +367,7 @@ function TeamColumn({
                 (active || shown) && 'bg-card shadow-[inset_2px_0_0_var(--primary)]',
               )}
             >
-              <button
-                type="button"
+              <ButtonPrimitive
                 disabled={!slot && !canChoose}
                 onClick={() => (slot ? onShowBuild({ team, role: p }) : onChooseRole(p))}
                 title={
@@ -398,7 +408,7 @@ function TeamColumn({
                     )}
                   </span>
                 </span>
-              </button>
+              </ButtonPrimitive>
               {slot && name && (
                 <RoleSwap
                   team={team}
@@ -493,42 +503,38 @@ function CandidateDetails({
   );
 }
 
+/** The one card that shows a ranked champion's reasons, for every tile of the pool. */
+type ReasonsCard = ReturnType<typeof createHoverCardController<number>>;
+
 function RankedTile({
   ranked,
-  heading,
   stale,
-  onChoose,
-  focus,
+  card,
 }: {
   ranked: RankedChampion<PoolChampion>;
-  heading: string;
   /** The ranking is being updated for the new draft state. */
   stale: boolean;
-  onChoose: () => void;
-  focus: RovingItemProps;
+  card: ReasonsCard;
 }) {
   const { champion, candidate, rank } = ranked;
   return (
-    <HoverCard delay={350}>
-      <HoverCardTrigger
-        render={<button type="button" onClick={onChoose} className={TILE} {...focus} />}
-      >
-        <GameIcon src={champion.iconUrl} alt={champion.name} size={44} />
-        <span className="num absolute top-1 left-1 bg-background/85 px-1 text-[9px] leading-[14px] text-muted-foreground">
-          {rank}
-        </span>
-        <span className="w-full truncate text-center text-[11px] leading-tight">
-          {champion.name}
-        </span>
-        <DeltaText
-          delta={candidate.score}
-          className={cn('text-[10px] leading-none font-semibold', stale && 'opacity-40')}
-        />
-      </HoverCardTrigger>
-      <HoverCardContent className="w-[440px]" side="right" align="start">
-        <CandidateDetails name={champion.name} ranked={ranked} heading={heading} />
-      </HoverCardContent>
-    </HoverCard>
+    <HoverCardTrigger
+      controller={card}
+      payload={champion.id}
+      render={
+        <ChampionPoolTile value={String(champion.id)} label={champion.name} className={TILE} />
+      }
+    >
+      <GameIcon src={champion.iconUrl} alt={champion.name} size={44} />
+      <span className="num absolute top-1 left-1 bg-background/85 px-1 text-[9px] leading-[14px] text-muted-foreground">
+        {rank}
+      </span>
+      <span className="w-full truncate text-center text-[11px] leading-tight">{champion.name}</span>
+      <DeltaText
+        delta={candidate.score}
+        className={cn('text-[10px] leading-none font-semibold', stale && 'opacity-40')}
+      />
+    </HoverCardTrigger>
   );
 }
 
@@ -536,26 +542,21 @@ function PlainTile({
   champion,
   dim,
   title,
-  onChoose,
-  focus,
 }: {
   champion: PoolChampion;
   dim: boolean;
   title: string;
-  onChoose: () => void;
-  focus: RovingItemProps;
 }) {
   return (
-    <button
-      type="button"
-      {...focus}
-      onClick={onChoose}
+    <ChampionPoolTile
+      value={String(champion.id)}
+      label={champion.name}
       title={title}
       className={cn(TILE, dim && 'opacity-45 hover:opacity-100 focus-visible:opacity-100')}
     >
       <GameIcon src={champion.iconUrl} alt={champion.name} size={44} />
       <span className="w-full truncate text-center text-[11px] leading-tight">{champion.name}</span>
-    </button>
+    </ChampionPoolTile>
   );
 }
 
@@ -695,11 +696,7 @@ export function DraftPlanner({
     }
     return championPool(champions, unavailable, candidates, search, keep);
   }, [lookup, unavailable, candidates, banRanking, laneRequest, search, minConfidence]);
-  const poolIds = useMemo(
-    () => [...pool.ranked.map((r) => r.champion.id), ...pool.rest.map((c) => c.id)],
-    [pool],
-  );
-  const roving = useRoving(poolIds, 'grid');
+  const [poolController] = useState(() => createChampionPoolController());
 
   const act = (next: Draft) => {
     if (next === draft) return;
@@ -780,7 +777,7 @@ export function DraftPlanner({
 
   const onSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     // Tab / ArrowDown: into the grid, on the first champion; arrows move from there.
-    if (enterListFromSearch(e, roving.focusFirst)) return;
+    if (enterListFromSearch(e, () => poolController.focusFirst() ?? false)) return;
     // Enter takes the first champion shown.
     if (e.key !== 'Enter') return;
     const first = pool.ranked[0]?.champion ?? pool.rest[0];
@@ -961,6 +958,7 @@ export function DraftPlanner({
                     </Button>
                     <Tabs
                       value={banLane ?? 'ALL'}
+                      activation="manual"
                       onValueChange={(v) => setBanLane(v === 'ALL' ? null : (v as Position))}
                       className="gap-0"
                     >
@@ -1051,7 +1049,7 @@ export function DraftPlanner({
                     role={role}
                     filtered={minConfidence !== 'LOW' && candidates !== null}
                     onChoose={choose}
-                    roving={roving}
+                    controller={poolController}
                   />
                 )}
               </div>
@@ -1133,33 +1131,32 @@ function RolePicker({
       <span>
         <span className={TEAM_TEXT[team]}>{TEAM_LABEL[team]}</span> picks for
       </span>
-      <span className="flex items-center" role="radiogroup" aria-label="Role picked for">
+      <SegmentedControl<Position>
+        aria-label="Role picked for"
+        value={role}
+        onValueChange={(next) => {
+          if (next !== null) onChoose(next);
+        }}
+        className="gap-0"
+      >
         {POSITIONS.map((p) => {
           const taken = picks[p];
           return (
-            <Button
+            <SegmentedControlItem
               key={p}
-              size="xs"
-              variant={p === role ? 'secondary' : 'ghost'}
-              role="radio"
-              aria-checked={p === role}
-              onClick={() => onChoose(p)}
+              value={p}
               title={
                 taken
                   ? `${name(taken.championId)} plays ${ROLE_LABEL[p]}: picking for it moves them to an open role`
                   : undefined
               }
-              className={cn(
-                'px-2',
-                p === role && 'text-foreground',
-                taken && p !== role && 'text-muted-foreground/60',
-              )}
+              className={cn('px-2', taken && p !== role && 'text-muted-foreground/60')}
             >
               {ROLE_LABEL[p]}
-            </Button>
+            </SegmentedControlItem>
           );
         })}
-      </span>
+      </SegmentedControl>
       {displaced !== null && displacedTo && (
         <span className="text-gold">
           {name(displaced)} moves to {ROLE_LABEL[displacedTo]}
@@ -1178,7 +1175,7 @@ function ChampionGrid({
   role,
   filtered,
   onChoose,
-  roving,
+  controller,
 }: {
   pool: { ranked: RankedChampion<PoolChampion>[]; rest: PoolChampion[] };
   banning: boolean;
@@ -1191,9 +1188,10 @@ function ChampionGrid({
   /** The confidence filter hides some recommendations: they are in the rest. */
   filtered: boolean;
   onChoose: (championId: number) => void;
-  /** Arrow-key navigation over every tile (one tab stop for the whole grid). */
-  roving: Pick<ReturnType<typeof useRoving<number>>, 'containerRef' | 'itemProps' | 'onKeyDown'>;
+  /** Lets the search field move focus into the pool. */
+  controller: ChampionPoolController;
 }) {
+  const [card] = useState(() => createHoverCardController<number>());
   if (loadingFirst) return <GridSkeleton />;
   const empty = pool.ranked.length === 0 && pool.rest.length === 0;
   if (empty) {
@@ -1206,58 +1204,71 @@ function ChampionGrid({
     );
   }
   const verb = banning ? 'Ban' : 'Pick';
+  const bestTitle = banning ? heading : `Best picks · ${heading}`;
+  const restTitle = filtered
+    ? `Below the confidence filter or not enough data${role ? ` in ${ROLE_LABEL[role]}` : ''}`
+    : pool.ranked.length > 0
+      ? `Not enough data${role ? ` in ${ROLE_LABEL[role]}` : ''}`
+      : 'No recommendation available';
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move focus between the tiles (roving tabindex), the tiles themselves are buttons
-    <div ref={roving.containerRef} onKeyDown={roving.onKeyDown} className="flex flex-col gap-2 p-2">
+    <ChampionPool
+      aria-label={banning ? 'Champions to ban' : 'Champions to pick'}
+      controller={controller}
+      onChoose={(value) => onChoose(Number(value))}
+      className="flex flex-col gap-2 p-2"
+    >
       {pool.ranked.length > 0 && (
         <>
           <div className="flex items-baseline gap-2 px-1">
             <span className="text-[10px] font-semibold tracking-[0.18em] uppercase">
-              {banning ? heading : `Best picks · ${heading}`}
+              {bestTitle}
             </span>
             <span className="text-[10px] text-muted-foreground">
               hover or focus for the reasons · arrows to move
             </span>
           </div>
-          <div className={GRID}>
+          <ChampionPoolSection aria-label={bestTitle || verb} className={GRID}>
             {pool.ranked.map((r) => (
-              <RankedTile
-                key={r.champion.id}
-                ranked={r}
-                heading={heading}
-                stale={stale}
-                onChoose={() => onChoose(r.champion.id)}
-                focus={roving.itemProps(r.champion.id)}
-              />
+              <RankedTile key={r.champion.id} ranked={r} stale={stale} card={card} />
             ))}
-          </div>
+          </ChampionPoolSection>
+          <HoverCard controller={card} delay={350}>
+            <HoverCardContent
+              aria-label="Why this champion"
+              keepMounted
+              className="w-[440px]"
+              side="right"
+              align="start"
+            >
+              {(state) => {
+                const ranked = pool.ranked.find((r) => r.champion.id === state.payload);
+                return ranked ? (
+                  <CandidateDetails name={ranked.champion.name} ranked={ranked} heading={heading} />
+                ) : null;
+              }}
+            </HoverCardContent>
+          </HoverCard>
         </>
       )}
       {pool.rest.length > 0 && (
         <>
           {!banning && (
             <div className="px-1 pt-2 text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
-              {filtered
-                ? `Below the confidence filter or not enough data${role ? ` in ${ROLE_LABEL[role]}` : ''}`
-                : pool.ranked.length > 0
-                  ? `Not enough data${role ? ` in ${ROLE_LABEL[role]}` : ''}`
-                  : 'No recommendation available'}
+              {restTitle}
             </div>
           )}
-          <div className={GRID}>
+          <ChampionPoolSection aria-label={banning ? verb : restTitle} className={GRID}>
             {pool.rest.map((c) => (
               <PlainTile
                 key={c.id}
                 champion={c}
                 dim={!banning && pool.ranked.length > 0}
                 title={`${verb} ${c.name}`}
-                onChoose={() => onChoose(c.id)}
-                focus={roving.itemProps(c.id)}
               />
             ))}
-          </div>
+          </ChampionPoolSection>
         </>
       )}
-    </div>
+    </ChampionPool>
   );
 }
