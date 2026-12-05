@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit -p .",
     "perf": "bun run scripts/perf.ts",
     "calibrate": "bun run scripts/calibrate.ts",
-    "calibrate:mastery": "bun run scripts/calibrate-mastery.ts"
+    "calibrate:mastery": "bun run scripts/calibrate-mastery.ts",
+    "delete-players": "bun run scripts/delete-players.ts"
   },
   "dependencies": {
     "@pick-league/db": "workspace:*",
