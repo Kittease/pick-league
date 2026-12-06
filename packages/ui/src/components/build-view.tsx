@@ -2,14 +2,18 @@
 
 import {
   type BuildResponse,
-  type CoreBuild,
-  type LateItem,
   type LateSwap,
   type Reason,
   type RecommendedItem,
   STAT_SHARD_ROWS,
 } from '@pick-league/shared';
 import { ChampionIcon, GameIcon } from '@pick-league/ui/components/game-icon';
+import {
+  ItemOptionList,
+  type ItemSort,
+  ItemSortControl,
+  StarterList,
+} from '@pick-league/ui/components/item-lists';
 import { Notice } from '@pick-league/ui/components/notice';
 import { DeltaText, LanePhaseLine, ReasonList } from '@pick-league/ui/components/reasons';
 import {
@@ -19,7 +23,6 @@ import {
   PopoverTrigger,
 } from '@pick-league/ui/components/ui/popover';
 import { Skeleton } from '@pick-league/ui/components/ui/skeleton';
-import { Tabs, TabsList, TabsTrigger } from '@pick-league/ui/components/ui/tabs';
 import {
   compact,
   confidenceLabel,
@@ -142,147 +145,44 @@ function ItemGroup({
   );
 }
 
-/** The core builds of a build (an API predating them only sends `core`). */
-function coreBuildsOf(build: BuildResponse): CoreBuild[] {
-  const builds = build.items.coreBuilds;
-  return builds && builds.length > 0
-    ? builds
-    : [{ items: build.items.core, games: 0, winRate: 0, share: 0, reasons: [] }];
-}
-
-function coreBuildMeta(b: CoreBuild): string | undefined {
-  return b.games > 0
-    ? `${percent(b.winRate)} wr · ${compact(b.games)} matches · ${percent(b.share)} of 3-item paths`
-    : undefined;
-}
-
-/** Core items in buy order; tabs to switch between core builds when there are several. */
-function CoreBuilds({
-  builds,
-  active,
-  onSelect,
-  lookup,
-}: {
-  builds: CoreBuild[];
-  active: number;
-  onSelect: (index: number) => void;
-  lookup: StaticLookup | null;
-}) {
-  const current = builds[active];
-  if (!current) return null;
-  if (builds.length === 1) {
-    return <ItemGroup title="Core · buy order" items={current.items} lookup={lookup} ordered />;
-  }
-  return (
-    <div className="min-w-0">
-      <Tabs
-        value={String(active)}
-        onValueChange={(v) => onSelect(Number(v))}
-        className="mb-2 gap-0"
-      >
-        <TabsList variant="line" className="h-auto w-full p-0 stacked:w-fit">
-          {builds.map((b, i) => (
-            <TabsTrigger
-              // biome-ignore lint/suspicious/noArrayIndexKey: builds are ranked, the index is their id
-              key={i}
-              value={String(i)}
-              className="flex-col gap-0 px-1.5 py-1 text-[10px]"
-              title={coreBuildMeta(b)}
-            >
-              <span>Core {i + 1}</span>
-              <span className="num font-normal tracking-normal text-muted-foreground normal-case">
-                {b.games > 0 ? `${percent(b.winRate)} wr` : '—'}
-              </span>
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
-      <ItemList items={current.items} lookup={lookup} ordered />
-    </div>
-  );
-}
-
 /**
- * Late game, one strip under the item columns: the items players most often complete after the
- * core ("Then"), and the swaps they make once the build is full ("Swapped at full build": sold
- * item → item bought in its place). Both explain and never score. A swap only sells an item shown
- * above or in "Then", a pair of boots, or the item a swap before it bought, so the strip reads left
- * to right. Nothing is shown without either (an API predating them sends neither).
+ * Late-game swaps players make once the build is full (sold item → item bought in its place).
+ * Explains and never scores. Nothing is shown without any (an API predating them sends none).
  */
-function LateGame({
-  late,
+function LateSwaps({
   swaps,
   lookup,
 }: {
-  late: LateItem[] | undefined;
   swaps: LateSwap[] | undefined;
   lookup: StaticLookup | null;
 }) {
-  const items = late ?? [];
   const pairs = swaps ?? [];
-  if (items.length === 0 && pairs.length === 0) return null;
+  if (pairs.length === 0) return null;
   return (
     <section>
-      <SectionTitle>Late game</SectionTitle>
-      <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
-        {items.length > 0 && (
-          <div className="min-w-0">
-            <p className="mb-1 text-[10px] text-muted-foreground">Then, most often</p>
-            <ul className="flex flex-wrap gap-1">
-              {items.map((rec) => {
-                const item = lookup?.item(rec.itemId);
-                const name = item?.name ?? `Item ${rec.itemId}`;
-                return (
-                  <li key={rec.itemId}>
-                    <Popover openOnHover delay={REASONS_DELAY} closeDelay={REASONS_CLOSE_DELAY}>
-                      <PopoverTrigger className="flex items-center gap-2 bg-card py-1 pr-2.5 pl-1 text-left outline-none hover:bg-accent/60 focus-visible:ring-1 focus-visible:ring-ring">
-                        <GameIcon src={item?.iconUrl} alt={name} size={28} />
-                        <span className="flex min-w-0 flex-col leading-tight">
-                          <span className="max-w-36 truncate text-xs font-medium">{name}</span>
-                          <span className="num text-[10px] text-muted-foreground">
-                            built by {percent(rec.share, 0)}
-                          </span>
-                        </span>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-[420px] gap-2" side="top">
-                        <PopoverTitle className="text-xs font-semibold">{name}</PopoverTitle>
-                        <ReasonList reasons={rec.reasons} />
-                      </PopoverContent>
-                    </Popover>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
-        {pairs.length > 0 && (
-          <div className="min-w-0">
-            <p className="mb-1 text-[10px] text-muted-foreground">Swapped at full build</p>
-            <ul className="flex flex-wrap gap-1">
-              {pairs.map((swap) => {
-                const sold = lookup?.item(swap.sellItemId);
-                const bought = lookup?.item(swap.buyItemId);
-                const soldName = sold?.name ?? `Item ${swap.sellItemId}`;
-                const boughtName = bought?.name ?? `Item ${swap.buyItemId}`;
-                return (
-                  <li
-                    key={`${swap.sellItemId}-${swap.buyItemId}`}
-                    className="flex items-center gap-1.5 bg-card py-1 pr-2.5 pl-1"
-                    title={`${soldName} sold, ${boughtName} bought in its place: ${swap.games.toLocaleString('en-US')} games, around minute ${Math.round(swap.minute)} on average`}
-                  >
-                    <GameIcon src={sold?.iconUrl} alt={soldName} size={28} />
-                    <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground" />
-                    <GameIcon src={bought?.iconUrl} alt={boughtName} size={28} />
-                    <span className="num ml-0.5 text-[10px] whitespace-nowrap text-muted-foreground">
-                      {lateSwapText(swap)}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
-      </div>
+      <SectionTitle>Swapped at full build</SectionTitle>
+      <ul className="flex flex-wrap gap-1">
+        {pairs.map((swap) => {
+          const sold = lookup?.item(swap.sellItemId);
+          const bought = lookup?.item(swap.buyItemId);
+          const soldName = sold?.name ?? `Item ${swap.sellItemId}`;
+          const boughtName = bought?.name ?? `Item ${swap.buyItemId}`;
+          return (
+            <li
+              key={`${swap.sellItemId}-${swap.buyItemId}`}
+              className="flex items-center gap-1.5 bg-card py-1 pr-2.5 pl-1"
+              title={`${soldName} sold, ${boughtName} bought in its place: ${swap.games.toLocaleString('en-US')} games, around minute ${Math.round(swap.minute)} on average`}
+            >
+              <GameIcon src={sold?.iconUrl} alt={soldName} size={28} />
+              <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground" />
+              <GameIcon src={bought?.iconUrl} alt={boughtName} size={28} />
+              <span className="num ml-0.5 text-[10px] whitespace-nowrap text-muted-foreground">
+                {lateSwapText(swap)}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
@@ -568,52 +468,47 @@ export function BuildDetails({
   /** Key Flash goes on (desktop setting; F by default). */
   flashKey?: FlashKey;
 }) {
-  const builds = coreBuildsOf(build);
-  // The picked core build, back to the first one when another champion/role is shown.
-  const key = `${build.championId}-${build.role}`;
-  const [picked, setPicked] = useState({ key, index: 0 });
-  const active = picked.key === key ? Math.min(picked.index, builds.length - 1) : 0;
-  const current = builds[active];
+  const [sort, setSort] = useState<ItemSort>('impact');
+  const items = build.items;
   return (
-    // Wide: one column per buy stage, left to right. Stacked: the stages read top to bottom.
+    // Wide: starts and boots beside the legendary items. Stacked: one list under the other.
     <div className="@container">
       <div className="flex flex-col gap-6 p-4">
         <LanePhase build={build} lookup={lookup} />
-        <section className="grid grid-cols-[1fr_1fr_1.3fr_1.3fr] gap-4 stacked:grid-cols-1 stacked:gap-5">
-          <div className="flex min-w-0 flex-col gap-4">
-            <ItemGroup title="Starting" items={build.items.starting} lookup={lookup} />
-            {build.items.questUpgrade && (
-              <ItemGroup title="Quest upgrade" items={[build.items.questUpgrade]} lookup={lookup} />
-            )}
+        <section className="flex flex-col gap-3">
+          <div className="flex items-center gap-3">
+            <h3 className="text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
+              Items
+            </h3>
+            <span className="text-[10px] text-muted-foreground/80">
+              impact = win-rate points for this game · hover a row for the reasons
+            </span>
+            <span className="ml-auto">
+              <ItemSortControl value={sort} onChange={setSort} />
+            </span>
           </div>
-          <ItemGroup title="Early" items={build.items.early} lookup={lookup} ordered />
-          <CoreBuilds
-            builds={builds}
-            active={active}
-            onSelect={(index) => setPicked({ key, index })}
-            lookup={lookup}
-          />
-          <div className="min-w-0">
-            <SectionTitle>Situational</SectionTitle>
-            <div className="flex flex-col gap-1 stacked:grid stacked:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]">
-              {build.items.situational.length === 0 && (
-                <p className="text-xs text-muted-foreground">No adaptation needed.</p>
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-6 stacked:grid-cols-1 stacked:gap-5">
+            <div className="flex min-w-0 flex-col gap-5">
+              <StarterList starters={items.starters ?? []} lookup={lookup} />
+              <ItemOptionList
+                label="Boots"
+                options={items.boots ?? []}
+                sort={sort}
+                lookup={lookup}
+              />
+              {items.questUpgrade && (
+                <ItemGroup title="Quest upgrade" items={[items.questUpgrade]} lookup={lookup} />
               )}
-              {build.items.situational.map((rec) => (
-                <ItemTile key={rec.itemId} rec={rec} lookup={lookup} variant="situational" />
-              ))}
             </div>
+            <ItemOptionList
+              label="Legendary items"
+              options={items.legendary ?? []}
+              sort={sort}
+              lookup={lookup}
+            />
           </div>
         </section>
-        <LateGame late={build.items.late} swaps={build.items.lateSwaps} lookup={lookup} />
-        {current && current.reasons.length > 0 && (
-          <section>
-            <SectionTitle meta={coreBuildMeta(current)}>
-              {builds.length > 1 ? `Core build ${active + 1} of ${builds.length}` : 'Core build'}
-            </SectionTitle>
-            <ReasonList reasons={current.reasons} />
-          </section>
-        )}
+        <LateSwaps swaps={items.lateSwaps} lookup={lookup} />
         <div className="grid grid-cols-2 gap-6 stacked:grid-cols-1">
           <Runes build={build} lookup={lookup} />
           <div className="flex flex-col gap-6">
