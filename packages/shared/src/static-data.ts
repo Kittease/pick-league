@@ -120,12 +120,13 @@ const MOVE_SPEED: StatShard = {
 const HEALTH_SCALING: StatShard = {
   id: 5001,
   name: 'Health Scaling',
-  icon: 'perk-images/StatMods/StatModsHealthScalingIcon.png',
+  // Riot's file names are swapped: the "HealthPlus" file is the heart with an arrow (scaling).
+  icon: 'perk-images/StatMods/StatModsHealthPlusIcon.png',
 };
 const HEALTH: StatShard = {
   id: 5011,
   name: 'Health',
-  icon: 'perk-images/StatMods/StatModsHealthPlusIcon.png',
+  icon: 'perk-images/StatMods/StatModsHealthScalingIcon.png',
 };
 const TENACITY: StatShard = {
   id: 5013,
