@@ -514,7 +514,7 @@ function shiftReason(shift: ContextShift, itemId?: number): Reason {
   const c = shift.ctx;
   return {
     kind: c.kind,
-    label: `${formatDelta(shift.delta)} ${c.label} compared with its usual record (${c.note ? `${c.note}, ` : ''}${formatGames(shift.games)})`,
+    label: `${formatDelta(shift.delta)} than usual ${c.label} (${c.note ? `${c.note}, ` : ''}${formatGames(shift.games)})`,
     delta: round(shift.delta),
     games: shift.games,
     ...(itemId !== undefined ? { itemId } : {}),

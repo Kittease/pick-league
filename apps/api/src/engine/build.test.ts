@@ -429,7 +429,9 @@ describe('recommendBuild', () => {
           .map((r) => r.championIds?.[0])
           .sort(),
       ).toEqual([222, 412]);
-      expect(starters[0]?.reasons[0]?.label).toMatch(/vs .* compared with its usual record/);
+      expect(starters[0]?.reasons[0]?.label).toMatch(
+        /^[+−]\d+\.\d% than usual vs \S+ \(.*games\)$/,
+      );
     });
 
     test('a legendary item doing better vs an active enemy trait ranks higher and says why', () => {
