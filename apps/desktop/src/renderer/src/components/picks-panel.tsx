@@ -27,11 +27,13 @@ import {
   percent,
   ROLE_LABEL,
 } from '@pick-league/ui/lib/format';
-import { bandsText, candidateFits, duoHint, powerSummary } from '@pick-league/ui/lib/power';
+import { bandsText, candidateFits, duoHint } from '@pick-league/ui/lib/power';
+import { cn } from '@pick-league/ui/lib/utils';
 import { HammerIcon, Link2Icon } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { AppState } from '../../../core/app-state.ts';
 import type { StaticLookup } from '../hooks/use-app';
+import { DuoLane } from './duo-lane';
 
 /** The bot-lane partner already picked and what its curve suggests, when it suggests something. */
 interface Duo {
@@ -43,41 +45,6 @@ interface Duo {
 
 const STYLE_TAG = { early: 'Early', late: 'Scales' } as const;
 
-/** The partner's curve and the style it suggests. Explains: the picks keep their order. */
-function DuoCard({ duo }: { duo: Duo }) {
-  return (
-    <section
-      aria-label="Bot lane duo"
-      className="grid grid-cols-[minmax(0,240px)_minmax(0,1fr)] items-start gap-4 border-b border-border px-3 py-2.5"
-    >
-      <PowerCurveChart
-        curve={duo.power}
-        axis="level"
-        width={240}
-        toggle={false}
-        footnote={false}
-        caption={false}
-        title={{ name: duo.name, iconUrl: duo.iconUrl }}
-      />
-      <div className="flex min-w-0 flex-col gap-1.5 pt-1">
-        <span className="text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
-          Your duo
-        </span>
-        <p className="text-[13px] leading-snug">{duo.hint.text}.</p>
-        <p className="text-[11px] leading-snug">
-          {duo.name}: {powerSummary(duo.power, 'level')}
-        </p>
-        <p className="text-[11px] leading-snug text-muted-foreground">
-          Picks marked <Link2Icon aria-hidden="true" className="inline size-3.5 align-[-2px]" />
-          <span className="sr-only">"fits {duo.name}'s plan"</span> fit that plan. A style hint from
-          gold and XP curves: matching styles did not win more in the data, so the picks keep their
-          order.
-        </p>
-      </div>
-    </section>
-  );
-}
-
 function CandidateRow({
   rank,
   candidate,
@@ -86,8 +53,11 @@ function CandidateRow({
   previewing,
   open,
   duo,
+  mine,
 }: {
   rank: number;
+  /** The user's own champion (hovered or locked): marked, and kept whatever the filter. */
+  mine: boolean;
   candidate: PickCandidate;
   lookup: StaticLookup | null;
   mastery: AppState['mastery'];
@@ -101,7 +71,13 @@ function CandidateRow({
   const style = power && power.bands.style !== 'even' ? power.bands.style : null;
   const fits = duo && power ? candidateFits(power, duo.hint.wants) : false;
   return (
-    <AccordionItem value={name} className="border-b border-border data-open:bg-card">
+    <AccordionItem
+      value={name}
+      className={cn(
+        'border-b border-border data-open:bg-card',
+        mine && 'border-l-2 border-l-primary bg-primary/5',
+      )}
+    >
       <AccordionTrigger className="grid w-full grid-cols-[22px_44px_1fr_64px_80px_60px_16px] items-center gap-3 border-0 px-3 py-2 font-normal hover:bg-accent/60 hover:no-underline focus-visible:ring-0 focus-visible:outline-1 focus-visible:outline-ring">
         <span className="num text-[11px] text-muted-foreground">{rank}</span>
         <ChampionIcon
@@ -113,6 +89,11 @@ function CandidateRow({
         <span className="flex min-w-0 flex-col gap-1.5">
           <span className="flex min-w-0 items-baseline gap-2">
             <span className="truncate text-sm font-semibold">{name}</span>
+            {mine && (
+              <span className="shrink-0 text-[10px] font-semibold tracking-wider text-primary uppercase">
+                Your pick
+              </span>
+            )}
             {style && power && (
               <span
                 className="shrink-0 text-[10px] tracking-wider text-muted-foreground uppercase"
@@ -185,13 +166,23 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
   const data: PicksResponse | null = picks.status === 'idle' ? null : picks.data;
   const previewId = state.buildTarget?.preview ? state.buildTarget.championId : null;
   const [minConfidence] = useMinConfidence();
-  // Each keeps its rank in the API's order: hidden candidates leave gaps in the numbers.
+  const pinned = data?.pinned ?? null;
+  // Each keeps its rank in the API's order: hidden candidates leave gaps in the numbers. The
+  // user's own champion keeps its rank among every candidate (it may come past the limit) and
+  // shows whatever the confidence filter.
   const shown = useMemo(
     () =>
       (data?.candidates ?? [])
-        .map((candidate, i) => ({ candidate, rank: i + 1 }))
-        .filter(({ candidate }) => meetsConfidence(candidate.confidence, minConfidence)),
-    [data, minConfidence],
+        .map((candidate, i) => ({
+          candidate,
+          rank: candidate.championId === pinned?.championId ? pinned.rank : i + 1,
+        }))
+        .filter(
+          ({ candidate }) =>
+            candidate.championId === pinned?.championId ||
+            meetsConfidence(candidate.confidence, minConfidence),
+        ),
+    [data, minConfidence, pinned],
   );
   // The top pick stays expanded until the user toggles it themselves.
   const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(new Map());
@@ -208,6 +199,9 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
       return map;
     });
   const hidden = (data?.candidates.length ?? 0) - shown.length;
+  const pinnedCandidate = pinned
+    ? data?.candidates.find((c) => c.championId === pinned.championId)
+    : undefined;
   const duo = useMemo<Duo | null>(() => {
     for (const p of data?.partners ?? []) {
       const champ = lookup?.champion(p.championId);
@@ -240,6 +234,27 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
         </span>
       </div>
 
+      {pinned && pinnedCandidate && (
+        <div
+          aria-live="polite"
+          className="flex items-center gap-2 border-b border-border bg-primary/5 px-3 py-1.5 text-[12px]"
+        >
+          <span className="shrink-0 text-[10px] font-semibold tracking-[0.18em] whitespace-nowrap text-primary uppercase">
+            Your pick
+          </span>
+          <span className="shrink-0 font-semibold whitespace-nowrap">
+            {nameOf(pinned.championId)}
+          </span>
+          <span className="num shrink-0 whitespace-nowrap">
+            #{pinned.rank} of {pinned.of}
+          </span>
+          <DeltaText delta={pinnedCandidate.score} className="shrink-0 font-semibold" />
+          <span className="min-w-0 truncate text-muted-foreground">
+            score for this draft so far, updated until the last champion is locked
+          </span>
+        </div>
+      )}
+
       {picks.status === 'error' && (
         <Notice
           tone={picks.code === 'NO_DATA' ? 'warn' : 'bad'}
@@ -269,7 +284,7 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
             confidence filter to see all {data.candidates.length}.
           </p>
         )}
-        {duo && <DuoCard duo={duo} />}
+        <DuoLane state={state} lookup={lookup} />
         {data && shown.length > 0 && (
           <Accordion multiple value={openKeys} onValueChange={onOpenChange} aria-label="Picks">
             {shown.map(({ candidate: c, rank }) => (
@@ -282,6 +297,7 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
                 previewing={previewId === c.championId}
                 open={openKeys.includes(nameOf(c.championId))}
                 duo={duo}
+                mine={c.championId === pinned?.championId}
               />
             ))}
           </Accordion>

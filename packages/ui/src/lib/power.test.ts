@@ -6,6 +6,8 @@ import {
   bandsTitle,
   candidateFits,
   duoHint,
+  duoPlan,
+  isBotLane,
   levelTicks,
   powerSummary,
   smooth,
@@ -162,4 +164,35 @@ test('candidate fits', () => {
   expect(candidateFits(c('late', 0), 'safe')).toBe(true);
   expect(candidateFits(c('even', 0.01), 'safe')).toBe(true);
   expect(candidateFits(c('late', -0.001), 'safe')).toBe(false);
+});
+
+describe('duoPlan', () => {
+  const champ = (name: string, style: PowerBands['style']) => ({
+    name,
+    power: curve([], { bands: bands(style) }),
+  });
+
+  test('both early, both late, or one of each', () => {
+    expect(duoPlan(champ('Draven', 'early'), champ('Leona', 'early'))).toMatch(
+      /both strongest early/,
+    );
+    expect(duoPlan(champ('Jinx', 'late'), champ('Sona', 'late'))).toMatch(/You both scale/);
+    expect(duoPlan(champ('Jinx', 'late'), champ('Leona', 'early'))).toBe(
+      'Leona is strongest early and Jinx scales: look for kills while Leona is ahead, then play safe and let Jinx take over',
+    );
+  });
+
+  test('one style only, or none', () => {
+    expect(duoPlan(champ('Jinx', 'even'), champ('Leona', 'early'))).toMatch(
+      /^Leona is strongest early/,
+    );
+    expect(duoPlan(champ('Jinx', 'late'), champ('Lulu', 'even'))).toMatch(/^Jinx scales/);
+    expect(duoPlan(champ('Ezreal', 'even'), champ('Lulu', 'even'))).toMatch(/No timing edge/);
+  });
+
+  test('bot lane roles only', () => {
+    expect(isBotLane('BOTTOM')).toBe(true);
+    expect(isBotLane('UTILITY')).toBe(true);
+    expect(isBotLane('MIDDLE')).toBe(false);
+  });
 });

@@ -227,6 +227,8 @@ export function buildPicksRequest(
   };
   if (available && available.length > 0)
     request.availableChampionIds = [...available].sort((a, b) => a - b);
+  // The user's own champion (hovered or locked): ranked and returned whatever the limit.
+  if (view.me.championId) request.pinnedChampionId = view.me.championId;
   const masteries = mastery ? requestMasteries(mastery) : null;
   if (masteries) request.masteries = masteries;
   // An empty list is sent too: history read, no ranked game on any champion.

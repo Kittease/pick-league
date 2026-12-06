@@ -183,6 +183,7 @@ describe('buildPicksRequest', () => {
       enemies: [122, null, null, null, null],
       bans: [53, 412],
       availableChampionIds: [40, 117, 267],
+      pinnedChampionId: 267,
       limit: 20,
     });
     expect(picksRequestSchema.safeParse(request).success).toBe(true);

@@ -157,3 +157,40 @@ export function duoHint(
 export function candidateFits(candidate: PowerCurve, wants: DuoWants): boolean {
   return wants === 'early' ? candidate.bands.style === 'early' : candidate.bands.early >= 0;
 }
+
+/** The roles that make the bot lane duo. */
+export function isBotLane(role: Position): boolean {
+  return DUO_OF[role] !== undefined;
+}
+
+/**
+ * How the bot lane duo should play the lane, from both curves' styles (`bands.style`, the role's
+ * thirds). A plan to prepare for, never a score: matching styles did not win more on 16.23.
+ */
+export function duoPlan(
+  me: { name: string; power: PowerCurve },
+  partner: { name: string; power: PowerCurve },
+): string {
+  const a = me.power.bands.style;
+  const b = partner.power.bands.style;
+  if (a === 'early' && b === 'early') {
+    return 'You are both strongest early: fight from level 1 and 2, take plates and push your lead before 14 min';
+  }
+  if (a === 'late' && b === 'late') {
+    return 'You both scale: give up what you must early, farm safely and avoid early all-ins, your fights come after 24 min';
+  }
+  if (a !== b && a !== 'even' && b !== 'even') {
+    const early = a === 'early' ? me : partner;
+    const late = a === 'late' ? me : partner;
+    return `${early.name} is strongest early and ${late.name} scales: look for kills while ${early.name} is ahead, then play safe and let ${late.name} take over`;
+  }
+  if (a === 'early' || b === 'early') {
+    const early = a === 'early' ? me : partner;
+    return `${early.name} is strongest early: look for early fights around ${early.name}'s power`;
+  }
+  if (a === 'late' || b === 'late') {
+    const late = a === 'late' ? me : partner;
+    return `${late.name} scales: keep the early lane safe and let ${late.name} take over later`;
+  }
+  return 'No timing edge for your duo: play the matchup, not the clock';
+}

@@ -4,6 +4,7 @@ import { cn } from '@pick-league/ui/lib/utils';
 import { CheckIcon, Loader2Icon, WandSparklesIcon } from 'lucide-react';
 import type { AppState } from '../../../core/app-state.ts';
 import type { StaticLookup } from '../hooks/use-app';
+import { DuoLane } from './duo-lane';
 
 function ApplyBar({ state }: { state: AppState }) {
   const { apply, buildTarget, champSelect, settings } = state;
@@ -61,27 +62,36 @@ function ApplyBar({ state }: { state: AppState }) {
 
 export function BuildPanel({ state, lookup }: { state: AppState; lookup: StaticLookup | null }) {
   const { build, buildTarget } = state;
+  // Bot lane: the duo's curves stay in view on the build too, champion select long.
+  const duo = state.inGame ? null : <DuoLane state={state} lookup={lookup} compact />;
   if (!buildTarget) {
     return (
-      <div className="grid flex-1 place-items-center p-8 text-center text-sm text-muted-foreground">
-        <p className="max-w-sm">
-          The build appears when you lock in. To look ahead, open a pick and choose “Preview build”.
-        </p>
+      <div className="flex min-h-0 flex-1 flex-col">
+        {duo}
+        <div className="grid flex-1 place-items-center p-8 text-center text-sm text-muted-foreground">
+          <p className="max-w-sm">
+            The build appears when you lock in. To look ahead, open a pick and choose “Preview
+            build”.
+          </p>
+        </div>
       </div>
     );
   }
   return (
-    <BuildView
-      championId={buildTarget.championId}
-      build={build}
-      lookup={lookup}
-      mastery={state.mastery[buildTarget.championId]}
-      badge={buildTarget.preview ? 'preview' : state.inGame ? 'in game' : 'locked in'}
-      badgeTone={buildTarget.preview ? 'muted' : 'primary'}
-      actions={<ApplyBar state={state} />}
-      onRetry={() => void window.pickleague.refresh()}
-      mySpells={state.champSelect?.mySpells ?? null}
-      flashKey={state.settings.flashKey}
-    />
+    <div className="flex min-h-0 flex-1 flex-col">
+      {duo}
+      <BuildView
+        championId={buildTarget.championId}
+        build={build}
+        lookup={lookup}
+        mastery={state.mastery[buildTarget.championId]}
+        badge={buildTarget.preview ? 'preview' : state.inGame ? 'in game' : 'locked in'}
+        badgeTone={buildTarget.preview ? 'muted' : 'primary'}
+        actions={<ApplyBar state={state} />}
+        onRetry={() => void window.pickleague.refresh()}
+        mySpells={state.champSelect?.mySpells ?? null}
+        flashKey={state.settings.flashKey}
+      />
+    </div>
   );
 }
