@@ -285,7 +285,8 @@ export function recommendPicks(req: PicksRequest, data: PicksData): PicksRespons
   const candidates: PickCandidate[] = [];
 
   for (const championId of championIds) {
-    if (excluded.has(championId) || (available && !available.has(championId))) continue;
+    const pinned = championId === req.pinnedChampionId;
+    if (excluded.has(championId) || (available && !available.has(championId) && !pinned)) continue;
     const b = championBaseline(patchPair, inRole, roleWinRate, championId);
     if (b.games < ENGINE_CONFIG.minCandidateGames) continue;
     const ownGames = listedGames(b.blend, b.patches);
@@ -534,10 +535,25 @@ export function recommendPicks(req: PicksRequest, data: PicksData): PicksRespons
   }
 
   candidates.sort((a, b) => b.score - a.score || b.games - a.games || a.championId - b.championId);
+  const limit = req.limit ?? ENGINE_CONFIG.picks.defaultLimit;
+  const shown = candidates.slice(0, limit);
+  // The user's own champion: its rank among every candidate, and returned even past the limit.
+  const pinnedIndex = candidates.findIndex((c) => c.championId === req.pinnedChampionId);
+  const pinnedCandidate = candidates[pinnedIndex];
+  if (pinnedCandidate && pinnedIndex >= limit) shown.push(pinnedCandidate);
   return {
     role,
     patch: data.currentPatch,
-    candidates: candidates.slice(0, req.limit ?? ENGINE_CONFIG.picks.defaultLimit),
+    candidates: shown,
+    ...(pinnedCandidate
+      ? {
+          pinned: {
+            championId: pinnedCandidate.championId,
+            rank: pinnedIndex + 1,
+            of: candidates.length,
+          },
+        }
+      : {}),
   };
 }
 

@@ -383,6 +383,31 @@ describe('recommendPicks', () => {
     }
   });
 
+  test("the user's own champion: ranked among every candidate, returned past the limit", () => {
+    // Leona is the worst support; the limit keeps two, she is not owned either.
+    const roleStats = data().roleStats.map((r) =>
+      r.championId === 89 ? role(CUR, 89, 'UTILITY', 2000, 900) : r,
+    );
+    const result = recommendPicks(
+      req({
+        role: 'UTILITY',
+        limit: 2,
+        pinnedChampionId: 89,
+        availableChampionIds: [111, 117, 412],
+      }),
+      data({ roleStats }),
+    );
+    expect(result.candidates.map((c) => c.championId)).toHaveLength(3);
+    expect(result.candidates.at(-1)?.championId).toBe(89);
+    expect(result.pinned).toEqual({ championId: 89, rank: 4, of: 4 });
+
+    // Equal records: by id, Janna (40) first.
+    const top = recommendPicks(req({ role: 'UTILITY', limit: 2, pinnedChampionId: 40 }), data());
+    expect(top.candidates).toHaveLength(2);
+    expect(top.pinned).toEqual({ championId: 40, rank: 1, of: 5 });
+    expect(recommendPicks(req({ role: 'UTILITY' }), data()).pinned).toBeUndefined();
+  });
+
   test('lane phase vs the lane opponent next to its matchup, without changing the score', () => {
     const body = req({ role: 'UTILITY', enemies: [40, 64] });
     const without = recommendPicks(body, data({ vs: [vs(CUR, 111, 40, 'UTILITY', 1000, 560)] }));

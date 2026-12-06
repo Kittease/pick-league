@@ -17,6 +17,9 @@ const build = {
     coreBuilds: [],
     situational: [],
     late: [],
+    starters: [],
+    boots: [],
+    legendary: [],
     lateSwaps: [],
   },
   runes: {

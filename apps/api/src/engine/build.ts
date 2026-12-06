@@ -372,6 +372,7 @@ export function recommendBuild(req: BuildRequest, data: BuildData): BuildRespons
     baseline,
     baseWr,
     primaryMatchup,
+    laneContexts: matchupContexts,
     traitContexts,
     allyContexts: [...duoContexts, ...allyTraitContexts],
     enemyTraits,
@@ -496,6 +497,214 @@ function allyTraitContext(trait: CompTrait, data: BuildData): Context {
     rows: data.choiceAllyTraits.filter((r) => r.trait === trait),
     trait,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Ranked item lists
+// ---------------------------------------------------------------------------
+
+/** How an option did in one context of this game, vs how it does everywhere (shrunk). */
+interface ContextShift {
+  ctx: Context;
+  delta: number;
+  games: number;
+}
+
+function shiftReason(shift: ContextShift, itemId?: number): Reason {
+  const c = shift.ctx;
+  return {
+    kind: c.kind,
+    label: `${formatDelta(shift.delta)} ${c.label} compared with its usual record (${c.note ? `${c.note}, ` : ''}${formatGames(shift.games)})`,
+    delta: round(shift.delta),
+    games: shift.games,
+    ...(itemId !== undefined ? { itemId } : {}),
+    ...(c.championIds ? { championIds: c.championIds } : {}),
+    ...(c.trait ? { trait: c.trait } : {}),
+  };
+}
+
+/** Options sorted by impact, then games, then key; their shifts as reasons before the base ones. */
+function finishOptions<T extends { impact: number; games: number; key: string }>(
+  options: T[],
+  max: number,
+): Omit<T, 'key'>[] {
+  return options
+    .sort((a, b) => b.impact - a.impact || b.games - a.games || byKey(a.key, b.key))
+    .slice(0, max)
+    .map(({ key: _key, ...rest }) => rest);
+}
+
+/**
+ * Starters, boots and legendary items, each list holding every option the champion + role takes
+ * regularly, scored for this game: `delta` (the option vs its alternatives in every game) plus,
+ * for each context of this game with enough games, how much better or worse the option did there
+ * than its `delta`, shrunk with the kind's `k`. Composition tag rules explain (an item answering
+ * an active enemy trait says so) and never score.
+ */
+function rankItemLists(
+  input: ItemsInput & {
+    itemRow: ReadonlyMap<number, ChoiceRow>;
+    itemReason: (id: number) => Reason[];
+    isBoots: (id: number) => boolean;
+  },
+): Pick<ItemsRecommendation, 'starters' | 'boots' | 'legendary'> {
+  const { byKind, baseline, data, laneContexts, traitContexts, allyContexts, itemRow } = input;
+  const L = B.itemLists;
+  const confidence = (games: number) => round(sampleConfidence(games, B.confidenceK), 3);
+  const shareOf = (games: number) => (baseline.games > 0 ? games / baseline.games : 0);
+  const regular = (r: ChoiceRow, minShare: number) =>
+    r.games >= B.minChoiceGames && shareOf(r.games) >= minShare;
+
+  /** Shifts of a choice compared with the other choices of its kind (starters, boots). */
+  const kindShifts = (
+    contexts: readonly Context[],
+    kind: ChoiceKind,
+    choice: string,
+    base: number,
+  ) =>
+    contexts.flatMap((ctx): ContextShift[] => {
+      const row = ctx.rows.find((r) => r.kind === kind && r.choice === choice);
+      const pooled = sumStats(ctx.rows.filter((r) => r.kind === kind));
+      if (!row || row.games < B.minContextGames || pooled.games === 0) return [];
+      const raw = winRate(row) - winRate(pooled);
+      return [
+        {
+          ctx,
+          delta: shrink(raw - base, row.games, L.shiftK[kind === 'starter' ? 'starter' : 'boots']),
+          games: row.games,
+        },
+      ];
+    });
+  const byShift = (a: ContextShift, b: ContextShift) => Math.abs(b.delta) - Math.abs(a.delta);
+  const sum = (shifts: readonly ContextShift[]) => shifts.reduce((t, x) => t + x.delta, 0);
+  /** Shifts worth a reason: at least 0.1 point (every shift counts in `impact`). */
+  const shown = (shifts: readonly ContextShift[]) =>
+    shifts.filter((x) => Math.abs(x.delta) >= 0.001);
+
+  const kindOptions = (
+    kind: 'starter' | 'boots',
+    minShare: number,
+    contexts: readonly Context[],
+  ) => {
+    const rows = byKind(kind);
+    const pooled = sumStats(rows);
+    return rows
+      .filter((r) => regular(r, minShare))
+      .map((r) => {
+        const delta = shrink(winRate(r) - winRate(pooled), r.games, kOf(kind));
+        const shifts = kindShifts(contexts, kind, r.choice, delta).sort(byShift);
+        const base: Reason = {
+          kind: 'base',
+          label: `${kind === 'starter' ? 'Started' : 'Bought'} in ${formatRate(shareOf(r.games))} of games, ${formatRate(winRate(r))} win rate, ${formatDelta(delta)} vs the other ${kind === 'starter' ? 'starts' : 'boots'} (${formatGames(r.games)})`,
+          delta: round(delta),
+          games: r.games,
+        };
+        return { r, delta, shifts, base };
+      });
+  };
+
+  const starters = finishOptions(
+    kindOptions('starter', L.starters.minShare, laneContexts).map(({ r, delta, shifts, base }) => ({
+      key: r.choice,
+      itemIds: parseIntList(r.choice),
+      games: r.games,
+      share: round(shareOf(r.games)),
+      winRate: round(winRate(r)),
+      delta: round(delta),
+      impact: round(delta + sum(shifts)),
+      confidence: confidence(r.games),
+      reasons: [...shown(shifts).map((x) => shiftReason(x)), base],
+    })),
+    L.starters.max,
+  );
+
+  const boots = finishOptions(
+    kindOptions('boots', L.boots.minShare, [...laneContexts, ...traitContexts]).map(
+      ({ r, delta, shifts, base }) => {
+        const itemId = Number(r.choice);
+        return {
+          key: r.choice,
+          itemId,
+          avgPos: r.avgPos === null ? null : round(r.avgPos, 2),
+          games: r.games,
+          share: round(shareOf(r.games)),
+          winRate: round(winRate(r)),
+          delta: round(delta),
+          impact: round(delta + sum(shifts)),
+          confidence: confidence(r.games),
+          reasons: [...shown(shifts).map((x) => shiftReason(x, itemId)), { ...base, itemId }],
+        };
+      },
+    ),
+    L.boots.max,
+  );
+
+  /**
+   * An item's raw delta in a context: its builders vs the players at the same point of their
+   * build there (see `stageReference`), unshrunk; null without a comparison group.
+   */
+  const rawBuilt = (r: GamesWins, avgPos: number | null, ctx: Context): number | null => {
+    const pool = (avgPos !== null ? stageReference(ctx.rows, avgPos) : null) ?? ctx.total;
+    const restGames = pool.games - r.games;
+    if (restGames < 1) return null;
+    const restWr = Math.min(1, Math.max(0, (pool.wins - r.wins) / restGames));
+    return winRate(r) - restWr;
+  };
+  const itemContexts = [...laneContexts, ...traitContexts, ...allyContexts];
+  const activeRules = TAG_RULES.filter(
+    (rule) =>
+      input.enemyTraits.includes(rule.trait) && (!rule.damage || rule.damage === input.damage),
+  );
+  const legendary = finishOptions(
+    [...itemRow.values()]
+      .filter((r) => !input.isBoots(Number(r.choice)) && data.items.has(Number(r.choice)))
+      .filter((r) => regular(r, L.legendary.minShare))
+      .map((r) => {
+        const itemId = Number(r.choice);
+        const [base] = input.itemReason(itemId);
+        const delta = base?.delta ?? 0;
+        const shifts = itemContexts
+          .flatMap((ctx): ContextShift[] => {
+            const row = ctx.rows.find((x) => x.kind === 'item' && Number(x.choice) === itemId);
+            if (!row || row.games < B.minContextGames) return [];
+            const raw = rawBuilt(row, r.avgPos, ctx);
+            if (raw === null) return [];
+            return [
+              { ctx, delta: shrink(raw - delta, row.games, L.shiftK.item), games: row.games },
+            ];
+          })
+          .sort(byShift);
+        const rules: Reason[] = activeRules
+          .filter((rule) => itemMatchesRule(itemId, data.items.get(itemId), rule))
+          .map((rule) => ({
+            kind: 'tag_rule',
+            label: `Enemy team is ${TRAIT_LABELS[rule.trait]}: ${rule.why}`,
+            delta: 0,
+            games: 0,
+            itemId,
+            trait: rule.trait,
+          }));
+        return {
+          key: r.choice,
+          itemId,
+          avgPos: r.avgPos === null ? null : round(r.avgPos, 2),
+          games: r.games,
+          share: round(shareOf(r.games)),
+          winRate: round(winRate(r)),
+          delta,
+          impact: round(delta + sum(shifts)),
+          confidence: confidence(r.games),
+          reasons: [
+            ...shown(shifts).map((x) => shiftReason(x, itemId)),
+            ...rules,
+            ...(base ? [base] : []),
+          ],
+        };
+      }),
+    L.legendary.max,
+  );
+
+  return { starters, boots, legendary };
 }
 
 // ---------------------------------------------------------------------------
@@ -752,6 +961,8 @@ interface ItemsInput {
   baseline: GamesWins;
   baseWr: number;
   primaryMatchup: Context | undefined;
+  /** Every lane opponent (two in bot lane), the primary one first. */
+  laneContexts: readonly Context[];
   traitContexts: readonly Context[];
   /** Duo partner(s), then active ally traits: data-backed situational items only. */
   allyContexts: readonly Context[];
@@ -1259,9 +1470,12 @@ function recommendItems(input: ItemsInput): Omit<ItemsRecommendation, 'lateSwaps
       ],
     }));
 
+  const lists = rankItemLists({ ...input, itemRow, itemReason, isBoots });
+
   return {
     starting,
     early,
+    ...lists,
     // Clients that only know one core build: build 1, its path reasons on its first item.
     core: core.map((item) =>
       item.itemId === coreIds[0]

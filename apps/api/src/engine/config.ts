@@ -201,6 +201,23 @@ export const ENGINE_CONFIG = {
      * games ended with one (supports; keeps a stray off-role quest out of other roles' builds).
      */
     questItemMinShare: 0.5,
+    /**
+     * Ranked item lists (starters, boots, legendary items): every option taken in at least
+     * `minShare` of the champion + role's games (and `minChoiceGames` games), at most `max`.
+     */
+    itemLists: {
+      starters: { minShare: 0.003, max: 8 },
+      boots: { minShare: 0.002, max: 8 },
+      legendary: { minShare: 0.01, max: 24 },
+      /**
+       * Prior strength (games) of an option's shift in one context of this game (how much better
+       * or worse it did there than its overall delta). Interactions are smaller than the options'
+       * own differences, like the pair interactions of the picks (600–4,000): with an item's own
+       * `k` of 200, seven contexts of a few hundred games each moved an item by 5 points on
+       * 16.23. Not calibrated yet.
+       */
+      shiftK: { starter: 1200, boots: 1000, item: 1500 },
+    },
     /** Tag rules only suggest items this champion+role built at least this many times. */
     tagRuleMinItemGames: 5,
     /** Minimum games of a full skill sequence to use it instead of a synthesised one. */

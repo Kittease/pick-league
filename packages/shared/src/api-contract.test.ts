@@ -91,6 +91,9 @@ describe('build response late-game swaps', () => {
       coreBuilds: [],
       situational: [],
       late: [],
+      starters: [],
+      boots: [],
+      legendary: [],
       lateSwaps: [swap],
     };
     const fromBuild: BuildResponse['items']['lateSwaps'] = items.lateSwaps;

@@ -447,6 +447,11 @@ export const picksRequestSchema = z.object({
   experience: z.array(experienceSchema).max(MAX_EXPERIENCE).optional(),
   /** Max candidates returned (default 20). */
   limit: z.number().int().min(1).max(100).optional(),
+  /**
+   * The user's own champion (hovered or locked): always among the candidates when it has data,
+   * even past `limit` or outside `availableChampionIds`, with its rank in `pinned`.
+   */
+  pinnedChampionId: championIdSchema.optional(),
   /** Force a patch instead of the automatic current/previous fallback. */
   patch: patchIdSchema.optional(),
 });
@@ -519,6 +524,11 @@ export interface PicksResponse {
    * with that curve (to compare a candidate's timing with its duo's).
    */
   partners?: { championId: number; role: Position; power: PowerCurve }[];
+  /**
+   * Where the request's `pinnedChampionId` ranks among every candidate (1 = best), before the
+   * `limit`. Absent without one, or when that champion has too few games in the role.
+   */
+  pinned?: { championId: number; rank: number; of: number };
 }
 
 // ---------------------------------------------------------------------------
@@ -574,7 +584,60 @@ export interface LateItem {
   reasons: Reason[];
 }
 
+/**
+ * One option of a ranked item list (starters, boots, legendary items), scored for this game.
+ * `impact` = `delta` + how much better or worse it did in each context of this game (lane
+ * opponents, enemy and ally composition traits, duo partner), each shrunk by its sample size.
+ */
+interface ItemOptionBase {
+  /** Games (participants) that took it. */
+  games: number;
+  /** Share of the champion + role's games that took it, 0..1. */
+  share: number;
+  /** Win rate of those games, 0..1. */
+  winRate: number;
+  /** Shrunk win-rate delta vs the alternatives, in every game (see each list). */
+  delta: number;
+  /** `delta` adjusted for this game's contexts: the list's default order, descending. */
+  impact: number;
+  /** 0..1, from `games`. */
+  confidence: number;
+  /** Context reasons first (largest first), then the base record. */
+  reasons: Reason[];
+}
+
+/** A starting purchase, e.g. [Doran's Blade, Health Potion]: duplicates allowed. */
+export interface StarterOption extends ItemOptionBase {
+  itemIds: number[];
+}
+
+export interface ItemOption extends ItemOptionBase {
+  itemId: number;
+  /**
+   * Usual slot among the completed items (1 = first completed item, boots counted apart), null
+   * when unknown. Boots: their usual place among the completed items (0.8 = before the first).
+   */
+  avgPos: number | null;
+}
+
 export interface ItemsRecommendation {
+  /**
+   * Every starting purchase taken often enough, best for this game first: `delta` vs the other
+   * starts, `impact` adjusted for the lane opponent(s).
+   */
+  starters: StarterOption[];
+  /**
+   * Every pair of boots bought often enough, best for this game first: `delta` vs the other
+   * boots, `impact` adjusted for the lane opponent(s) and enemy composition traits.
+   */
+  boots: ItemOption[];
+  /**
+   * Every completed (non-boots) item the champion + role builds regularly, best for this game
+   * first: `delta` vs the players at the same point of their build who did not build it,
+   * `impact` adjusted for the lane opponent(s), enemy and ally composition traits and the duo
+   * partner(s).
+   */
+  legendary: ItemOption[];
   /** Starting purchase, e.g. [World Atlas, Health Potion x2] → item ids, duplicates allowed. */
   starting: RecommendedItem[];
   /** Early purchases before the first completed item (components, boots), in buy order. */

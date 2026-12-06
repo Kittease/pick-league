@@ -368,6 +368,123 @@ describe('recommendBuild', () => {
     });
   });
 
+  describe('ranked item lists', () => {
+    test('every regular option, scored on all games without context', () => {
+      const b = recommendBuild(req(LEONA), data());
+      expect(b?.items.starters.map((s) => s.itemIds)).toEqual([[2003, 2003, 3865]]);
+      // Equal records: the most bought first.
+      expect(b?.items.boots.map((x) => x.itemId)).toEqual([3047, 3111]);
+      expect(b?.items.boots[0]).toMatchObject({ avgPos: 1.2, share: 0.6, impact: 0 });
+      expect(b?.items.legendary.map((x) => x.itemId).sort()).toEqual(
+        [3011, 3050, 3065, 3075, 3109, 3190].sort(),
+      );
+      for (const option of [...(b?.items.legendary ?? []), ...(b?.items.boots ?? [])]) {
+        expect(option.impact).toBe(option.delta);
+        expect(['base', 'popularity']).toContain(option.reasons.at(-1)?.kind ?? '');
+        expect(option.confidence).toBeGreaterThan(0);
+      }
+    });
+
+    test('starters ranked vs both bot lane opponents', () => {
+      const m =
+        (opponentId: number, opponentPosition: 'UTILITY' | 'BOTTOM') =>
+        (choice: string, games: number, wins: number): ChoiceMatchupRow => ({
+          opponentId,
+          opponentPosition,
+          kind: 'starter',
+          choice,
+          games,
+          wins,
+        });
+      const b = recommendBuild(
+        req({
+          ...LEONA,
+          enemies: [
+            { championId: 412, role: 'UTILITY' },
+            { championId: 222, role: 'BOTTOM' },
+          ],
+        }),
+        data({
+          choices: [
+            ...data().choices.filter((r) => r.kind !== 'starter'),
+            c('starter', '2003,2003,3865', 800, 410),
+            c('starter', '1054,2003,3865', 200, 90),
+          ],
+          vs: [vs(CUR, 89, 412, 'UTILITY', 300, 150), vs(CUR, 89, 222, 'BOTTOM', 300, 150)],
+          choiceMatchups: [
+            m(412, 'UTILITY')('2003,2003,3865', 200, 90),
+            m(412, 'UTILITY')('1054,2003,3865', 100, 70),
+            m(222, 'BOTTOM')('2003,2003,3865', 200, 95),
+            m(222, 'BOTTOM')('1054,2003,3865', 100, 65),
+          ],
+        }),
+      );
+      const starters = b?.items.starters ?? [];
+      expect(starters.map((s) => s.itemIds[0])).toEqual([1054, 2003]);
+      expect(starters[0]?.delta).toBeLessThan(0);
+      expect(starters[0]?.impact).toBeGreaterThan(0);
+      expect(
+        starters[0]?.reasons
+          .slice(0, 2)
+          .map((r) => r.championIds?.[0])
+          .sort(),
+      ).toEqual([222, 412]);
+      expect(starters[0]?.reasons[0]?.label).toMatch(/vs .* compared with its usual record/);
+    });
+
+    test('a legendary item doing better vs an active enemy trait ranks higher and says why', () => {
+      const t = (choice: string, games: number, wins: number): ChoiceTraitRow => ({
+        trait: 'HIGH_HEALING',
+        kind: 'item',
+        choice,
+        games,
+        wins,
+      });
+      const body = req({
+        ...LEONA,
+        enemies: [
+          { championId: 16, role: 'UTILITY' },
+          { championId: 19, role: 'JUNGLE' },
+        ],
+      });
+      const context = {
+        championTraits: [
+          traitsOf(CUR, 89),
+          traitsOf(CUR, 16, { healingPerMin: 120 }),
+          traitsOf(CUR, 19, { healingPerMin: 60 }),
+        ],
+        compTraits: [
+          {
+            patch: CUR,
+            position: 'UTILITY' as const,
+            championId: 89,
+            side: 'enemy' as const,
+            trait: 'HIGH_HEALING' as const,
+            games: 300,
+            wins: 150,
+          },
+        ],
+      };
+      const plain = recommendBuild(body, data(context));
+      const b = recommendBuild(
+        body,
+        data({
+          ...context,
+          choiceTraits: [t('3011', 60, 45), t('3109', 240, 110), t('3075', 200, 100)],
+        }),
+      );
+      const before = plain?.items.legendary.find((x) => x.itemId === 3011);
+      const after = b?.items.legendary.find((x) => x.itemId === 3011);
+      expect(after?.impact).toBeGreaterThan(before?.impact ?? 0);
+      expect(b?.items.legendary[0]?.itemId).toBe(3011);
+      expect(after?.reasons[0]).toMatchObject({
+        kind: 'vs_comp',
+        trait: 'HIGH_HEALING',
+        games: 60,
+      });
+    });
+  });
+
   test('data-backed item swap vs an enemy trait', () => {
     const t = (choice: string, games: number, wins: number): ChoiceTraitRow => ({
       trait: 'HIGH_HEALING',

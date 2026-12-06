@@ -51,6 +51,9 @@ function buildFor(req: BuildRequestInput): BuildResponse {
       coreBuilds: [],
       situational: [],
       late: [],
+      starters: [],
+      boots: [],
+      legendary: [],
       lateSwaps: [],
     },
     runes: {
