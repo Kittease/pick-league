@@ -142,6 +142,47 @@ export interface AppState {
   staticVersion: string | null;
 }
 
+/**
+ * The runes and spells the user picked on the build's page, written instead of the build's own
+ * by a manual apply (auto-apply always writes the recommendation).
+ */
+export interface ApplyChoice {
+  runes?: { primaryTreeId: number; secondaryTreeId: number; selectedPerkIds: number[] };
+  spellIds?: [number, number];
+}
+
+const isId = (x: unknown): x is number => Number.isInteger(x) && (x as number) > 0;
+
+/** An `ApplyChoice` from the renderer, its malformed parts left out (IPC input). */
+export function parseApplyChoice(x: unknown): ApplyChoice {
+  if (typeof x !== 'object' || x === null) return {};
+  const { runes, spellIds } = x as Record<string, unknown>;
+  const out: ApplyChoice = {};
+  if (typeof runes === 'object' && runes !== null) {
+    const r = runes as Record<string, unknown>;
+    const perks = r.selectedPerkIds;
+    if (
+      isId(r.primaryTreeId) &&
+      isId(r.secondaryTreeId) &&
+      r.primaryTreeId !== r.secondaryTreeId &&
+      Array.isArray(perks) &&
+      perks.length === 9 &&
+      perks.every(isId)
+    ) {
+      out.runes = {
+        primaryTreeId: r.primaryTreeId,
+        secondaryTreeId: r.secondaryTreeId,
+        selectedPerkIds: [...perks],
+      };
+    }
+  }
+  if (Array.isArray(spellIds) && spellIds.length === 2) {
+    const [d, f] = spellIds as unknown[];
+    if (isId(d) && isId(f) && d !== f) out.spellIds = [d, f];
+  }
+  return out;
+}
+
 export const IPC = {
   state: 'pickleague:state',
   getState: 'pickleague:get-state',
@@ -180,7 +221,8 @@ export interface PickLeagueBridge extends PickLeagueData {
   getState(): Promise<AppState>;
   getStatic(): Promise<StaticDataResponse | null>;
   updateSettings(patch: Partial<Settings>): Promise<AppState>;
-  applyNow(): Promise<ApplyStatus>;
+  /** Writes the build's runes + spells, or the user's `choice` of them. */
+  applyNow(choice?: ApplyChoice): Promise<ApplyStatus>;
   /** Show the build of a candidate before locking in (null = back to the locked champion). */
   previewBuild(championId: number | null): Promise<void>;
   /** Re-run API calls (after fixing the API URL, for instance). */

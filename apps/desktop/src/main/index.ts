@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { createDdragonClient, isPosition, toTierListFilters } from '@pick-league/shared';
 import { app, BrowserWindow, ipcMain, powerSaveBlocker, shell } from 'electron';
 import electronUpdater from 'electron-updater';
-import { IPC, type Settings, type WindowState } from '../core/app-state.ts';
+import { IPC, parseApplyChoice, type Settings, type WindowState } from '../core/app-state.ts';
 import { staticResponseFromDdragon } from '../core/static-from-ddragon.ts';
 import { UPDATE_IPC } from '../core/update.ts';
 import { DEFAULT_ZOOM, stepZoom, zoomShortcut } from '../core/zoom.ts';
@@ -182,7 +182,9 @@ async function main(): Promise<void> {
   ipcMain.handle(IPC.updateSettings, (_e, patch: Partial<Settings>) =>
     controller.updateSettings(patch),
   );
-  ipcMain.handle(IPC.applyNow, () => controller.applyNow());
+  ipcMain.handle(IPC.applyNow, (_e, choice: unknown) =>
+    controller.applyNow(parseApplyChoice(choice)),
+  );
   ipcMain.handle(IPC.previewBuild, (_e, championId: number | null) =>
     controller.previewBuild(typeof championId === 'number' ? championId : null),
   );

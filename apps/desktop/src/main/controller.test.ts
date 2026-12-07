@@ -10,7 +10,7 @@ import type {
   LobbyResponse,
   PicksRequestInput,
 } from '@pick-league/shared';
-import type { AppState } from '../core/app-state.ts';
+import { type AppState, parseApplyChoice } from '../core/app-state.ts';
 import {
   ALLY_PICKS,
   champSelectSession,
@@ -325,6 +325,59 @@ describe('controller: queue map', () => {
     await settle();
     expect(state().unsupportedQueue).toBeNull();
     expect(state().champSelect).not.toBeNull();
+  });
+});
+
+describe("controller: the user's own page and spells", () => {
+  test('a manual apply writes the chosen page and spells; auto-apply wrote the recommendation', async () => {
+    const pages: number[][] = [];
+    const spells: unknown[] = [];
+    const { controller, lcu } = setup({
+      lcu: {
+        createPerkPage: async (page) => {
+          pages.push(page.selectedPerkIds);
+          return { ...page, id: 99, isEditable: true, isDeletable: true };
+        },
+        patchMySelection: async (patch) => {
+          spells.push(patch);
+        },
+      },
+    });
+    lcu.phase('ChampSelect');
+    lcu.session(champSelectSession());
+    await settle();
+    expect(pages).toHaveLength(1);
+    expect(pages[0]?.slice(-3)).toEqual([5008, 5008, 5011]);
+
+    const mine = [8214, 8226, 8210, 8237, 8473, 8453, 5008, 5008, 5013];
+    const status = await controller.applyNow({
+      runes: { primaryTreeId: 8200, secondaryTreeId: 8400, selectedPerkIds: mine },
+      spellIds: [4, 21],
+    });
+    expect(status.state).not.toBe('error');
+    expect(pages.at(-1)).toEqual(mine);
+    expect(Object.values(spells.at(-1) as object).sort()).toEqual([21, 4]);
+  });
+});
+
+describe('parseApplyChoice', () => {
+  const page = {
+    primaryTreeId: 8200,
+    secondaryTreeId: 8400,
+    selectedPerkIds: [8214, 8226, 8210, 8237, 8473, 8453, 5008, 5008, 5011],
+  };
+  test('keeps a full page and a pair of spells', () => {
+    expect(parseApplyChoice({ runes: page, spellIds: [4, 14] })).toEqual({
+      runes: page,
+      spellIds: [4, 14],
+    });
+  });
+  test('leaves out malformed parts', () => {
+    expect(parseApplyChoice(null)).toEqual({});
+    expect(parseApplyChoice({ runes: { ...page, selectedPerkIds: [1, 2] } })).toEqual({});
+    expect(parseApplyChoice({ runes: { ...page, secondaryTreeId: 8200 } })).toEqual({});
+    expect(parseApplyChoice({ spellIds: [4, 4] })).toEqual({});
+    expect(parseApplyChoice({ spellIds: ['4', 14] })).toEqual({});
   });
 });
 

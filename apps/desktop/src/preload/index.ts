@@ -6,7 +6,7 @@ const bridge: PickLeagueBridge = {
   getState: () => ipcRenderer.invoke(IPC.getState),
   getStatic: () => ipcRenderer.invoke(IPC.getStatic),
   updateSettings: (patch) => ipcRenderer.invoke(IPC.updateSettings, patch),
-  applyNow: () => ipcRenderer.invoke(IPC.applyNow),
+  applyNow: (choice) => ipcRenderer.invoke(IPC.applyNow, choice),
   previewBuild: (championId) => ipcRenderer.invoke(IPC.previewBuild, championId),
   refresh: () => ipcRenderer.invoke(IPC.refresh),
   window: {

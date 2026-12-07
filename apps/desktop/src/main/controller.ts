@@ -42,6 +42,7 @@ import {
 import type { RankedHistoryRegistration } from '@pick-league/ui/lib/data';
 import type {
   ApiResult,
+  ApplyChoice,
   AppState,
   Loadable,
   LobbyEntry,
@@ -353,8 +354,9 @@ export class Controller {
     return this.state;
   }
 
-  async applyNow(): Promise<AppState['apply']> {
-    await this.runApply(false);
+  /** A manual apply: the build's runes + spells, or the user's `choice` of them. */
+  async applyNow(choice: ApplyChoice = {}): Promise<AppState['apply']> {
+    await this.runApply(false, choice);
     return this.state.apply;
   }
 
@@ -1249,9 +1251,9 @@ export class Controller {
   }
 
   /** Single flight: a request made while an apply runs gets that apply's outcome. */
-  private runApply(auto: boolean): Promise<void> {
+  private runApply(auto: boolean, choice: ApplyChoice = {}): Promise<void> {
     if (this.applying) return this.applying;
-    const run = this.applyOnce(auto).finally(() => {
+    const run = this.applyOnce(auto, choice).finally(() => {
       this.applying = null;
       // An auto-apply skipped while this one ran (it may have been a preview's build).
       this.maybeAutoApply();
@@ -1260,9 +1262,9 @@ export class Controller {
     return run;
   }
 
-  private async applyOnce(auto: boolean): Promise<void> {
+  private async applyOnce(auto: boolean, choice: ApplyChoice): Promise<void> {
     const seq = this.selectSeq;
-    const build = dataOf(this.state.build);
+    const build = withChoice(dataOf(this.state.build), choice);
     const view = this.state.champSelect;
     const api = this.lcuApi;
     const championId = build?.championId ?? null;
@@ -1310,4 +1312,25 @@ export class Controller {
   private emit(): void {
     for (const l of this.listeners) l(this.state);
   }
+}
+
+/** The build with the user's runes and spells in place of its own (the parts they chose). */
+function withChoice(build: BuildResponse | null, choice: ApplyChoice): BuildResponse | null {
+  if (!build) return null;
+  return {
+    ...build,
+    runes: choice.runes
+      ? {
+          ...build.runes,
+          primaryTreeId: choice.runes.primaryTreeId,
+          secondaryTreeId: choice.runes.secondaryTreeId,
+          runeIds: choice.runes.selectedPerkIds.slice(0, 6),
+          statShardIds: choice.runes.selectedPerkIds.slice(6),
+          selectedPerkIds: choice.runes.selectedPerkIds,
+        }
+      : build.runes,
+    summonerSpells: choice.spellIds
+      ? { ...build.summonerSpells, spellIds: choice.spellIds }
+      : build.summonerSpells,
+  };
 }

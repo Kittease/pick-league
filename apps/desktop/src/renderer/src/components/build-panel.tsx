@@ -1,12 +1,34 @@
+import type { BuildResponse } from '@pick-league/shared';
 import { BuildView } from '@pick-league/ui/components/build-view';
 import { Button } from '@pick-league/ui/components/ui/button';
+import {
+  type BuildChoice,
+  choiceEdited,
+  choiceOf,
+  draftComplete,
+  draftPerks,
+} from '@pick-league/ui/lib/rune-draft';
 import { cn } from '@pick-league/ui/lib/utils';
 import { CheckIcon, Loader2Icon, WandSparklesIcon } from 'lucide-react';
-import type { AppState } from '../../../core/app-state.ts';
+import { useState } from 'react';
+import type { ApplyChoice, AppState } from '../../../core/app-state.ts';
 import type { StaticLookup } from '../hooks/use-app';
 import { DuoLane } from './duo-lane';
 
-function ApplyBar({ state }: { state: AppState }) {
+/** What a manual apply writes: the parts the user changed, the build's own for the rest. */
+export function applyChoiceOf(
+  choice: BuildChoice | null,
+  build: BuildResponse | null,
+): ApplyChoice {
+  if (!choice || !build) return {};
+  const edited = choiceEdited(choice, build);
+  return {
+    ...(edited.runes && draftComplete(choice.runes) ? { runes: draftPerks(choice.runes) } : {}),
+    ...(edited.spells ? { spellIds: choice.spellIds } : {}),
+  };
+}
+
+function ApplyBar({ state, choice }: { state: AppState; choice: ApplyChoice }) {
   const { apply, buildTarget, champSelect, settings } = state;
   if (state.inGame) {
     return (
@@ -44,7 +66,7 @@ function ApplyBar({ state }: { state: AppState }) {
       <Button
         size="sm"
         disabled={!canApply || applying}
-        onClick={() => void window.pickleague.applyNow()}
+        onClick={() => void window.pickleague.applyNow(choice)}
         data-agent-confirm="Writes the PickLeague rune page and sets your summoner spells in the League client"
       >
         {applying ? (
@@ -54,7 +76,7 @@ function ApplyBar({ state }: { state: AppState }) {
         ) : (
           <WandSparklesIcon data-icon="inline-start" />
         )}
-        Apply runes + spells
+        {choice.runes || choice.spellIds ? 'Apply your page + spells' : 'Apply runes + spells'}
       </Button>
     </div>
   );
@@ -62,6 +84,17 @@ function ApplyBar({ state }: { state: AppState }) {
 
 export function BuildPanel({ state, lookup }: { state: AppState; lookup: StaticLookup | null }) {
   const { build, buildTarget } = state;
+  const data = build.status === 'idle' ? null : build.data;
+  // The user's runes and spells for this champion + role: null follows the recommendation,
+  // which moves with the draft (every state update is a new object: keyed, not by identity).
+  const key = data ? `${data.championId}|${data.role}` : '';
+  const [edits, setEdits] = useState<{ key: string; choice: BuildChoice } | null>(null);
+  const choice = data ? (edits?.key === key ? edits.choice : choiceOf(data)) : null;
+  const onChoiceChange = (next: BuildChoice) => {
+    if (!data) return;
+    const edited = choiceEdited(next, data);
+    setEdits(edited.runes || edited.spells ? { key, choice: next } : null);
+  };
   // Bot lane: the duo's curves stay in view on the build too, champion select long.
   const duo = state.inGame ? null : <DuoLane state={state} lookup={lookup} compact />;
   if (!buildTarget) {
@@ -87,10 +120,11 @@ export function BuildPanel({ state, lookup }: { state: AppState; lookup: StaticL
         mastery={state.mastery[buildTarget.championId]}
         badge={buildTarget.preview ? 'preview' : state.inGame ? 'in game' : 'locked in'}
         badgeTone={buildTarget.preview ? 'muted' : 'primary'}
-        actions={<ApplyBar state={state} />}
+        actions={<ApplyBar state={state} choice={applyChoiceOf(choice, data)} />}
         onRetry={() => void window.pickleague.refresh()}
         mySpells={state.champSelect?.mySpells ?? null}
         flashKey={state.settings.flashKey}
+        {...(choice ? { choice, onChoiceChange } : {})}
       />
     </div>
   );
