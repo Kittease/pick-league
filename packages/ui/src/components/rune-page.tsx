@@ -61,6 +61,7 @@ function Cell({
   recommended,
   card,
   disabled = false,
+  compact = false,
 }: {
   value: number;
   iconUrl: string | undefined;
@@ -71,6 +72,8 @@ function Cell({
   recommended: boolean;
   card: CellCard;
   disabled?: boolean;
+  /** Tree selectors: tint only, no figure, narrower. */
+  compact?: boolean;
 }) {
   const impact = cell ? deltaPoints(cell.impact) : null;
   return (
@@ -83,7 +86,8 @@ function Cell({
           disabled={disabled}
           aria-label={`${name}${impact ? `, ${impact} points` : ', rarely taken'}${recommended ? ', recommended' : ''}`}
           className={cn(
-            'relative flex w-[46px] flex-col items-center gap-0.5 rounded-sm px-0.5 pt-1 pb-0.5 outline-none',
+            'relative flex flex-col items-center gap-0.5 rounded-sm px-0.5 pt-1 pb-0.5 outline-none',
+            compact ? 'w-[30px] pb-1' : 'w-[46px]',
             'ring-offset-1 ring-offset-background hover:bg-accent/40 focus-visible:ring-1 focus-visible:ring-ring',
             'data-checked:ring-2 data-checked:ring-foreground data-checked:[&_img]:opacity-100',
             'disabled:cursor-not-allowed disabled:opacity-30',
@@ -103,6 +107,7 @@ function Cell({
       <span
         className={cn(
           'num text-[10px] leading-none',
+          compact && 'sr-only',
           cell && cell.impact > 0 && impact !== '0.0' && 'text-up',
           cell && cell.impact < 0 && impact !== '0.0' && 'text-down',
         )}
@@ -196,6 +201,7 @@ export function RunePage({
               name={t.name}
               slot="Primary tree (tinted by its best keystone)"
               size={20}
+              compact
               cell={treeCell(t.id)}
               recommended={t.id === runes.primaryTreeId}
               card={card}
@@ -260,6 +266,7 @@ export function RunePage({
               name={t.name}
               slot={`Secondary tree, with ${runeName(draft.keystoneId)}`}
               size={20}
+              compact
               cell={secondaryTrees.get(t.id)}
               recommended={t.id === runes.secondaryTreeId}
               card={card}
@@ -328,7 +335,7 @@ export function RunePage({
         <HoverCardContent
           aria-label="How this rune does"
           keepMounted
-          className="w-[400px]"
+          className="w-[460px]"
           side="top"
         >
           {(state) => {

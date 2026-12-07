@@ -547,7 +547,7 @@ describe('recommendBuild', () => {
         [4, 3],
       ]);
       expect(b?.summonerSpells.options?.[0]?.reasons.at(-1)?.label).toContain(
-        'Flash + Ignite: taken in 70.0% of games',
+        'Taken in 70.0% of games',
       );
     });
 

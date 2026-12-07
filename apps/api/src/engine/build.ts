@@ -950,7 +950,7 @@ function heatCells(
         reasons: [
           {
             kind: 'base',
-            label: `Taken in ${formatRate(share)} of ${what}, ${formatRate(winRate(g))} win rate, ${formatDelta(delta)} vs the alternatives (${formatGames(g.games)})`,
+            label: `${formatDelta(delta)} vs the other ${what} (${formatGames(g.games)})`,
             delta: round(delta),
             games: g.games,
           },
@@ -1004,7 +1004,7 @@ function runePageOptions(
         reasons: [
           {
             kind: 'base',
-            label: `${names.rune(id)}: taken in ${formatRate(r.games / all.games)} of rune pages, ${formatRate(winRate(r))} win rate, ${formatDelta(delta)} vs the other keystones (${formatGames(r.games)})`,
+            label: `${formatDelta(delta)} vs the other keystones (${formatGames(r.games)})`,
             delta: round(delta),
             games: r.games,
           },
@@ -1031,14 +1031,14 @@ function runePageOptions(
           (p) => p.runeIds.slice(1, 4),
           kOf('runeMinor'),
           r.games,
-          `pages with ${names.rune(id)}`,
+          `minor runes of the row with ${names.rune(id)}`,
         ),
         secondaryTrees: heatCells(
           mine,
           (p) => [p.secondaryTreeId],
           kOf('runeSecondary'),
           r.games,
-          `pages with ${names.rune(id)}`,
+          `secondary trees with ${names.rune(id)}`,
         ).map((t) => {
           const ofTree = mine.filter((p) => p.page.secondaryTreeId === t.id);
           return {
@@ -1048,7 +1048,7 @@ function runePageOptions(
               (p) => p.runeIds.slice(4, 6),
               kOf('runeSecondary'),
               treeGames(t.id),
-              `pages with ${names.rune(id)} and this secondary tree`,
+              `runes of this secondary tree with ${names.rune(id)}`,
             ),
           };
         }),
@@ -1179,7 +1179,7 @@ function spellOptions(
             ...shownShifts(shifts).map((x) => shiftReason(x)),
             {
               kind: 'base' as const,
-              label: `${ids.map((id) => names.summonerSpell(id)).join(' + ')}: taken in ${formatRate(share)} of games, ${formatRate(winRate(r))} win rate, ${formatDelta(delta)} vs the other pairs (${formatGames(r.games)})`,
+              label: `Taken in ${formatRate(share)} of games, ${formatRate(winRate(r))} win rate, ${formatDelta(delta)} vs the other pairs (${formatGames(r.games)})`,
               delta: round(delta),
               games: r.games,
             },
