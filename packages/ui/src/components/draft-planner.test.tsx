@@ -39,6 +39,9 @@ const lookup: StaticLookup = {
   tree: () => undefined,
   shard: () => undefined,
   spell: () => undefined,
+  trees: [],
+  treeRows: () => [],
+  shardRows: [],
 };
 
 const candidate = (championId: number, score: number): PickCandidate => ({

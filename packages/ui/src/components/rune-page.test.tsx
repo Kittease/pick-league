@@ -1,0 +1,165 @@
+import { expect, test } from 'bun:test';
+import type { RunesRecommendation, SpellOption } from '@pick-league/shared';
+import { heatStyle, RunePage } from '@pick-league/ui/components/rune-page';
+import { SpellOptionList } from '@pick-league/ui/components/spell-options';
+import { draftOf, type RuneDraft } from '@pick-league/ui/lib/rune-draft';
+import { runeLookup } from '@pick-league/ui/test/runes';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+
+const cell = (id: number, impact: number, share = 0.5) => ({
+  id,
+  games: 1000,
+  share,
+  winRate: 0.5 + impact,
+  delta: impact,
+  impact,
+  confidence: 0.8,
+  reasons: [{ kind: 'base' as const, label: `Base record of ${id}`, delta: impact, games: 1000 }],
+});
+
+const RUNES: RunesRecommendation = {
+  primaryTreeId: 8000,
+  secondaryTreeId: 8400,
+  runeIds: [8010, 9111, 9104, 8299, 8444, 8242],
+  statShardIds: [5008, 5008, 5011],
+  selectedPerkIds: [8010, 9111, 9104, 8299, 8444, 8242, 5008, 5008, 5011],
+  games: 1000,
+  winRate: 0.5,
+  reasons: [],
+  options: {
+    keystones: [
+      {
+        ...cell(8010, 0.004, 0.9),
+        primaryTreeId: 8000,
+        minors: [cell(9111, 0), cell(9104, 0), cell(8299, 0)],
+        secondaryTrees: [{ ...cell(8400, 0.002), runes: [cell(8444, 0.01), cell(8242, -0.01)] }],
+        page: { secondaryTreeId: 8400, runeIds: [9111, 9104, 8299, 8444, 8242] },
+      },
+      {
+        ...cell(8008, -0.03, 0.1),
+        primaryTreeId: 8000,
+        minors: [],
+        secondaryTrees: [],
+        page: { secondaryTreeId: 8300, runeIds: [9101, 9103, 8014, 8304, 8345] },
+      },
+    ],
+    shards: [[cell(5008, 0)], [cell(5008, 0)], [cell(5013, 0.012), cell(5011, -0.002)]],
+  },
+};
+
+function Page({ onChange }: { onChange?: (d: RuneDraft) => void }) {
+  const [draft, setDraft] = useState(() => draftOf(RUNES));
+  return (
+    <RunePage
+      runes={RUNES}
+      draft={draft}
+      onDraftChange={(d) => {
+        setDraft(d);
+        onChange?.(d);
+      }}
+      lookup={runeLookup()}
+    />
+  );
+}
+
+test('tint follows the impact: none at 0.0, green above, red below, full from 2 points', () => {
+  expect(heatStyle(undefined)).toBeUndefined();
+  expect(heatStyle(cell(1, 0.0004))).toBeUndefined();
+  expect(heatStyle(cell(1, 0.01))?.backgroundColor).toContain('--up) 29%');
+  expect(heatStyle(cell(1, -0.05))?.backgroundColor).toContain('--down) 50%');
+});
+
+test('the page shows every row with its impact, the recommended page checked', () => {
+  render(<Page />);
+  const keystones = screen.getByRole('radiogroup', { name: 'Keystone' });
+  const lethal = within(keystones).getByRole('radio', { name: /Rune 8008, -3\.0 points/ });
+  expect(lethal.getAttribute('aria-checked')).toBe('false');
+  const conqueror = within(keystones).getByRole('radio', {
+    name: /Rune 8010, \+0\.4 points, recommended/,
+  });
+  expect(conqueror.getAttribute('aria-checked')).toBe('true');
+  // Never taken: no figure.
+  expect(within(keystones).getByRole('radio', { name: /Rune 8005, rarely taken/ })).toBeTruthy();
+  const defense = screen.getByRole('radiogroup', { name: 'Defense shard' });
+  expect(within(defense).getByRole('radio', { name: /Tenacity, \+1\.2 points/ })).toBeTruthy();
+  // The primary tree cannot be the secondary one.
+  const secondary = screen.getByRole('radiogroup', { name: 'Secondary tree' });
+  expect(
+    within(secondary)
+      .getByRole('radio', { name: /Tree 8000/ })
+      .hasAttribute('disabled'),
+  ).toBe(true);
+});
+
+test('choosing cells edits the page with the client rules', async () => {
+  const drafts: RuneDraft[] = [];
+  render(<Page onChange={(d) => drafts.push(d)} />);
+  const user = userEvent.setup();
+  await user.click(
+    within(screen.getByRole('radiogroup', { name: 'Defense shard' })).getByRole('radio', {
+      name: /Tenacity/,
+    }),
+  );
+  expect(drafts.at(-1)?.shardIds).toEqual([5008, 5008, 5013]);
+  await user.click(
+    within(screen.getByRole('radiogroup', { name: 'Keystone' })).getByRole('radio', {
+      name: /Rune 8008/,
+    }),
+  );
+  expect(drafts.at(-1)).toMatchObject({
+    keystoneId: 8008,
+    minorIds: [9101, 9103, 8014],
+    secondaryTreeId: 8300,
+    secondaryIds: [8304, 8345],
+    shardIds: [5008, 5008, 5013],
+  });
+  // The secondary column now shows the new tree's rows.
+  const row1 = screen.getByRole('radiogroup', { name: 'Secondary row 1' });
+  expect(
+    within(row1)
+      .getByRole('radio', { name: /Rune 8304/ })
+      .getAttribute('aria-checked'),
+  ).toBe('true');
+});
+
+const spell = (spellIds: [number, number], impact: number, share: number): SpellOption => ({
+  spellIds,
+  games: 1000,
+  share,
+  winRate: 0.5,
+  delta: impact,
+  impact,
+  confidence: 0.8,
+  reasons: [],
+});
+
+test('a spell pair is chosen from the ranked list, the recommended one marked', async () => {
+  const chosen: number[][] = [];
+  function Spells() {
+    const [selected, setSelected] = useState<[number, number]>([14, 4]);
+    return (
+      <SpellOptionList
+        options={[spell([4, 3], 0.01, 0.2), spell([4, 14], 0.002, 0.8)]}
+        selected={selected}
+        recommended={[4, 14]}
+        onSelect={(ids) => {
+          setSelected(ids);
+          chosen.push(ids);
+        }}
+        lookup={runeLookup()}
+      />
+    );
+  }
+  render(<Spells />);
+  const group = screen.getByRole('radiogroup', { name: 'Summoner spells' });
+  const radios = within(group).getAllByRole('radio');
+  expect(radios.map((r) => r.getAttribute('aria-label'))).toEqual([
+    'Flash + Exhaust',
+    'Flash + Ignite, recommended',
+  ]);
+  expect(radios[1]?.getAttribute('aria-checked')).toBe('true');
+  await userEvent.setup().click(radios[0] as HTMLElement);
+  expect(chosen).toEqual([[4, 3]]);
+});

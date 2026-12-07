@@ -16,6 +16,9 @@ import {
 } from '@pick-league/ui/components/item-lists';
 import { Notice } from '@pick-league/ui/components/notice';
 import { DeltaText, LanePhaseLine, ReasonList } from '@pick-league/ui/components/reasons';
+import { RunePage } from '@pick-league/ui/components/rune-page';
+import { SpellOptionList } from '@pick-league/ui/components/spell-options';
+import { Button } from '@pick-league/ui/components/ui/button';
 import {
   Popover,
   PopoverContent,
@@ -31,6 +34,7 @@ import {
   percent,
   SKILL_KEY,
 } from '@pick-league/ui/lib/format';
+import { type BuildChoice, choiceEdited, choiceOf, draftOf } from '@pick-league/ui/lib/rune-draft';
 import { arrangeSpells, DEFAULT_FLASH_KEY, type FlashKey } from '@pick-league/ui/lib/spells';
 import type { StaticLookup } from '@pick-league/ui/lib/static-lookup';
 import type { Loadable, MasteryEntry } from '@pick-league/ui/lib/types';
@@ -248,20 +252,80 @@ function Runes({ build, lookup }: { build: BuildResponse; lookup: StaticLookup |
   );
 }
 
+/**
+ * The rune page heatmap (APIs from desktop 0.11.0 on), else the recommended page alone. Choosing
+ * cells edits `choice.runes`; "Recommended page" puts the build's page back.
+ */
+function RunesSection({
+  build,
+  lookup,
+  choice,
+  onChoiceChange,
+}: {
+  build: BuildResponse;
+  lookup: StaticLookup | null;
+  choice: BuildChoice;
+  onChoiceChange: (next: BuildChoice) => void;
+}) {
+  const r = build.runes;
+  if (!r.options || !lookup) return <Runes build={build} lookup={lookup} />;
+  const edited = choiceEdited(choice, build).runes;
+  return (
+    <section>
+      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h3 className="text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
+          Rune page
+        </h3>
+        <span className="text-[10px] text-muted-foreground/80">
+          tint = win-rate points for this game · dot = recommended · outline = your page
+        </span>
+        {edited && (
+          <Button
+            variant="outline"
+            size="xs"
+            className="ml-auto"
+            onClick={() => onChoiceChange({ ...choice, runes: draftOf(r) })}
+          >
+            Recommended page
+          </Button>
+        )}
+      </div>
+      <RunePage
+        runes={r}
+        draft={choice.runes}
+        onDraftChange={(runes) => onChoiceChange({ ...choice, runes })}
+        lookup={lookup}
+      />
+      <div className="mt-3">
+        <ReasonList reasons={r.reasons} />
+      </div>
+    </section>
+  );
+}
+
 function Spells({
   build,
   lookup,
   mySpells,
   flashKey,
+  choice,
+  onChoiceChange,
 }: {
   build: BuildResponse;
   lookup: StaticLookup | null;
   mySpells: [number, number] | null;
   flashKey: FlashKey;
+  choice: BuildChoice;
+  onChoiceChange: (next: BuildChoice) => void;
 }) {
   const s = build.summonerSpells;
+  const options = s.options ?? [];
   // Same D/F order as applying them (no current spells outside champion select).
-  const ordered = arrangeSpells(s.spellIds, mySpells ?? [0, 0], flashKey);
+  const ordered = arrangeSpells(
+    options.length > 0 ? choice.spellIds : s.spellIds,
+    mySpells ?? [0, 0],
+    flashKey,
+  );
   return (
     <section>
       <SectionTitle meta={`${percent(s.winRate)} wr · ${compact(s.games)} games`}>
@@ -283,7 +347,17 @@ function Spells({
           );
         })}
       </div>
-      <ReasonList reasons={s.reasons} />
+      {options.length > 0 ? (
+        <SpellOptionList
+          options={options}
+          selected={choice.spellIds}
+          recommended={s.spellIds}
+          onSelect={(spellIds) => onChoiceChange({ ...choice, spellIds })}
+          lookup={lookup}
+        />
+      ) : (
+        <ReasonList reasons={s.reasons} />
+      )}
     </section>
   );
 }
@@ -380,6 +454,8 @@ export function BuildView({
   onRetry,
   mySpells = null,
   flashKey = DEFAULT_FLASH_KEY,
+  choice,
+  onChoiceChange,
 }: {
   championId: number;
   build: Loadable<BuildResponse>;
@@ -397,6 +473,9 @@ export function BuildView({
   mySpells?: [number, number] | null;
   /** Key Flash goes on (desktop setting; F by default). */
   flashKey?: FlashKey;
+  /** The runes and spells picked on the page (see `BuildDetails`). */
+  choice?: BuildChoice;
+  onChoiceChange?: (next: BuildChoice) => void;
 }) {
   const data = build.status === 'idle' ? null : build.data;
   const champ = lookup?.champion(championId);
@@ -447,7 +526,13 @@ export function BuildView({
           </div>
         )}
         {data && (
-          <BuildDetails build={data} lookup={lookup} mySpells={mySpells} flashKey={flashKey} />
+          <BuildDetails
+            build={data}
+            lookup={lookup}
+            mySpells={mySpells}
+            flashKey={flashKey}
+            {...(choice && onChoiceChange ? { choice, onChoiceChange } : {})}
+          />
         )}
       </div>
     </div>
@@ -460,6 +545,8 @@ export function BuildDetails({
   lookup,
   mySpells = null,
   flashKey = DEFAULT_FLASH_KEY,
+  choice,
+  onChoiceChange,
 }: {
   build: BuildResponse;
   lookup: StaticLookup | null;
@@ -467,8 +554,17 @@ export function BuildDetails({
   mySpells?: [number, number] | null;
   /** Key Flash goes on (desktop setting; F by default). */
   flashKey?: FlashKey;
+  /**
+   * The runes and spells picked on the page, for a parent that applies them (the desktop);
+   * without it the page keeps its own, back to the recommendation with every new build.
+   */
+  choice?: BuildChoice;
+  onChoiceChange?: (next: BuildChoice) => void;
 }) {
   const [sort, setSort] = useState<ItemSort>('impact');
+  const [own, setOwn] = useState<{ build: BuildResponse; choice: BuildChoice } | null>(null);
+  const picked = choice ?? (own?.build === build ? own.choice : choiceOf(build));
+  const pick = onChoiceChange ?? ((next: BuildChoice) => setOwn({ build, choice: next }));
   const items = build.items;
   return (
     // Wide: starts and boots beside the legendary items. Stacked: one list under the other.
@@ -509,12 +605,17 @@ export function BuildDetails({
           </div>
         </section>
         <LateSwaps swaps={items.lateSwaps} lookup={lookup} />
-        <div className="grid grid-cols-2 gap-6 stacked:grid-cols-1">
-          <Runes build={build} lookup={lookup} />
-          <div className="flex flex-col gap-6">
-            <Spells build={build} lookup={lookup} mySpells={mySpells} flashKey={flashKey} />
-            <SkillOrder build={build} />
-          </div>
+        <RunesSection build={build} lookup={lookup} choice={picked} onChoiceChange={pick} />
+        <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-6 stacked:grid-cols-1">
+          <Spells
+            build={build}
+            lookup={lookup}
+            mySpells={mySpells}
+            flashKey={flashKey}
+            choice={picked}
+            onChoiceChange={pick}
+          />
+          <SkillOrder build={build} />
         </div>
       </div>
     </div>
