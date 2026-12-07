@@ -841,7 +841,7 @@ objects:
   intermediates that depend on a whole patch. Recomputed by every refresh from the incremental
   tables (and from `participants` / `matches` for the simplest ones): served views have a unique
   index and are refreshed `CONCURRENTLY`, intermediate ones plainly. This part still grows with the
-  number of matches kept. Since 0041 the 17 served ones are refreshed as `<name>_live`, and the
+  number of matches kept. Since 0041 the 17 served ones (18 since 0046) are refreshed as `<name>_live`, and the
   served name is a plain view over it and the frozen patches' copy (`<name>_frozen`, see "Frozen
   patches" below).
 
@@ -1097,16 +1097,18 @@ alone belongs here (not the composition traits, not the tier list by current ran
 A patch older than the current one (`stats-patches.ts`: the newest kept patch with matches in the
 refreshed stats) is **frozen** by the stats refresh 72 h after the current one was detected
 (`DEFAULT_FREEZE_AFTER_HOURS`, `apps/api/src/stats/freeze.ts`): it no longer receives matches by
-then, so its statistics no longer move. In one transaction, its rows of each of the 17 served views
+then, so its statistics no longer move. In one transaction, its rows of each of the 18 served views
 below are copied into `<view>_frozen`, its games of the 15 days before the current patch's first
 game go to `stats_experience_history`, and `patches.frozen_at` is set (never cleared). From then on
 nothing of it is computed again, and the worker deletes its raw matches (docs/architecture.md,
 disk guard), which takes its rows of the incremental tables and of the intermediate views with
 them.
 
-- **The 17 served views** (`STATS_FROZEN_VIEWS` of `apps/api/src/stats/refresh.ts`):
+- **The 18 served views** (`STATS_FROZEN_VIEWS` of `apps/api/src/stats/refresh.ts`):
   `stats_champion_traits`, `stats_comp_thresholds`, `stats_champion_roles`,
-  `stats_champion_comp_traits`, `stats_choice_traits`, `stats_choice_ally_traits`,
+  `stats_champion_comp_traits`, `stats_choice_traits`, `stats_shard_traits` (0046: stat shards per
+  enemy trait, kind `shard`, choice `<row>:<shard id>`, created WITH NO DATA and filled by the next
+  refresh, the first time without CONCURRENTLY; the API reads nothing from it before), `stats_choice_ally_traits`,
   `stats_patch_matches`, `stats_side_wins`, `stats_champion_mastery`, `stats_champion_game_length`,
   `stats_champion_experience`, `stats_item_swaps`, `stats_tierlist_roles`, `stats_tierlist_vs`,
   `stats_tierlist_with`, `stats_tierlist_bans`, `stats_tierlist_totals`. Each is three objects: the
