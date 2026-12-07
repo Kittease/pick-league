@@ -589,7 +589,7 @@ export interface LateItem {
  * `impact` = `delta` + how much better or worse it did in each context of this game (lane
  * opponents, enemy and ally composition traits, duo partner), each shrunk by its sample size.
  */
-interface ItemOptionBase {
+export interface ItemOptionBase {
   /** Games (participants) that took it. */
   games: number;
   /** Share of the champion + role's games that took it, 0..1. */
@@ -674,6 +674,44 @@ export interface ItemsRecommendation {
   questUpgrade?: RecommendedItem;
 }
 
+/**
+ * A cell of the rune page heatmap (keystone, rune, secondary tree or stat shard): `share` is of
+ * its slot (see `RunePageOptions`), `delta` vs the other choices of that slot, `impact` adds this
+ * game's contexts where there is data (keystones: lane opponents and enemy traits; shards: enemy
+ * traits; the other cells have none, so `impact` = `delta`).
+ */
+export interface RuneCell extends ItemOptionBase {
+  /** Rune, tree or shard id. */
+  id: number;
+}
+
+export interface SecondaryTreeOption extends RuneCell {
+  /** Its runes taken as secondaries with the keystone (share of this tree's games, 2 per page). */
+  runes: RuneCell[];
+}
+
+export interface KeystoneOption extends RuneCell {
+  primaryTreeId: number;
+  /** Primary minor runes taken with this keystone, any row (share of the keystone's games). */
+  minors: RuneCell[];
+  /** Secondary trees taken with this keystone (share of the keystone's games). */
+  secondaryTrees: SecondaryTreeOption[];
+  /** The page recommended with this keystone: secondary tree and the 5 runes after the keystone. */
+  page: { secondaryTreeId: number; runeIds: number[] };
+}
+
+/**
+ * Everything the champion + role takes on its rune pages, for a heatmap of the real page: each
+ * keystone taken in at least 0.5 % of the games (share of all pages, `impact` order) with what is
+ * taken under it, and the stat shards of each row (share of all pages, whatever the keystone).
+ * Primary minor runes show no measurable difference (their `delta` is near 0 by design).
+ */
+export interface RunePageOptions {
+  keystones: KeystoneOption[];
+  /** Per stat shard row (0 offense, 1 flex, 2 defense): every shard taken there, `impact` order. */
+  shards: RuneCell[][];
+}
+
 export interface RunesRecommendation {
   primaryTreeId: number;
   secondaryTreeId: number;
@@ -686,6 +724,14 @@ export interface RunesRecommendation {
   games: number;
   winRate: number;
   reasons: Reason[];
+  /** The heatmap of the rune page (absent from APIs older than desktop 0.11.0). */
+  options?: RunePageOptions;
+}
+
+/** A pair of summoner spells scored for this game (lane opponents and enemy traits). */
+export interface SpellOption extends ItemOptionBase {
+  /** Flash first when taken. */
+  spellIds: [number, number];
 }
 
 export interface SummonerSpellsRecommendation {
@@ -694,6 +740,11 @@ export interface SummonerSpellsRecommendation {
   games: number;
   winRate: number;
   reasons: Reason[];
+  /**
+   * Every pair taken in at least 0.5 % of the games, ranked by impact (absent from APIs older
+   * than desktop 0.11.0).
+   */
+  options?: SpellOption[];
 }
 
 export interface SkillOrderRecommendation {

@@ -13,14 +13,19 @@ import type {
   CompTrait,
   CoreBuild,
   ItemsRecommendation,
+  KeystoneOption,
   LateItem,
   PatchId,
   Reason,
   RecommendedItem,
+  RuneCell,
+  RunePageOptions,
   RunesRecommendation,
   SkillOrderRecommendation,
+  SpellOption,
   SummonerSpellsRecommendation,
 } from '@pick-league/shared';
+import { STAT_SHARD_ROWS, STAT_SHARDS_BY_ID } from '@pick-league/shared';
 import {
   DUO_ROLES,
   ENGINE_CONFIG,
@@ -364,7 +369,14 @@ export function recommendBuild(req: BuildRequest, data: BuildData): BuildRespons
   const damage: 'physical' | 'magic' =
     (selfTraits?.physicalShare ?? 0.5) >= (selfTraits?.magicShare ?? 0.5) ? 'physical' : 'magic';
 
-  const runes = recommendRunes(byKind, primaryMatchup, names, fallback);
+  const runes = recommendRunes(
+    byKind,
+    primaryMatchup,
+    matchupContexts,
+    traitContexts,
+    names,
+    fallback,
+  );
   const summonerSpells = recommendSpells(byKind, matchupContexts, traitContexts, names, fallback);
   const skillOrder = recommendSkills(byKind, primaryMatchup, fallback);
   const items = recommendItems({
@@ -523,6 +535,32 @@ function shiftReason(shift: ContextShift, itemId?: number): Reason {
   };
 }
 
+/**
+ * How much better or worse `choice` did in each context (with `minContextGames` games) than its
+ * overall `base` delta, compared with the other choices of its kind there, shrunk with `k`.
+ */
+function contextShifts(
+  contexts: readonly Context[],
+  kind: ChoiceKind,
+  choice: string,
+  base: number,
+  k: number,
+): ContextShift[] {
+  return contexts.flatMap((ctx): ContextShift[] => {
+    const row = ctx.rows.find((r) => r.kind === kind && r.choice === choice);
+    const pooled = sumStats(ctx.rows.filter((r) => r.kind === kind));
+    if (!row || row.games < B.minContextGames || pooled.games === 0) return [];
+    const raw = winRate(row) - winRate(pooled);
+    return [{ ctx, delta: shrink(raw - base, row.games, k), games: row.games }];
+  });
+}
+
+const byShift = (a: ContextShift, b: ContextShift) => Math.abs(b.delta) - Math.abs(a.delta);
+const sumShifts = (shifts: readonly ContextShift[]) => shifts.reduce((t, x) => t + x.delta, 0);
+/** Shifts worth a reason: at least 0.1 point (every shift counts in `impact`). */
+const shownShifts = (shifts: readonly ContextShift[]) =>
+  shifts.filter((x) => Math.abs(x.delta) >= 0.001);
+
 /** Options sorted by impact, then games, then key; their shifts as reasons before the base ones. */
 function finishOptions<T extends { impact: number; games: number; key: string }>(
   options: T[],
@@ -562,24 +600,9 @@ function rankItemLists(
     choice: string,
     base: number,
   ) =>
-    contexts.flatMap((ctx): ContextShift[] => {
-      const row = ctx.rows.find((r) => r.kind === kind && r.choice === choice);
-      const pooled = sumStats(ctx.rows.filter((r) => r.kind === kind));
-      if (!row || row.games < B.minContextGames || pooled.games === 0) return [];
-      const raw = winRate(row) - winRate(pooled);
-      return [
-        {
-          ctx,
-          delta: shrink(raw - base, row.games, L.shiftK[kind === 'starter' ? 'starter' : 'boots']),
-          games: row.games,
-        },
-      ];
-    });
-  const byShift = (a: ContextShift, b: ContextShift) => Math.abs(b.delta) - Math.abs(a.delta);
-  const sum = (shifts: readonly ContextShift[]) => shifts.reduce((t, x) => t + x.delta, 0);
-  /** Shifts worth a reason: at least 0.1 point (every shift counts in `impact`). */
-  const shown = (shifts: readonly ContextShift[]) =>
-    shifts.filter((x) => Math.abs(x.delta) >= 0.001);
+    contextShifts(contexts, kind, choice, base, L.shiftK[kind === 'starter' ? 'starter' : 'boots']);
+  const sum = sumShifts;
+  const shown = shownShifts;
 
   const kindOptions = (
     kind: 'starter' | 'boots',
@@ -759,10 +782,12 @@ function groupChoices(
 function recommendRunes(
   byKind: (k: ChoiceKind) => ChoiceRow[],
   matchup: Context | undefined,
+  laneContexts: readonly Context[],
+  traitContexts: readonly Context[],
   names: NameLookup,
   fallback: Reason[],
 ): RunesRecommendation {
-  const pages = byKind('rune_page').flatMap((row) => {
+  const pages = byKind('rune_page').flatMap((row): RunePageRow[] => {
     const page = parseRunePage(row.choice);
     return page && page.runeIds.length === 6 && page.statShardIds.length === 3
       ? [{ row, page }]
@@ -795,14 +820,78 @@ function recommendRunes(
     if (reason) reasons.unshift(reason);
   }
   const [primaryTree = '0', keystoneKey = '0'] = keystone?.row.choice.split('|') ?? [];
-  const mine = pages.filter(
-    (p) =>
-      String(p.page.primaryTreeId) === primaryTree && String(p.page.runeIds[0]) === keystoneKey,
+  const mine = pagesOfKeystone(pages, Number(primaryTree), Number(keystoneKey));
+  const best = bestPageOf(mine);
+  const runeIds = keystone ? [Number(keystoneKey), ...best.runeIds] : [];
+  let statShardIds = keystone ? best.statShardIds : [];
+  if (keystone && mine.length > 0) {
+    reasons.push({
+      kind: 'popularity',
+      label: `Secondary tree, minor runes and shards: most successful in each slot among the ${formatGames(keystone.row.games)} with ${names.rune(Number(keystoneKey))}`,
+      delta: 0,
+      games: keystone.row.games,
+    });
+  }
+  const { options, shards } = runePageOptions(
+    pages,
+    keystoneRows,
+    laneContexts,
+    traitContexts,
+    names,
   );
-  const step = (key: (p: ParsedPage) => string, k: number, among = mine) =>
+  // Shards adapted to the enemy team: only when this game's shifts make the difference.
+  if (statShardIds.length === 3) {
+    statShardIds = statShardIds.map((id, row) => {
+      const cells = shards[row] ?? [];
+      const pick = shardSwitch(
+        cells,
+        cells.find((c) => c.id === id),
+      );
+      if (!pick) return id;
+      const name = STAT_SHARDS_BY_ID.get(pick.id)?.name ?? `Shard ${pick.id}`;
+      reasons.unshift(
+        ...shownShifts(pick.shifts).map((x) => {
+          const r = shiftReason(x);
+          return { ...r, label: `${name} (${STAT_SHARD_ROWS[row]} shard): ${r.label}` };
+        }),
+      );
+      return pick.id;
+    });
+  }
+  return {
+    primaryTreeId: Number(primaryTree),
+    secondaryTreeId: keystone ? best.secondaryTreeId : 0,
+    runeIds,
+    statShardIds,
+    selectedPerkIds: [...runeIds, ...statShardIds],
+    games: keystone?.row.games ?? 0,
+    winRate: round(winRate(keystone?.row)),
+    reasons,
+    options,
+  };
+}
+
+interface RunePageRow {
+  row: ChoiceRow;
+  page: ParsedPage;
+}
+
+const pagesOfKeystone = (pages: readonly RunePageRow[], treeId: number, keystoneId: number) =>
+  pages.filter((p) => p.page.primaryTreeId === treeId && p.page.runeIds[0] === keystoneId);
+
+/**
+ * The page under a keystone, step by step among its pages: the secondary tree with its two runes,
+ * then each primary minor rune and each stat shard, the most successful in its slot.
+ */
+function bestPageOf(mine: readonly RunePageRow[]): {
+  secondaryTreeId: number;
+  runeIds: number[];
+  statShardIds: number[];
+} {
+  const step = (key: (p: ParsedPage) => string, k: number) =>
     bestChoice(
       groupChoices(
-        among.map((p) => p.row),
+        mine.map((p) => p.row),
         (r) => {
           const page = parseRunePage(r.choice);
           return page ? key(page) : null;
@@ -817,28 +906,196 @@ function recommendRunes(
   const minors = [1, 2, 3].map((i) => step((p) => String(p.runeIds[i]), kOf('runeMinor')));
   const shards = [0, 1, 2].map((i) => step((p) => String(p.statShardIds[i]), kOf('runeShard')));
   const [secondaryTree, secondaryRunes = ''] = secondary?.split('|') ?? [];
-  const runeIds = keystone
-    ? [Number(keystoneKey), ...minors.map(Number), ...parseIntList(secondaryRunes)]
-    : [];
-  const statShardIds = keystone ? shards.map(Number) : [];
-  if (keystone && mine.length > 0) {
-    reasons.push({
-      kind: 'popularity',
-      label: `Secondary tree, minor runes and shards: most successful in each slot among the ${formatGames(keystone.row.games)} with ${names.rune(Number(keystoneKey))}`,
-      delta: 0,
-      games: keystone.row.games,
-    });
-  }
   return {
-    primaryTreeId: Number(primaryTree),
     secondaryTreeId: Number(secondaryTree ?? 0),
-    runeIds,
-    statShardIds,
-    selectedPerkIds: [...runeIds, ...statShardIds],
-    games: keystone?.row.games ?? 0,
-    winRate: round(winRate(keystone?.row)),
-    reasons,
+    runeIds: [...minors.map(Number), ...parseIntList(secondaryRunes)],
+    statShardIds: shards.map(Number),
   };
+}
+
+/**
+ * Heatmap cells of `pages`: for each key a page holds (`keysOf`, several per page for the
+ * secondary runes), its record vs every page of `pages`, shrunk with `k`; `share` of `total`.
+ * Keys from `minChoiceGames` games, most taken first.
+ */
+function heatCells(
+  pages: readonly RunePageRow[],
+  keysOf: (p: ParsedPage) => readonly number[],
+  k: number,
+  total: number,
+  what: string,
+): RuneCell[] {
+  const pooled = sumStats(pages.map((p) => p.row));
+  const by = new Map<number, GamesWins>();
+  for (const p of pages) {
+    for (const id of keysOf(p.page)) {
+      const seen = by.get(id) ?? { games: 0, wins: 0 };
+      by.set(id, { games: seen.games + p.row.games, wins: seen.wins + p.row.wins });
+    }
+  }
+  return [...by.entries()]
+    .filter(([, g]) => g.games >= B.minChoiceGames)
+    .sort((a, b) => b[1].games - a[1].games || a[0] - b[0])
+    .map(([id, g]) => {
+      const delta = shrink(winRate(g) - winRate(pooled), g.games, k);
+      const share = total > 0 ? g.games / total : 0;
+      return {
+        id,
+        games: g.games,
+        share: round(share),
+        winRate: round(winRate(g)),
+        delta: round(delta),
+        impact: round(delta),
+        confidence: round(sampleConfidence(g.games, B.confidenceK), 3),
+        reasons: [
+          {
+            kind: 'base',
+            label: `Taken in ${formatRate(share)} of ${what}, ${formatRate(winRate(g))} win rate, ${formatDelta(delta)} vs the alternatives (${formatGames(g.games)})`,
+            delta: round(delta),
+            games: g.games,
+          },
+        ],
+      };
+    });
+}
+
+/** A cell with this game's shifts added to its impact, their reasons before its base one. */
+function withShifts(cell: RuneCell, shifts: ContextShift[]): RuneCell & { shifts: ContextShift[] } {
+  const sorted = [...shifts].sort(byShift);
+  return {
+    ...cell,
+    impact: round(cell.delta + sumShifts(sorted)),
+    reasons: [...shownShifts(sorted).map((x) => shiftReason(x)), ...cell.reasons],
+    shifts: sorted,
+  };
+}
+
+const stripShifts = <T extends { shifts: ContextShift[] }>({ shifts: _s, ...rest }: T) => rest;
+
+/** The heatmap of the rune page (see `RunePageOptions`). */
+function runePageOptions(
+  pages: readonly RunePageRow[],
+  keystoneRows: readonly ChoiceRow[],
+  laneContexts: readonly Context[],
+  traitContexts: readonly Context[],
+  names: NameLookup,
+): { options: RunePageOptions; shards: ScoredCell[][] } {
+  const R = B.runeLists;
+  const all = sumStats(pages.map((p) => p.row));
+  const keystones = keystoneRows
+    .filter(
+      (r) =>
+        r.games >= B.minChoiceGames && all.games > 0 && r.games / all.games >= R.keystones.minShare,
+    )
+    .map((r): KeystoneOption & { shifts: ContextShift[] } => {
+      const [tree = '0', key = '0'] = r.choice.split('|');
+      const treeId = Number(tree);
+      const id = Number(key);
+      const mine = pagesOfKeystone(pages, treeId, id);
+      const delta = shrink(winRate(r) - winRate(all), r.games, kOf('keystone'));
+      const cell: RuneCell = {
+        id,
+        games: r.games,
+        share: round(r.games / all.games),
+        winRate: round(winRate(r)),
+        delta: round(delta),
+        impact: round(delta),
+        confidence: round(sampleConfidence(r.games, B.confidenceK), 3),
+        reasons: [
+          {
+            kind: 'base',
+            label: `${names.rune(id)}: taken in ${formatRate(r.games / all.games)} of rune pages, ${formatRate(winRate(r))} win rate, ${formatDelta(delta)} vs the other keystones (${formatGames(r.games)})`,
+            delta: round(delta),
+            games: r.games,
+          },
+        ],
+      };
+      const scored = withShifts(
+        cell,
+        contextShifts(
+          [...laneContexts, ...traitContexts],
+          'keystone',
+          key,
+          delta,
+          R.shiftK.keystone,
+        ),
+      );
+      const treeGames = (t: number) =>
+        mine.filter((p) => p.page.secondaryTreeId === t).reduce((n, p) => n + p.row.games, 0);
+      const page = bestPageOf(mine);
+      return {
+        ...scored,
+        primaryTreeId: treeId,
+        minors: heatCells(
+          mine,
+          (p) => p.runeIds.slice(1, 4),
+          kOf('runeMinor'),
+          r.games,
+          `pages with ${names.rune(id)}`,
+        ),
+        secondaryTrees: heatCells(
+          mine,
+          (p) => [p.secondaryTreeId],
+          kOf('runeSecondary'),
+          r.games,
+          `pages with ${names.rune(id)}`,
+        ).map((t) => {
+          const ofTree = mine.filter((p) => p.page.secondaryTreeId === t.id);
+          return {
+            ...t,
+            runes: heatCells(
+              ofTree,
+              (p) => p.runeIds.slice(4, 6),
+              kOf('runeSecondary'),
+              treeGames(t.id),
+              `pages with ${names.rune(id)} and this secondary tree`,
+            ),
+          };
+        }),
+        page: { secondaryTreeId: page.secondaryTreeId, runeIds: page.runeIds },
+      };
+    })
+    .sort((a, b) => b.impact - a.impact || b.games - a.games || a.id - b.id)
+    .map(stripShifts);
+  const shards = [0, 1, 2].map((row) =>
+    heatCells(
+      pages,
+      (p) => [p.statShardIds[row] ?? 0],
+      kOf('runeShard'),
+      all.games,
+      `${STAT_SHARD_ROWS[row]} shards`,
+    )
+      .map((c) =>
+        withShifts(
+          c,
+          contextShifts(traitContexts, 'shard', `${row}:${c.id}`, c.delta, R.shiftK.shard),
+        ),
+      )
+      .sort((a, b) => b.impact - a.impact || b.games - a.games || a.id - b.id),
+  );
+  return {
+    options: { keystones, shards: shards.map((cells) => cells.map(stripShifts)) },
+    shards,
+  };
+}
+
+type ScoredCell = RuneCell & { shifts: ContextShift[] };
+
+/**
+ * The shard to take instead of `cur` in this game: the highest impact one whose shifts beat
+ * `cur`'s by `switchMinGain` (the enemy team decides, never the shard's overall record).
+ */
+function shardSwitch(cells: readonly ScoredCell[], cur: ScoredCell | undefined): ScoredCell | null {
+  if (!cur) return null;
+  const gain = (c: ScoredCell) => sumShifts(c.shifts) - sumShifts(cur.shifts);
+  const pick = cells.find(
+    (c) =>
+      c.id !== cur.id &&
+      c.games >= B.minContextGames &&
+      c.impact > cur.impact &&
+      gain(c) >= B.switchMinGain,
+  );
+  return pick ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -876,15 +1133,61 @@ function recommendSpells(
     });
     reasons.unshift(...extra);
   }
-  const ids = parseIntList(choice);
-  const ordered = ids.includes(FLASH) ? [FLASH, ...ids.filter((i) => i !== FLASH)] : ids;
+  const ordered = flashFirst(parseIntList(choice));
   const row = rows.find((r) => r.choice === choice);
   return {
     spellIds: [ordered[0] ?? 0, ordered[1] ?? 0],
     games: row?.games ?? 0,
     winRate: round(winRate(row)),
     reasons,
+    options: spellOptions(rows, [...matchups, ...traits], names),
   };
+}
+
+const flashFirst = (ids: readonly number[]) =>
+  ids.includes(FLASH) ? [FLASH, ...ids.filter((i) => i !== FLASH)] : [...ids];
+
+/** Every spell pair taken regularly, scored for this game like the boots (see `SpellOption`). */
+function spellOptions(
+  rows: readonly ChoiceRow[],
+  contexts: readonly Context[],
+  names: NameLookup,
+): SpellOption[] {
+  const R = B.runeLists;
+  const pooled = sumStats(rows);
+  if (pooled.games === 0) return [];
+  return finishOptions(
+    rows
+      .filter((r) => r.games >= B.minChoiceGames && r.games / pooled.games >= R.spells.minShare)
+      .map((r) => {
+        const delta = shrink(winRate(r) - winRate(pooled), r.games, kOf('spells'));
+        const shifts = contextShifts(contexts, 'spells', r.choice, delta, R.shiftK.spells).sort(
+          byShift,
+        );
+        const ids = flashFirst(parseIntList(r.choice));
+        const share = r.games / pooled.games;
+        return {
+          key: r.choice,
+          spellIds: [ids[0] ?? 0, ids[1] ?? 0] as [number, number],
+          games: r.games,
+          share: round(share),
+          winRate: round(winRate(r)),
+          delta: round(delta),
+          impact: round(delta + sumShifts(shifts)),
+          confidence: round(sampleConfidence(r.games, B.confidenceK), 3),
+          reasons: [
+            ...shownShifts(shifts).map((x) => shiftReason(x)),
+            {
+              kind: 'base' as const,
+              label: `${ids.map((id) => names.summonerSpell(id)).join(' + ')}: taken in ${formatRate(share)} of games, ${formatRate(winRate(r))} win rate, ${formatDelta(delta)} vs the other pairs (${formatGames(r.games)})`,
+              delta: round(delta),
+              games: r.games,
+            },
+          ],
+        };
+      }),
+    R.spells.max,
+  );
 }
 
 // ---------------------------------------------------------------------------

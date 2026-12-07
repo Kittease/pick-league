@@ -487,6 +487,104 @@ describe('recommendBuild', () => {
     });
   });
 
+  describe('rune page heatmap and ranked spells', () => {
+    const healers = {
+      championTraits: [
+        traitsOf(CUR, 89),
+        traitsOf(CUR, 16, { healingPerMin: 120 }),
+        traitsOf(CUR, 19, { healingPerMin: 60 }),
+      ],
+      compTraits: [
+        {
+          patch: CUR,
+          position: 'UTILITY' as const,
+          championId: 89,
+          side: 'enemy' as const,
+          trait: 'HIGH_HEALING' as const,
+          games: 3000,
+          wins: 1500,
+        },
+      ],
+    };
+    const vsHealers = req({
+      ...LEONA,
+      enemies: [
+        { championId: 16, role: 'UTILITY' },
+        { championId: 19, role: 'JUNGLE' },
+      ],
+    });
+    const shardTrait = (choice: string, games: number, wins: number): ChoiceTraitRow => ({
+      trait: 'HIGH_HEALING',
+      kind: 'shard',
+      choice,
+      games,
+      wins,
+    });
+    const withTenacity = (base: BuildData) => ({
+      choices: [
+        ...base.choices,
+        c('rune_page', '8400|8300|8439,8401,8473,8242,8345,8347|5007,5010,5013', 100, 50),
+      ],
+    });
+
+    test('every keystone with what is taken under it, the shards of each row and the spell pairs', () => {
+      const b = recommendBuild(req(LEONA), data());
+      const o = b?.runes.options;
+      expect(o?.keystones.map((k) => k.id)).toEqual([8439, 8351]);
+      const aftershock = o?.keystones[0];
+      expect(aftershock).toMatchObject({ primaryTreeId: 8400, games: 700, share: 0.7 });
+      expect(aftershock?.minors.map((r) => r.id).sort()).toEqual([8401, 8473, 8242].sort());
+      expect(aftershock?.secondaryTrees.map((t) => t.id)).toEqual([8300]);
+      expect(aftershock?.secondaryTrees[0]?.runes.map((r) => r.id).sort()).toEqual([8345, 8347]);
+      expect(aftershock?.page).toEqual({
+        secondaryTreeId: 8300,
+        runeIds: [8401, 8473, 8242, 8345, 8347],
+      });
+      expect(o?.keystones[1]?.page.secondaryTreeId).toBe(8400);
+      expect(o?.shards.map((row) => row.map((cell) => cell.id))).toEqual([[5007], [5010], [5011]]);
+      expect(b?.summonerSpells.options?.map((x) => x.spellIds)).toEqual([
+        [4, 14],
+        [4, 3],
+      ]);
+      expect(b?.summonerSpells.options?.[0]?.reasons.at(-1)?.label).toContain(
+        'Flash + Ignite: taken in 70.0% of games',
+      );
+    });
+
+    test('a shard replaces the default one when the enemy team makes the difference', () => {
+      const plain = recommendBuild(vsHealers, data({ ...healers, ...withTenacity(data()) }));
+      expect(plain?.runes.statShardIds).toEqual([5007, 5010, 5011]);
+      const b = recommendBuild(
+        vsHealers,
+        data({
+          ...healers,
+          ...withTenacity(data()),
+          choiceTraits: [shardTrait('2:5013', 600, 400), shardTrait('2:5011', 2400, 1100)],
+        }),
+      );
+      expect(b?.runes.statShardIds).toEqual([5007, 5010, 5013]);
+      expect(b?.runes.selectedPerkIds.slice(6)).toEqual([5007, 5010, 5013]);
+      expect(b?.runes.reasons[0]).toMatchObject({ kind: 'vs_comp', trait: 'HIGH_HEALING' });
+      expect(b?.runes.reasons[0]?.label).toMatch(/^Tenacity and Slow Resist \(defense shard\): \+/);
+      expect(b?.runes.options?.shards[2]?.[0]?.id).toBe(5013);
+    });
+
+    test('a shard that is only better overall does not replace the default one', () => {
+      const b = recommendBuild(
+        vsHealers,
+        data({
+          ...healers,
+          choices: [
+            ...data().choices,
+            c('rune_page', '8400|8300|8439,8401,8473,8242,8345,8347|5007,5010,5013', 100, 80),
+          ],
+        }),
+      );
+      expect(b?.runes.options?.shards[2]?.[0]?.id).toBe(5013);
+      expect(b?.runes.statShardIds[2]).toBe(5011);
+    });
+  });
+
   test('data-backed item swap vs an enemy trait', () => {
     const t = (choice: string, games: number, wins: number): ChoiceTraitRow => ({
       trait: 'HIGH_HEALING',

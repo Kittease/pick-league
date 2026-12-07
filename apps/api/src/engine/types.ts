@@ -89,7 +89,9 @@ export type ChoiceKind =
   /** Support quest upgrade picked when the support item's quest completes. */
   | 'quest_item'
   /** Completed items of the player (choice = count, 0–6): the build stage of an item (0015). */
-  | 'items_done';
+  | 'items_done'
+  /** Stat shard of a row (choice = '<row>:<shard id>', enemy traits only: 0046). */
+  | 'shard';
 
 /** stats_choices */
 export interface ChoiceRow extends GamesWins {

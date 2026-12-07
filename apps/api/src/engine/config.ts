@@ -218,6 +218,19 @@ export const ENGINE_CONFIG = {
        */
       shiftK: { starter: 1200, boots: 1000, item: 1500 },
     },
+    /**
+     * Rune page heatmap and summoner spell list (`RunePageOptions`, `SpellOption`): a keystone
+     * or a spell pair is listed when taken in at least `minShare` of the pages (and
+     * `minChoiceGames` games); the runes, trees and shards under it from `minChoiceGames` games.
+     * `shiftK` like `itemLists.shiftK`, not calibrated either. A default page's shard is replaced
+     * when another one's shifts for this game beat its own by `switchMinGain` and its impact is
+     * higher: the enemy team decides, never the shard's overall record.
+     */
+    runeLists: {
+      keystones: { minShare: 0.005 },
+      spells: { minShare: 0.005, max: 8 },
+      shiftK: { keystone: 1000, shard: 3000, spells: 1000 },
+    },
     /** Tag rules only suggest items this champion+role built at least this many times. */
     tagRuleMinItemGames: 5,
     /** Minimum games of a full skill sequence to use it instead of a synthesised one. */
