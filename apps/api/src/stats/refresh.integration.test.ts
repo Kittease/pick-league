@@ -5,18 +5,20 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDb, type Db } from '@pick-league/db';
-import type { StatsStatusResponse } from '@pick-league/shared';
+import type { CompTrait, Position, StatsStatusResponse } from '@pick-league/shared';
 import { createApp } from '../http/app.ts';
 import { TtlCache } from '../http/cache.ts';
 import { silentLogger } from '../logger.ts';
 import { resetApiTestDb, seedSyntheticPatch, withDatabase } from '../testing/seed.ts';
 import {
+  isPopulated,
   refreshStats,
   STATS_REFRESH_LOCK_KEY,
   type STATS_REFRESH_ORDER,
   StatsRefreshError,
   StatsRefresher,
 } from './refresh.ts';
+import { loadShardTraits } from './repository.ts';
 
 const BASE = process.env.DATABASE_URL_TEST;
 const URL_ = BASE
@@ -159,6 +161,44 @@ describe.skipIf(!URL_)('stats refresh (Postgres)', () => {
       other.release();
     }
     expect((await status(app)).refreshing).toBe(false);
+  }, 60_000);
+
+  test('the shard traits are filled by the first refresh and count every page once per row', async () => {
+    // Created WITH NO DATA by 0046, refreshed without CONCURRENTLY the first time.
+    expect(await isPopulated(db, 'stats_shard_traits_live')).toBe(true);
+    // Each participant brings one shard per row and one items_done row per enemy trait.
+    const [counts] = await db<{ rows: number; shards: number; done: number }[]>`
+      SELECT (SELECT count(DISTINCT split_part(choice, ':', 1))::int FROM stats_shard_traits) AS rows,
+             (SELECT sum(games)::int FROM stats_shard_traits) AS shards,
+             (SELECT sum(games)::int FROM stats_choice_traits WHERE kind = 'items_done') AS done`;
+    expect(counts?.rows).toBe(3);
+    expect(counts?.done).toBeGreaterThan(0);
+    expect(counts?.shards).toBe((counts?.done ?? 0) * 3);
+    const [some] = await db<{ champion_id: number; position: Position; trait: CompTrait }[]>`
+      SELECT champion_id, position, trait FROM stats_shard_traits LIMIT 1`;
+    if (!some) throw new Error('no shard traits');
+    const rows = await loadShardTraits(
+      db,
+      [{ patch: PATCH, weight: 1 }],
+      some.champion_id,
+      some.position,
+      [some.trait],
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => r.kind === 'shard' && /^[012]:\d+$/.test(r.choice))).toBe(true);
+  }, 60_000);
+
+  test('a concurrent view never filled is refreshed without CONCURRENTLY', async () => {
+    await db.unsafe(`
+      CREATE MATERIALIZED VIEW IF NOT EXISTS stats_test_empty AS SELECT 1 AS id WITH NO DATA`);
+    await db.unsafe(
+      'CREATE UNIQUE INDEX IF NOT EXISTS stats_test_empty_pk ON stats_test_empty (id)',
+    );
+    const views = [{ view: 'stats_test_empty', concurrent: true }];
+    expect((await refreshStats(db, { force: true, views })).reason).toBe('refreshed');
+    expect(await isPopulated(db, 'stats_test_empty')).toBe(true);
+    // Populated now: the next refresh is concurrent and works too.
+    expect((await refreshStats(db, { force: true, views })).reason).toBe('refreshed');
   }, 60_000);
 
   test('a view marked noNestedLoops is planned without nested loops, the next ones as usual', async () => {

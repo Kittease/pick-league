@@ -37,6 +37,7 @@ import type {
   VsRow,
   WithRow,
 } from '../engine/types.ts';
+import { isPopulated } from './refresh.ts';
 
 /** Largest value of the `smallint` champion id columns. */
 export const MAX_STORED_CHAMPION_ID = 32_767;
@@ -343,6 +344,45 @@ export async function loadChoiceTraits(
   return rows.map((r) => ({
     trait: r.trait,
     kind: r.kind,
+    choice: r.choice,
+    games: r.games,
+    wins: r.wins,
+  }));
+}
+
+let shardTraitsReady = false;
+
+/**
+ * Stat shards of champion + role against the given enemy traits (stats_shard_traits, summed like
+ * `loadChoiceTraits`: kind 'shard', choice '<row>:<shard id>'). Empty until the first stats
+ * refresh after 0046_shard_traits.sql fills the view (reading it before would fail).
+ */
+export async function loadShardTraits(
+  q: Queryable,
+  weights: readonly PatchWeight[],
+  championId: number,
+  position: Position,
+  traits: CompTrait[],
+): Promise<ChoiceTraitRow[]> {
+  if (!isStoredChampionId(championId) || traits.length === 0 || weights.length === 0) return [];
+  if (!shardTraitsReady) {
+    shardTraitsReady = await isPopulated(q, 'stats_shard_traits_live');
+    if (!shardTraitsReady) return [];
+  }
+  const rows = await q<{ trait: CompTrait; choice: string; games: number; wins: number }[]>`
+    SELECT s.trait, s.choice, round(sum(s.games * pw.weight))::int AS games,
+           (sum(s.wins * pw.weight) * round(sum(s.games * pw.weight))
+             / nullif(sum(s.games * pw.weight), 0))::float8 AS wins
+    FROM stats_shard_traits s
+    JOIN unnest(${weights.map((w) => w.patch)}::text[], ${weights.map((w) => w.weight)}::float8[])
+           AS pw(patch, weight) ON pw.patch = s.patch
+    WHERE s.champion_id = ${championId} AND s.position = ${position}
+      AND s.trait IN ${q(traits)}
+    GROUP BY s.trait, s.choice
+    HAVING round(sum(s.games * pw.weight)) > 0`;
+  return rows.map((r) => ({
+    trait: r.trait,
+    kind: 'shard' as const,
     choice: r.choice,
     games: r.games,
     wins: r.wins,

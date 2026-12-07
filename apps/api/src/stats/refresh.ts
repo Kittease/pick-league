@@ -103,6 +103,7 @@ export const STATS_FROZEN_VIEWS = [
   'stats_champion_roles',
   'stats_champion_comp_traits',
   'stats_choice_traits',
+  'stats_shard_traits',
   'stats_choice_ally_traits',
   'stats_patch_matches',
   'stats_side_wins',
@@ -156,6 +157,8 @@ export const STATS_REFRESH_ORDER: readonly StatsRefreshStep[] = [
   { view: 'stats_champion_roles_live', concurrent: true },
   { view: 'stats_champion_comp_traits_live', concurrent: true },
   { view: 'stats_choice_traits_live', concurrent: true },
+  // Stat shards with an enemy composition trait (0046_shard_traits.sql).
+  { view: 'stats_shard_traits_live', concurrent: true },
   // Item choices with an ally composition trait (0012_choice_ally_contexts.sql).
   { view: 'stats_choice_ally_traits_live', concurrent: true },
   // Matches per patch, the denominator of the tier list ban rates (0003_stats_bans.sql).
@@ -286,6 +289,14 @@ export class StatsRefreshError extends Error {
 }
 
 /** Match count + newest fetch time: changes whenever matches are added or deleted. */
+/** False for a materialized view created WITH NO DATA and never refreshed since. */
+export async function isPopulated(db: Queryable, view: string): Promise<boolean> {
+  const [row] = await db<{ populated: boolean }[]>`
+    SELECT ispopulated AS populated FROM pg_matviews
+    WHERE schemaname = current_schema() AND matviewname = ${view}`;
+  return row?.populated ?? false;
+}
+
 function signatureOf(matchCount: number, lastFetchedAt: Date | null): string {
   return `${matchCount}|${lastFetchedAt?.toISOString() ?? '-'}`;
 }
@@ -573,8 +584,11 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
           if (step.noNestedLoops) await conn.unsafe('SET enable_nestloop = off');
           if (step.serial) await conn.unsafe('SET max_parallel_workers_per_gather = 0');
           try {
+            // A view created WITH NO DATA (0046_shard_traits.sql) is filled once without
+            // CONCURRENTLY, which an empty view refuses.
+            const concurrent = step.concurrent && (await isPopulated(conn, step.view));
             await conn.unsafe(
-              `REFRESH MATERIALIZED VIEW ${step.concurrent ? 'CONCURRENTLY ' : ''}${step.view}`,
+              `REFRESH MATERIALIZED VIEW ${concurrent ? 'CONCURRENTLY ' : ''}${step.view}`,
             );
           } finally {
             if (step.noNestedLoops) await conn.unsafe('RESET enable_nestloop');
