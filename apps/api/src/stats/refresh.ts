@@ -481,7 +481,8 @@ async function fillAggregateTables(
  * Brings the power curve sums up to date: `pl_stats_power` (0045_power_curves.sql) until a call
  * adds fewer new matches than it may take. A call that finds a dirty patch empties it first (its
  * `patch` column is set) and then adds new matches like the others, so a patch is filled again in
- * batches; each call is one transaction. The durations are added to `views`, per step.
+ * batches; each call is one transaction. A patch found dirty again while it is being filled ends
+ * the step: the next refresh goes on. The durations are added to `views`, per step.
  */
 async function fillPowerTables(
   conn: Queryable,
@@ -509,6 +510,15 @@ async function fillPowerTables(
     }
     powered += taken;
     if (patch !== null) {
+      // Emptied a second time in this refresh: it loses counted matches while it is filled. The
+      // next refresh goes on from there, rather than this one never ending (2026-12-08, see
+      // 0047_trimmed_matches_stay_counted.sql; the disk guard no longer causes it).
+      if (repowered.includes(patch)) {
+        options.log?.('power sums: patch emptied twice in one refresh, left for the next one', {
+          patch,
+        });
+        break;
+      }
       repowered.push(patch);
       continue;
     }

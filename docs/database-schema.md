@@ -1067,8 +1067,13 @@ CREATE TABLE stats_aggregate_patches (
 `pl_stats_aggregate(max_matches)` (`aggregateBatchMatches`, 100,000 per call), one transaction per
 call. A patch is **dirty** when it has no `stats_aggregate_patches` row, or when its `matches`
 differs from its number of `stats_aggregated_matches` rows: additions raise both by the same amount
-in the same transaction, and any deletion (the disk guard, items imported again, a manual delete)
-lowers only the second. A call takes one dirty patch if there is one, deletes its rows from the
+in the same transaction, and a deletion (items imported again, a rebuild, a manual delete) lowers
+only the second. The disk guard is the exception (`0047_trimmed_matches_stay_counted.sql`): the
+matches it trims were played, so the sums keep them, and `deleteOldestMatchesOfPatch` lowers
+`matches` (here and in `stats_power_patches`) by the bookkeeping rows that go with them, in the
+same transaction: the trimmed patch stays clean and only receives its new matches. Until 0047 the
+previous patch was dirty at every refresh while the disk was low: recomputed whole here, and
+emptied again and again in the power sums, whose refresh of 2026-12-08 22:22 UTC never ended. A call takes one dirty patch if there is one, deletes its rows from the
 seven tables and from `stats_aggregated_matches`, and adds all its computed matches again (its
 count becomes their number); otherwise it adds up to `max_matches` computed matches not counted
 yet (remakes included, so that they are not "new" forever; only the bans read them, and skip
@@ -1195,8 +1200,9 @@ levels, see docs/architecture.md).
 `pl_stats_power(max_matches)` (`powerBatchMatches`, 50,000 per call; one transaction per call)
 until a call adds fewer matches than it may take, then analyzes `stats_champion_power_sums`. A
 patch is **dirty** under the rule of `pl_stats_aggregate` (no `stats_power_patches` row, or a count
-that differs from its `stats_power_matches` rows), with the same frozen-patch exclusions and the
-same `FOR KEY SHARE` locking. Unlike the aggregates, a dirty patch is not recomputed in one call: the
+that differs from its `stats_power_matches` rows; matches trimmed by the disk guard are taken out
+of the count, see above), with the same frozen-patch exclusions and the same `FOR KEY SHARE`
+locking. A patch found dirty a second time in one refresh ends the step until the next refresh. Unlike the aggregates, a dirty patch is not recomputed in one call: the
 call deletes its sums and its `stats_power_matches` rows and sets its count to 0, then adds up to
 `max_matches` computed matches not counted yet, of any live patch, like every call (remakes and
 incomplete matches are counted for nothing, so that they are not new forever). A whole live patch

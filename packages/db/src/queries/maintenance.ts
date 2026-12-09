@@ -55,6 +55,19 @@ export async function countMatches(q: Queryable): Promise<number> {
  * Deletes the `limit` oldest stored matches (by start) of `patch`; everything of a match goes
  * with it (the foreign keys cascade, incremental stats rows included). Their DONE rows stay in
  * `match_fetch_queue`, so they are not fetched again. Returns how many were deleted.
+ *
+ * The sums over matches (0037_incremental_aggregates.sql, 0045_power_curves.sql) keep what these
+ * matches brought: they were played. Their bookkeeping rows go with them, so the number of
+ * matches each patch counted (`stats_aggregate_patches`, `stats_power_patches`) is lowered by as
+ * many, in the same transaction. Otherwise the next stats refresh finds fewer counted matches
+ * than were added, takes the patch for damaged and computes it again from the matches left, and
+ * does so at every refresh while the disk guard trims. The power sums are emptied and filled
+ * again in several calls: trimmed between two of them, the patch was emptied again, and the
+ * refresh of 2026-12-08 22:22 UTC never ended (see 0047_trimmed_matches_stay_counted.sql).
+ *
+ * The locks come first, each in its own statement, so that the counts below see what a stats
+ * call in progress committed: the matches' `stats_matches` rows (a call that is adding them holds
+ * them FOR KEY SHARE; the next ones skip locked rows), then the two counters.
  */
 export async function deleteOldestMatchesOfPatch(
   q: Queryable,
@@ -62,10 +75,27 @@ export async function deleteOldestMatchesOfPatch(
   limit: number,
 ): Promise<number> {
   if (limit <= 0) return 0;
-  const res = await q`
-    DELETE FROM matches WHERE id IN (
-      SELECT id FROM matches WHERE patch = ${patch} ORDER BY started_at, id LIMIT ${limit})`;
-  return res.count;
+  return inTransaction(q, async (tx) => {
+    const ids = (
+      await tx<{ id: string }[]>`
+        SELECT id FROM matches WHERE patch = ${patch} ORDER BY started_at, id LIMIT ${limit}`
+    ).map((r) => r.id);
+    if (ids.length === 0) return 0;
+    await tx`
+      SELECT 1 FROM stats_matches WHERE match_id IN ${tx(ids)} ORDER BY match_id FOR UPDATE`;
+    await tx`SELECT 1 FROM stats_aggregate_patches WHERE patch = ${patch} FOR UPDATE`;
+    await tx`SELECT 1 FROM stats_power_patches WHERE patch = ${patch} FOR UPDATE`;
+    await tx`
+      UPDATE stats_aggregate_patches SET matches = matches - (
+        SELECT count(*) FROM stats_aggregated_matches a WHERE a.match_id IN ${tx(ids)})
+      WHERE patch = ${patch}`;
+    await tx`
+      UPDATE stats_power_patches SET matches = matches - (
+        SELECT count(*) FROM stats_power_matches a WHERE a.match_id IN ${tx(ids)})
+      WHERE patch = ${patch}`;
+    const res = await tx`DELETE FROM matches WHERE id IN ${tx(ids)}`;
+    return res.count;
+  });
 }
 
 /**

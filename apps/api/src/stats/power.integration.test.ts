@@ -2,11 +2,12 @@
  * The power curve sums (0045_power_curves.sql) against a TypeScript computation of the same
  * method from the same stored frames: after every refresh, stats_champion_power_sums must hold
  * what a full recomputation over the counted matches gives (each participant-minute rounded to
- * millionths), whatever the batches, with a dirty patch filled again and a frozen one left alone.
+ * millionths), whatever the batches, with a dirty patch filled again and a frozen one left alone;
+ * matches trimmed by the disk guard stay counted (0047_trimmed_matches_stay_counted.sql).
  * Needs DATABASE_URL_TEST; uses its own database.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDb, type Db } from '@pick-league/db';
+import { createDb, type Db, deleteOldestMatchesOfPatch } from '@pick-league/db';
 import { LEVEL_XP, levelFromXp } from '../engine/power.ts';
 import { resetApiTestDb, seedSyntheticPatch, withDatabase } from '../testing/seed.ts';
 import { refreshStats, type StatsRefreshStep } from './refresh.ts';
@@ -273,6 +274,56 @@ describe.skipIf(!URL_)('power curve sums (Postgres)', () => {
     expect(result.patchesRepowered).toEqual([]);
     expect(result.matchesPowered).toBe(5);
     expect(await storedRows(db, [PREV])).toEqual(before);
+    await expectFullRecomputation(db, [CUR]);
+  }, 120_000);
+
+  test('matches trimmed by the disk guard stay in the sums: their patch is not emptied', async () => {
+    const before = await storedRows(db, [CUR]);
+    expect(await deleteOldestMatchesOfPatch(db, CUR, 4)).toBe(4);
+    const [counts] = await db<{ counted: number; rows: number }[]>`
+      SELECT s.matches::int AS counted,
+             (SELECT count(*)::int FROM stats_power_matches a WHERE a.patch = s.patch) AS rows
+      FROM stats_power_patches s WHERE s.patch = ${CUR}`;
+    expect(counts?.rows).toBeGreaterThan(0);
+    expect(counts?.counted).toBe(counts?.rows ?? -1);
+    const result = await refreshStats(db, { force: true, views: STEPS, powerBatchMatches: 10 });
+    expect(result.patchesRepowered).toEqual([]);
+    expect(result.matchesPowered).toBe(0);
+    expect(await storedRows(db, [CUR])).toEqual(before);
+  }, 120_000);
+
+  test('a patch that loses counted matches while it is filled ends the step', async () => {
+    // Every call of pl_stats_power loses a counted match of the patch (what the disk guard did
+    // on 2026-12-08, 0047): dirty at each call, emptied each time. The refresh must end anyway.
+    await db.unsafe(`
+      CREATE FUNCTION test_lose_a_counted_match() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        DELETE FROM stats_power_matches WHERE match_id = (
+          SELECT max(match_id) FROM stats_power_matches WHERE patch = '${CUR}');
+        RETURN NULL;
+      END $$;
+      CREATE TRIGGER test_lose_a_counted_match AFTER INSERT ON stats_power_matches
+        FOR EACH STATEMENT EXECUTE FUNCTION test_lose_a_counted_match();
+      DELETE FROM stats_power_matches WHERE match_id = (
+        SELECT min(match_id) FROM stats_power_matches WHERE patch = '${CUR}')`);
+    const logged: string[] = [];
+    try {
+      const result = await refreshStats(db, {
+        force: true,
+        views: STEPS,
+        powerBatchMatches: 10,
+        log: (msg) => logged.push(msg),
+      });
+      expect(result.patchesRepowered).toEqual([CUR]);
+      expect(logged.some((m) => m.includes('emptied twice'))).toBe(true);
+    } finally {
+      await db.unsafe(`
+        DROP TRIGGER test_lose_a_counted_match ON stats_power_matches;
+        DROP FUNCTION test_lose_a_counted_match()`);
+    }
+    // Left dirty: the next refresh fills it, equal to a full recomputation over what is stored.
+    const result = await refreshStats(db, { force: true, views: STEPS, powerBatchMatches: 10 });
+    expect(result.patchesRepowered).toEqual([CUR]);
     await expectFullRecomputation(db, [CUR]);
   }, 120_000);
 });

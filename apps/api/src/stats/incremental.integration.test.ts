@@ -19,6 +19,7 @@ import { join } from 'node:path';
 import {
   createDb,
   type Db,
+  deleteOldestMatchesOfPatch,
   deleteOldPatches,
   listMigrationFiles,
   migrate,
@@ -305,7 +306,8 @@ describe.skipIf(!URL_)('incremental stats tables vs a full recomputation (Postgr
     expect(result.patchesReaggregated).toEqual([]);
   }, 120_000);
 
-  test('matches deleted between two refreshes (the disk guard) recompute that patch only', async () => {
+  test('counted matches deleted between two refreshes recompute that patch only', async () => {
+    // Not the disk guard: it takes its matches out of the counts (the last test below).
     await both(
       (target) => target`
         DELETE FROM matches WHERE id IN (
@@ -550,4 +552,29 @@ describe.skipIf(!URL_)('incremental stats tables vs a full recomputation (Postgr
     const sql = await Bun.file(migration?.path ?? '').text();
     expect(sql).toContain(`pg_advisory_xact_lock(${STATS_REFRESH_LOCK_KEY})`);
   });
+
+  // Last: from here on the aggregates count matches that the reference no longer has.
+  test('matches trimmed by the disk guard stay in the aggregates: nothing is computed again', async () => {
+    const sums = async () =>
+      (
+        await db<{ checksum: string }[]>`
+          SELECT ((SELECT coalesce(sum(hashtextextended(t::text, 0)), 0) FROM stats_champion_vs t
+                   WHERE t.patch = '15.22')
+                + (SELECT coalesce(sum(hashtextextended(t::text, 0)), 0) FROM stats_choice_sums t
+                   WHERE t.patch = '15.22'))::text AS checksum`
+      )[0]?.checksum;
+    const before = await sums();
+    expect(before).not.toBe('0');
+    expect(await deleteOldestMatchesOfPatch(db, '15.22', 5)).toBe(5);
+    const [counts] = await db<{ counted: number; rows: number }[]>`
+      SELECT s.matches::int AS counted,
+             (SELECT count(*)::int FROM stats_aggregated_matches a WHERE a.patch = s.patch) AS rows
+      FROM stats_aggregate_patches s WHERE s.patch = '15.22'`;
+    expect(counts?.rows).toBeGreaterThan(0);
+    expect(counts?.counted).toBe(counts?.rows ?? -1);
+    const result = await refreshStats(db, { force: true });
+    expect(result.patchesReaggregated).toEqual([]);
+    expect(result.matchesAggregated).toBe(0);
+    expect(await sums()).toBe(before);
+  }, 120_000);
 });
