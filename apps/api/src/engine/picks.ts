@@ -13,6 +13,14 @@
  * term), then the current and previous patches are blended, the previous one as a prior worth a
  * capped number of games (`previousPatchPrior`): a champion buffed on the new patch must not see
  * its mostly-previous-patch matchups compared with its new, higher win rate.
+ *
+ * With a draft pair model (`PicksData.model`), a candidate's score is the model's contribution of
+ * the candidate to its team's logit × 0.25 (`candidateModelTerms`: own strength and its pair with
+ * each known ally and enemy, the side unknown), plus the player's terms (mastery, experience) as
+ * before. Each reason keeps its kind, label shape, games and confidence weight from the statistics
+ * (still loaded for that), its delta being the model's term; composition traits no longer score
+ * and are left out. A candidate the model does not know (new on the patch) keeps the statistics'
+ * own strength as its base term, its pairs 0.
  */
 import {
   type CompTrait,
@@ -56,6 +64,12 @@ import {
   sumStats,
   winRate,
 } from './math.ts';
+import {
+  candidateModelTerms,
+  type DraftModel,
+  LOGIT_TO_PROBABILITY,
+  modelScoring,
+} from './model-scoring.ts';
 import { assignRoles, type RoleGuess, rolePlayRates } from './roles.ts';
 import { championBaseline, rowsByPatchAndChampion } from './tierlist.ts';
 import { compProfile, compTraits } from './traits.ts';
@@ -109,6 +123,12 @@ export interface PicksData {
    */
   experience?: readonly ExperienceRow[];
   names: NameLookup;
+  /**
+   * The draft pair model of the patch (or an earlier patch's): when given, it scores the
+   * candidates (`compTraits`, `championTraits` and `thresholds` are then unused); absent or null,
+   * the statistics do.
+   */
+  model?: DraftModel | null;
 }
 
 const W = ENGINE_CONFIG.picks.weights;
@@ -196,11 +216,15 @@ export function recommendPicks(req: PicksRequest, data: PicksData): PicksRespons
   const laneOpponent =
     enemyRoles.find((e) => e.role === role) ??
     enemyRoles.find((e) => LANE_ROLES[role].includes(e.role));
-  const enemyTraits = sideTraits(knownEnemies, data);
-  const allyTraits = sideTraits(
-    knownAllies.map((a) => a.championId),
-    data,
-  );
+  const model = data.model ?? null;
+  // Composition traits only score with the statistics (the model measured without them).
+  const enemyTraits = model ? [] : sideTraits(knownEnemies, data);
+  const allyTraits = model
+    ? []
+    : sideTraits(
+        knownAllies.map((a) => a.championId),
+        data,
+      );
 
   // Indexes
   const roleRow = new Map<string, RoleStatRow>();
@@ -304,23 +328,32 @@ export function recommendPicks(req: PicksRequest, data: PicksData): PicksRespons
       return { value: winRate(stats) - winRate(own) - usual(), games: stats.games };
     };
 
-    // Base: own strength vs the role average.
+    // The model's terms (logit), null when the model does not know the candidate.
+    const terms = model
+      ? candidateModelTerms(model.model, role, championId, allyRoles, enemyRoles)
+      : null;
+    /** A model term in the response's unit (0 for a candidate unknown to the model). */
+    const modelValue = (logit: number | undefined) => (logit ?? 0) * LOGIT_TO_PROBABILITY;
+
+    // Base: own strength vs the role average. With the model: its own-strength term, except for a
+    // candidate it does not know (new on the patch), which keeps the statistics' strength.
     const baseDelta = shrink(b.delta, b.games, K.base);
+    const baseValue = terms ? modelValue(terms.own) : null;
     components.push({
       reason: {
         kind: 'base',
         label: `${formatRate(b.winRate)} win rate as ${ROLE_LABELS[role]} (${formatGames(ownGames)})`,
-        delta: round(baseDelta),
+        delta: round(baseValue ?? baseDelta),
         games: ownGames,
       },
-      contribution: W.base * baseDelta,
+      contribution: baseValue ?? W.base * baseDelta,
       weight: W.base,
       confidence: sampleConfidence(b.games, CK.base),
       order: 0,
     });
 
     // Enemies: lane opponent(s) first, others pairwise.
-    for (const enemy of enemyRoles) {
+    for (const [enemyIndex, enemy] of enemyRoles.entries()) {
       const lane = LANE_ROLES[role];
       const isLane = enemy.role === role;
       const isLaneSecondary = !isLane && lane.includes(enemy.role);
@@ -342,18 +375,21 @@ export function recommendPicks(req: PicksRequest, data: PicksData): PicksRespons
       const shrunk = shrink(blend.value, blend.games, k);
       const games = shownGames(blend.games);
       const where = describeEnemyRole(enemy, isLane || isLaneSecondary);
+      const value = model ? modelValue(terms?.enemies[enemyIndex]) : null;
       components.push({
         reason: {
           kind: 'matchup',
           label:
-            blend.games > 0
-              ? `${formatDelta(shrunk)} vs ${names.champion(enemy.championId)} compared with other ${ROLE_PLURALS[role]} (${where}, ${formatGames(games)})`
-              : `No games vs ${names.champion(enemy.championId)} yet (${where})`,
-          delta: round(shrunk),
+            value !== null
+              ? `${formatDelta(value)} vs ${names.champion(enemy.championId)} compared with other ${ROLE_PLURALS[role]} (${where}, ${blend.games > 0 ? formatGames(games) : 'no games together yet'})`
+              : blend.games > 0
+                ? `${formatDelta(shrunk)} vs ${names.champion(enemy.championId)} compared with other ${ROLE_PLURALS[role]} (${where}, ${formatGames(games)})`
+                : `No games vs ${names.champion(enemy.championId)} yet (${where})`,
+          delta: round(value ?? shrunk),
           games,
           championIds: [enemy.championId],
         },
-        contribution: weight * shrunk,
+        contribution: value ?? weight * shrunk,
         weight,
         confidence: sampleConfidence(blend.games, isLane || isLaneSecondary ? CK.matchup : CK.pair),
         order: isLane ? 0 : isLaneSecondary ? 1 : 2,
@@ -388,7 +424,7 @@ export function recommendPicks(req: PicksRequest, data: PicksData): PicksRespons
     }
 
     // Allies: duo partner(s), then others pairwise.
-    for (const ally of allyRoles) {
+    for (const [allyIndex, ally] of allyRoles.entries()) {
       const isDuo = DUO_ROLES[role].includes(ally.role);
       const weight = (isDuo ? W.duo : W.otherAlly) * (0.5 + 0.5 * ally.probability);
       const rowsOn = (p: PatchId) => withIndex.get(`${p}|${championId}|${ally.championId}`) ?? [];
@@ -405,18 +441,21 @@ export function recommendPicks(req: PicksRequest, data: PicksData): PicksRespons
       const shrunk = shrink(blend.value, blend.games, isDuo ? K.duo : K.otherAlly);
       const games = shownGames(blend.games);
       const where = isDuo ? `${duoLabel(role, ally.role)} duo` : ROLE_LABELS[ally.role];
+      const value = model ? modelValue(terms?.allies[allyIndex]) : null;
       components.push({
         reason: {
           kind: isDuo ? 'duo' : 'with_comp',
           label:
-            blend.games > 0
-              ? `${formatDelta(shrunk)} with ${names.champion(ally.championId)} compared with other ${ROLE_PLURALS[role]} (${where}, ${formatGames(games)})`
-              : `No games with ${names.champion(ally.championId)} yet (${where})`,
-          delta: round(shrunk),
+            value !== null
+              ? `${formatDelta(value)} with ${names.champion(ally.championId)} compared with other ${ROLE_PLURALS[role]} (${where}, ${blend.games > 0 ? formatGames(games) : 'no games together yet'})`
+              : blend.games > 0
+                ? `${formatDelta(shrunk)} with ${names.champion(ally.championId)} compared with other ${ROLE_PLURALS[role]} (${where}, ${formatGames(games)})`
+                : `No games with ${names.champion(ally.championId)} yet (${where})`,
+          delta: round(value ?? shrunk),
           games,
           championIds: [ally.championId],
         },
-        contribution: weight * shrunk,
+        contribution: value ?? weight * shrunk,
         weight,
         confidence: sampleConfidence(blend.games, isDuo ? CK.duo : CK.pair),
         order: isDuo ? 0 : 5,
@@ -495,6 +534,8 @@ export function recommendPicks(req: PicksRequest, data: PicksData): PicksRespons
     const reasons = components
       .filter(
         (c) =>
+          // With the model every term is shown (no trait reason left): they sum to the score.
+          model !== null ||
           c.reason.kind === 'matchup' ||
           c.reason.kind === 'lane_phase' ||
           c.reason.kind === 'duo' ||
@@ -547,6 +588,7 @@ export function recommendPicks(req: PicksRequest, data: PicksData): PicksRespons
       ...(req.includeChampionIds ?? []),
     ]),
     ...(pinned ? { pinned } : {}),
+    ...(model ? { scoring: modelScoring(model) } : {}),
   };
 }
 

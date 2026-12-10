@@ -2,7 +2,7 @@
  * The draft pair model (docs/architecture.md, Engine, Draft pair model): a low-rank pair model of
  * P(blue wins) from the draft, fitted in TypeScript (`train.ts`), stored as float32
  * (`serialize.ts`, table `draft_models`), read through its additive decomposition
- * (`decompose.ts`). Not used for scoring yet.
+ * (`decompose.ts`), which scores picks and drafts (`engine/model-scoring.ts`).
  */
 export {
   averageDecompositions,

@@ -13,6 +13,12 @@
  * count as average. The weights come from a held-out fit (see `ENGINE_CONFIG.draft`). The side
  * edge is the side's win rate on the current patch with the previous one as a capped prior, on
  * the match's platform when the request names it (`sideEdge`).
+ *
+ * With a draft pair model (`DraftData.model`) every one of those terms is replaced by the model's:
+ * P(allies win) = σ(the allies' logit of the known champions, `draftModelTerms`), each reason one
+ * of its terms × 0.25 (the statistics still give the reasons' win rates and games). A champion the
+ * model does not know (new on the patch) keeps the statistics' strength term (converted to logit).
+ * The engine adds no player term to a draft, so there is nothing else to keep.
  */
 import type {
   DraftEvaluationResponse,
@@ -42,6 +48,14 @@ import {
   sumStats,
   winRate,
 } from './math.ts';
+import {
+  type DraftModel,
+  draftModelTerms,
+  LOGIT_TO_PROBABILITY,
+  modelKnows,
+  modelScoring,
+  usableRole,
+} from './model-scoring.ts';
 import { assignRoles, type RoleGuess, rolePlayRates } from './roles.ts';
 import { championBaseline, rowsByPatchAndChampion } from './tierlist.ts';
 import type {
@@ -84,6 +98,11 @@ export interface DraftData {
    * late profile (`gameLength`). It explains and never changes the probability.
    */
   gameLength?: readonly GameLengthRow[];
+  /**
+   * The draft pair model of the patch (or an earlier patch's): when given, it produces the win
+   * probability and the reasons; absent or null, the statistics do.
+   */
+  model?: DraftModel | null;
 }
 
 const D = ENGINE_CONFIG.draft;
@@ -146,6 +165,18 @@ export function evaluateDraft(
   data: DraftData,
   roles: DraftRoles = draftRoles(req, data.roleStats),
 ): DraftEvaluationResponse {
+  return scoreDraft(req, data, roles).response;
+}
+
+/**
+ * `evaluateDraft` with the allies' logit before σ, rounding and clamping when the draft model
+ * scored it (null with the statistics): what `scripts/score-draft-model.ts` measures.
+ */
+export function scoreDraft(
+  req: DraftRequest,
+  data: DraftData,
+  roles: DraftRoles = draftRoles(req, data.roleStats),
+): { response: DraftEvaluationResponse; logit: number | null } {
   const names = data.names;
   const roleRow = new Map<string, RoleStatRow>();
   for (const r of data.roleStats) roleRow.set(`${r.patch}|${r.championId}|${r.position}`, r);
@@ -264,6 +295,127 @@ export function evaluateDraft(
     return { delta: shrink(blend.value, blend.games, k), games: shownGames(blend.games) };
   };
 
+  const respond = (
+    probability: number,
+    reasons: Reason[],
+    logit: number | null,
+  ): { response: DraftEvaluationResponse; logit: number | null } => {
+    const shown = reasons
+      .filter(
+        (r) => r.kind === 'base' || r.kind === 'side' || Math.abs(r.delta) >= D.minReasonDelta,
+      )
+      .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
+      .slice(0, D.maxReasons);
+    return {
+      logit,
+      response: {
+        patch: data.currentPatch,
+        patchesUsed,
+        winProbability: round(probability, 4),
+        reasons: shown,
+        damage: {
+          allies: teamDamage(allies, data),
+          enemies: teamDamage(enemies, data),
+        },
+        ...(data.gameLength ? { gameLength: draftGameLength(data.gameLength, roles) } : {}),
+        roles: {
+          allies: roles.allies.map(draftRole),
+          enemies: roles.enemies.map(draftRole),
+        },
+        ...(data.model ? { scoring: modelScoring(data.model) } : {}),
+      },
+    };
+  };
+
+  const name = (d: Drafted) => names.champion(d.championId);
+  const where = (d: Drafted) => `${d.known ? '' : 'likely '}${ROLE_LABELS[d.role]}`;
+  const clamp = (p: number) => Math.min(D.maxProbability, Math.max(D.minProbability, p));
+
+  if (data.model) {
+    // The draft pair model: its terms replace every statistic below (side, strengths, pairs).
+    const model = data.model.model;
+    const modelReasons: Reason[] = [];
+    let logit = 0;
+    const addTerm = (value: number, reason: Omit<Reason, 'delta'>) => {
+      logit += value;
+      modelReasons.push({ ...reason, delta: round(value * LOGIT_TO_PROBABILITY) });
+    };
+    const find = (team: readonly Drafted[], championId: number) =>
+      team.find((d) => d.championId === championId) as Drafted;
+    const points = (value: number) => formatDelta(value * LOGIT_TO_PROBABILITY);
+    for (const t of draftModelTerms(
+      model,
+      roles.allies,
+      roles.enemies,
+      req.side,
+      req.platform ?? null,
+    )) {
+      if (t.kind === 'side') {
+        const on = req.platform ? `${req.platform} matches` : 'every platform';
+        addTerm(t.value, {
+          kind: 'side',
+          label: `${points(t.value)} ${req.side === 'blue' ? 'Blue' : 'Red'} side (draft model of ${data.model.patch}, ${on})`,
+          games: data.model.games,
+        });
+      } else if (t.kind === 'own') {
+        const enemy = t.team === 'enemies';
+        const d = find(enemy ? enemies : allies, t.championId);
+        addTerm(t.value, {
+          kind: 'base',
+          label:
+            d.games > 0
+              ? `${points(t.value)} ${enemy ? 'enemy ' : ''}${name(d)}: ${formatRate(d.winRate)} win rate as ${where(d)} (${formatGames(d.listedGames)})`
+              : `${points(t.value)} ${enemy ? 'enemy ' : ''}${name(d)} as ${where(d)} (no games yet)`,
+          games: d.listedGames,
+          championIds: [d.championId],
+        });
+      } else if (t.kind === 'versus') {
+        const a = find(allies, t.championIds[0]);
+        const e = find(enemies, t.championIds[1]);
+        const games = Math.max(pair(a, e, true).games, pair(e, a, true).games);
+        const lane =
+          a.role === e.role ? 'lane' : LANE_ROLES[a.role].includes(e.role) ? 'bot lane' : null;
+        addTerm(t.value, {
+          kind: 'matchup',
+          label: `${points(t.value)} ${name(a)} vs ${name(e)} (${lane ? `${lane}, ` : ''}${formatGames(games)})`,
+          games,
+          championIds: [a.championId, e.championId],
+        });
+      } else {
+        const enemy = t.team === 'enemies';
+        const team = enemy ? enemies : allies;
+        const x = find(team, t.championIds[0]);
+        const y = find(team, t.championIds[1]);
+        const games = Math.max(pair(x, y, false).games, pair(y, x, false).games);
+        const duo = DUO_ROLES[x.role].includes(y.role);
+        addTerm(t.value, {
+          kind: duo ? 'duo' : 'with_comp',
+          label: `${points(t.value)} ${enemy ? 'enemy ' : ''}${name(x)} + ${name(y)} (${duo ? 'duo, ' : ''}${formatGames(games)})`,
+          games,
+          championIds: [x.championId, y.championId],
+        });
+      }
+    }
+    // A champion new on the patch (no key in the model): the statistics' strength, as in the
+    // engine below, converted to logit; its pairs stay 0 (the model knows none of them).
+    for (const [team, sign] of [
+      [allies, 1],
+      [enemies, -1],
+    ] as const) {
+      for (const d of team) {
+        if (modelKnows(model, d.championId) || !usableRole(d) || d.games === 0) continue;
+        const strength = sign * D.baseWeight * d.factor * shrink(d.delta, d.games, K.base);
+        addTerm(strength / LOGIT_TO_PROBABILITY, {
+          kind: 'base',
+          label: `${formatDelta(strength)} ${sign < 0 ? 'enemy ' : ''}${name(d)}: ${formatRate(d.winRate)} win rate as ${where(d)} (${formatGames(d.listedGames)}, not in the draft model)`,
+          games: d.listedGames,
+          championIds: [d.championId],
+        });
+      }
+    }
+    return respond(clamp(1 / (1 + Math.exp(-logit))), modelReasons, logit);
+  }
+
   const reasons: Reason[] = [];
   let edge = 0;
   const add = (delta: number, reason: Omit<Reason, 'delta'> & { label: string }) => {
@@ -288,8 +440,6 @@ export function evaluateDraft(
   }
 
   // Each champion's own strength.
-  const name = (d: Drafted) => names.champion(d.championId);
-  const where = (d: Drafted) => `${d.known ? '' : 'likely '}${ROLE_LABELS[d.role]}`;
   for (const [team, sign] of [
     [allies, 1],
     [enemies, -1],
@@ -350,27 +500,7 @@ export function evaluateDraft(
     }
   }
 
-  const probability = Math.min(D.maxProbability, Math.max(D.minProbability, 0.5 + edge));
-  const shown = reasons
-    .filter((r) => r.kind === 'base' || r.kind === 'side' || Math.abs(r.delta) >= D.minReasonDelta)
-    .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
-    .slice(0, D.maxReasons);
-
-  return {
-    patch: data.currentPatch,
-    patchesUsed,
-    winProbability: round(probability, 4),
-    reasons: shown,
-    damage: {
-      allies: teamDamage(allies, data),
-      enemies: teamDamage(enemies, data),
-    },
-    ...(data.gameLength ? { gameLength: draftGameLength(data.gameLength, roles) } : {}),
-    roles: {
-      allies: roles.allies.map(draftRole),
-      enemies: roles.enemies.map(draftRole),
-    },
-  };
+  return respond(clamp(0.5 + edge), reasons, null);
 }
 
 const draftRole = ({ championId, role, known }: RoleGuess): DraftRole => ({

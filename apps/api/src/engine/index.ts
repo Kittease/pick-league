@@ -8,6 +8,7 @@ export {
   evaluateDraft,
   type PairKey,
   type SideRow,
+  scoreDraft,
   teamDamage,
 } from './draft.ts';
 export {
@@ -34,6 +35,15 @@ export {
   masteryReason,
 } from './mastery.ts';
 export * from './math.ts';
+export {
+  type CandidateModelTerms,
+  candidateModelTerms,
+  type DraftModel,
+  draftModelTerms,
+  LOGIT_TO_PROBABILITY,
+  type ModelTerm,
+  modelScoring,
+} from './model-scoring.ts';
 export { type PicksData, recommendPicks, sideTraits } from './picks.ts';
 export {
   championPower,
