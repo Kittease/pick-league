@@ -174,6 +174,23 @@ export interface PowerRow {
 }
 
 /**
+ * stats_item_wpa_sums (0048_item_wpa_sums.sql), for one champion + role: the purchases of an item
+ * at a build stage and the sum of their residuals (buyer won ? 1 : 0, minus the buyer's team win
+ * probability at the purchase from the champion-blind model), in millionths. `kind` 'item' = a
+ * completed non-boots item, `stage` = completed non-boots items before it (0..4); 'boots' = the
+ * first finished boots, `stage` = completed non-boots items before them, capped at 4.
+ */
+export interface ItemWpaRow {
+  patch: PatchId;
+  kind: 'item' | 'boots';
+  stage: number;
+  itemId: number;
+  purchases: number;
+  /** Σ (won − p), millionths. */
+  resSum: number;
+}
+
+/**
  * stats_item_swaps (0022_item_swaps.sql), for one champion + role: participants who sold a
  * completed item at full build and bought another one in its place, per patch.
  */

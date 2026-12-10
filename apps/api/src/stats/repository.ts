@@ -29,6 +29,7 @@ import type {
   GameLengthRow,
   ItemInfo,
   ItemSwapRow,
+  ItemWpaRow,
   LanePhaseRow,
   MasteryRow,
   NameLookup,
@@ -631,6 +632,46 @@ export async function loadItemSwaps(
     games: r.games,
     minuteSum: r.minute_sum,
   }));
+}
+
+/**
+ * Item win-probability-added sums of champion + role (stats_item_wpa_sums, 0048) on `patches`:
+ * every item and boots row of every stage, whatever its popularity (per-stage baselines are sums
+ * over the items).
+ */
+export async function loadItemWpa(
+  q: Queryable,
+  patches: PatchId[],
+  position: Position,
+  championId: number,
+): Promise<ItemWpaRow[]> {
+  if (!isStoredChampionId(championId) || patches.length === 0) return [];
+  const rows = await q<
+    {
+      patch: string;
+      kind: string;
+      stage: number;
+      item_id: number;
+      purchases: number;
+      res_sum: string;
+    }[]
+  >`
+    SELECT patch, kind, stage, item_id, purchases, res_sum FROM stats_item_wpa_sums
+    WHERE patch IN ${q(patches)} AND position = ${position} AND champion_id = ${championId}`;
+  return rows.flatMap((r) =>
+    r.kind === 'item' || r.kind === 'boots'
+      ? [
+          {
+            patch: r.patch,
+            kind: r.kind,
+            stage: r.stage,
+            itemId: r.item_id,
+            purchases: r.purchases,
+            resSum: Number(r.res_sum),
+          },
+        ]
+      : [],
+  );
 }
 
 export async function loadItems(q: Queryable, patch: PatchId): Promise<Map<number, ItemInfo>> {
