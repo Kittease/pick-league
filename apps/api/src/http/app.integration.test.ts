@@ -522,7 +522,7 @@ describe.skipIf(!API_TEST_DATABASE_URL)('API endpoints (Postgres)', () => {
     for (const c of body.candidates) expect([412, 117, 40]).toContain(c.championId);
   });
 
-  test('build: full build with reasons; keystone adapts to the planted rune matchup', async () => {
+  test('build: full build with reasons; the lane opponent gives the runes no reason', async () => {
     const res = await post('/recommendations/build', {
       championId: PLANTED.runeMatchup.championId,
       role: 'UTILITY',
@@ -538,8 +538,8 @@ describe.skipIf(!API_TEST_DATABASE_URL)('API endpoints (Postgres)', () => {
     expect(b.games).toBeGreaterThan(200);
     expect(b.runes.runeIds[0]).toBe(PLANTED.runeMatchup.keystone);
     expect(b.runes.selectedPerkIds).toHaveLength(9);
-    const matchup = b.runes.reasons.find((r) => r.kind === 'matchup');
-    expect(matchup?.delta).toBeGreaterThan(0);
+    // Runes are scored on every game: the planted matchup neither picks nor explains them.
+    expect(b.runes.reasons.some((r) => r.kind === 'matchup')).toBe(false);
     expect(b.summonerSpells.spellIds[0]).toBe(4);
     expect(b.skillOrder.firstLevels).toHaveLength(3);
     expect(b.skillOrder.maxOrder).toHaveLength(3);
