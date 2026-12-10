@@ -835,8 +835,9 @@ objects:
 - **Incremental aggregate tables** (`0037_incremental_aggregates.sql`): the seven served aggregates
   that are plain sums of what each match brings (matchups, allies, choices, choice matchups and
   duos, lane phase, bans). The refresh adds the new matches' share to them; a patch that lost
-  matches is recomputed whole. The power curve sums (`0045_power_curves.sql`) work the same way,
-  with their own bookkeeping.
+  matches is recomputed whole. The power curve sums (`0045_power_curves.sql`) and the item win
+  probability added sums (`0048_item_wpa_sums.sql`) work the same way, each with its own
+  bookkeeping.
 - **Materialized views**: the other aggregates the API serves (the `GROUP BY`s) and the few
   intermediates that depend on a whole patch. Recomputed by every refresh from the incremental
   tables (and from `participants` / `matches` for the simplest ones): served views have a unique
@@ -1070,7 +1071,7 @@ differs from its number of `stats_aggregated_matches` rows: additions raise both
 in the same transaction, and a deletion (items imported again, a rebuild, a manual delete) lowers
 only the second. The disk guard is the exception (`0047_trimmed_matches_stay_counted.sql`): the
 matches it trims were played, so the sums keep them, and `deleteOldestMatchesOfPatch` lowers
-`matches` (here and in `stats_power_patches`) by the bookkeeping rows that go with them, in the
+`matches` (here, in `stats_power_patches` and in `stats_item_wpa_patches`) by the bookkeeping rows that go with them, in the
 same transaction: the trimmed patch stays clean and only receives its new matches. Until 0047 the
 previous patch was dirty at every refresh while the disk was low: recomputed whole here, and
 emptied again and again in the power sums, whose refresh of 2026-12-08 22:22 UTC never ended. A call takes one dirty patch if there is one, deletes its rows from the
@@ -1126,7 +1127,7 @@ them.
 - **The aggregate tables** of 0037 are not copied: `pl_stats_aggregate` skips frozen patches (never
   dirty, no new match added), and `pl_stats_fill` no longer computes their matches, so they keep the
   rows they had at the freeze once the matches are deleted. Same for the power curve sums of 0045
-  (`pl_stats_power`).
+  (`pl_stats_power`) and the item WPA sums of 0048 (`pl_stats_item_wpa`).
 - **The experience curve** reads across patches: a game's 14-day window reaches into the previous
   patch. `stats_experience_history (patch, puuid, champion_id, started_at)` (`patch` references
   `patches` ON DELETE CASCADE, no link to `players`) holds the frozen patch's non-remake games with a
@@ -1217,7 +1218,78 @@ refills included), `patchesRepowered` (patches emptied to be added again) and th
 
 **Refit.** A migration that replaces the rows of `stats_wp_model` empties `stats_power_patches` in
 the same transaction: every live patch is then dirty and filled again by the next refresh. Frozen
-patches keep their sums (their raw matches are gone).
+patches keep their sums (their raw matches are gone). It must empty `stats_item_wpa_patches`
+too (below): its residuals come from the same model.
+
+### Item win probability added (`0048_item_wpa_sums.sql`)
+
+The sums behind the item scores of the build recommendations (docs/architecture.md, Engine, item
+win probability added): for each completed item a champion+role buys, how much more often the
+buyer's team won than the champion-blind model of `stats_wp_model` gave it when the item was
+bought.
+
+```sql
+CREATE TABLE stats_item_wpa_sums (
+  patch       text     NOT NULL REFERENCES patches ON DELETE CASCADE,
+  position    text     NOT NULL,
+  champion_id integer  NOT NULL,
+  kind        text     NOT NULL,   -- 'item' | 'boots'
+  stage       smallint NOT NULL,   -- 0..4, see below
+  item_id     integer  NOT NULL,
+  purchases   integer  NOT NULL,
+  res_sum     bigint   NOT NULL,   -- Σ (buyer won ? 1 : 0) − p, millionths
+  PRIMARY KEY (patch, position, champion_id, kind, stage, item_id)
+) WITH (fillfactor = 80);          -- one champion+role is read through the primary key
+
+-- Bookkeeping, as stats_power_matches / stats_power_patches.
+CREATE TABLE stats_item_wpa_matches (
+  match_id text PRIMARY KEY REFERENCES stats_matches ON DELETE CASCADE,
+  patch    text NOT NULL                     -- index (patch)
+);
+CREATE TABLE stats_item_wpa_patches (
+  patch   text PRIMARY KEY REFERENCES patches ON DELETE CASCADE,
+  matches integer NOT NULL
+);
+```
+
+**Purchases.** Those of the participant's build in `stats_participants`, so that the two never
+disagree (same item flags of the patch, same undo rule): kind `item` = each of the first five
+completed non-boots items (`core[1:5]`), `stage` = its place in that list (the distinct such items
+completed before it, 0..4; a sixth one is not kept); kind `boots` = the first finished boots
+(`boots`), `stage` = `least(boots_pos, 4)`. The time t of a purchase is that of the item's first
+purchase not taken back by an undo (`pl_undone_purchases`), the event the build replay kept: a
+purchase undone and bought again later counts at the later one, an item sold and bought again
+counts once, at the first. Every purchase counts, whatever the item's popularity: the engine
+derives per-stage baselines by summing over the items.
+
+**Residual.** f = min(floor(t / 60,000 ms), frames − 2), at least 0 (frames = the match's most
+per-minute frames; the last one is the partial minute of the end and is never used, nor any later
+frame, and nothing is interpolated). g and x = the blue − red team gold and XP at frame f
+(`gold_by_minute[f + 1]`, `xp_by_minute[f + 1]`) in thousands; z = the row `least(f, 35)` of
+`stats_wp_model` as in `pl_stats_power` (intercept + gold·g + xp·x + gold3·g³/100 + xp3·x³/100);
+p = 1 / (1 + e^−z) for team 100, its complement for team 200; r = (won ? 1 : 0) − p, added as
+`round(r × 1e6)`. Exact integer sums: any batching equals a full recomputation. Counted matches
+are those of the power curves (not a remake, ten participants in ten distinct (team, position)
+slots).
+
+**How a refresh fills it.** Right after `pl_stats_power`, the refresh calls
+`pl_stats_item_wpa(max_matches)` (`itemWpaBatchMatches`, 50,000 per call; one transaction per call)
+under exactly the rules of `pl_stats_power`: dirty patches (no row, or a count that differs from
+its `stats_item_wpa_matches` rows; the disk guard lowers the count with the matches it trims) are
+emptied and their matches added again as new ones, in batches; frozen patches are never touched;
+the listed matches are locked `FOR KEY SHARE … SKIP LOCKED`; a patch emptied twice in one refresh
+ends the step. A call lists the matches, reads their participants once for the frames, their
+`stats_participants` and `participant_events` rows for the purchases, their participants again
+for the gold and XP of the frames needed (one index lookup per match), and adds one row per cell
+(`INSERT … ON CONFLICT DO UPDATE SET purchases = purchases + …`). The `stats refreshed` log line has
+`matchesItemWpa` (matches added, refills included), `patchesItemWpaRefilled` and the durations of
+`stats_item_wpa_matches` (listing and computing) and `stats_item_wpa_sums` (adding, and the
+analyze). Measured read-only on production (16.23, 2026-12-10, while a refresh ran): 2,000 sampled
+matches in 2.7 s with a warm cache (~750 matches/s), 20,000 in 55–63 s cold (310–360 matches/s,
+participants read from disk), so ~1 h for the 1.19M matches of 16.23 (24 calls of 2–3 min).
+Checked against the study's own replay on 261 matches of 16.23 (9,191 purchases): same purchases,
+same stages, same frames but for games over 41 minutes (the study's export stopped at frame 40),
+residuals within 0.0024 on average (its XP encoding and float16 storage).
 
 ### Materialized views
 
