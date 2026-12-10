@@ -646,6 +646,7 @@ describe.skipIf(!TEST_DATABASE_URL)('storage migrations on a populated database'
     ).toEqual(
       [
         'stats_aggregated_matches',
+        'stats_item_wpa_matches',
         'stats_lanes',
         'stats_participant_swaps',
         'stats_participants',
