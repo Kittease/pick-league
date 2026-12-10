@@ -1,8 +1,9 @@
-import type { PickCandidate, PicksResponse, PowerCurve } from '@pick-league/shared';
+import type { PickCandidate, PicksResponse, PickTier, PowerCurve } from '@pick-league/shared';
 import { ConfidencePips } from '@pick-league/ui/components/confidence-pips';
 import { ConfidenceFilter } from '@pick-league/ui/components/filter-select';
 import { ChampionIcon } from '@pick-league/ui/components/game-icon';
 import { Notice } from '@pick-league/ui/components/notice';
+import { PickTierBadge, PickTierHeader } from '@pick-league/ui/components/pick-tiers';
 import { PowerCurveChart } from '@pick-league/ui/components/power-curve-chart';
 import {
   DeltaText,
@@ -27,11 +28,20 @@ import {
   percent,
   ROLE_LABEL,
 } from '@pick-league/ui/lib/format';
+import {
+  belowBestText,
+  bestScore,
+  candidateTier,
+  groupByTier,
+  PICK_TIERS_HINT,
+  pinnedStanding,
+} from '@pick-league/ui/lib/pick-tiers';
 import { bandsText, candidateFits, duoHint } from '@pick-league/ui/lib/power';
 import { cn } from '@pick-league/ui/lib/utils';
 import { HammerIcon, Link2Icon } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import type { AppState } from '../../../core/app-state.ts';
+import { isMyChampion } from '../../../core/my-champions.ts';
 import type { StaticLookup } from '../hooks/use-app';
 import { DuoLane } from './duo-lane';
 
@@ -45,8 +55,15 @@ interface Duo {
 
 const STYLE_TAG = { early: 'Early', late: 'Scales' } as const;
 
+/** A section of the list: the user's champions, or the other picks (no title when alone). */
+interface PicksSection {
+  title: string | null;
+  note: string | null;
+  candidates: PickCandidate[];
+}
+
 function CandidateRow({
-  rank,
+  tier,
   candidate,
   lookup,
   mastery,
@@ -55,7 +72,7 @@ function CandidateRow({
   duo,
   mine,
 }: {
-  rank: number;
+  tier: PickTier;
   /** The user's own champion (hovered or locked): marked, and kept whatever the filter. */
   mine: boolean;
   candidate: PickCandidate;
@@ -78,8 +95,8 @@ function CandidateRow({
         mine && 'border-l-2 border-l-primary bg-primary/5',
       )}
     >
-      <AccordionTrigger className="grid w-full grid-cols-[22px_44px_1fr_64px_80px_60px_16px] items-center gap-3 border-0 px-3 py-2 font-normal hover:bg-accent/60 hover:no-underline focus-visible:ring-0 focus-visible:outline-1 focus-visible:outline-ring">
-        <span className="num text-[11px] text-muted-foreground">{rank}</span>
+      <AccordionTrigger className="grid w-full grid-cols-[44px_1fr_64px_80px_60px_16px] items-center gap-3 border-0 px-3 py-2 font-normal hover:bg-accent/60 hover:no-underline focus-visible:ring-0 focus-visible:outline-1 focus-visible:outline-ring">
+        <span className="sr-only">Tier {tier}</span>
         <ChampionIcon
           src={champ?.iconUrl}
           name={name}
@@ -127,7 +144,7 @@ function CandidateRow({
         </span>
       </AccordionTrigger>
       <AccordionContent className="pt-0 pb-0">
-        <div className="flex flex-col gap-3 pr-3 pb-3 pl-[81px]">
+        <div className="flex flex-col gap-3 pr-3 pb-3 pl-[68px]">
           {power && (
             <PowerCurveChart
               curve={power}
@@ -167,28 +184,39 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
   const previewId = state.buildTarget?.preview ? state.buildTarget.championId : null;
   const [minConfidence] = useMinConfidence();
   const pinned = data?.pinned ?? null;
-  // Each keeps its rank in the API's order: hidden candidates leave gaps in the numbers. The
-  // user's own champion keeps its rank among every candidate (it may come past the limit) and
-  // shows whatever the confidence filter.
-  const shown = useMemo(
-    () =>
-      (data?.candidates ?? [])
-        .map((candidate, i) => ({
-          candidate,
-          rank: candidate.championId === pinned?.championId ? pinned.rank : i + 1,
-        }))
-        .filter(
-          ({ candidate }) =>
-            candidate.championId === pinned?.championId ||
-            meetsConfidence(candidate.confidence, minConfidence),
-        ),
-    [data, minConfidence, pinned],
-  );
+  const standing = data ? pinnedStanding(data) : null;
+  const best = data ? bestScore(data.candidates) : 0;
+  const myFirst = state.settings.myChampionsFirst;
+  // Hidden candidates (confidence filter) are left out before grouping: no empty tier. The
+  // user's own champion shows whatever the filter. With "my champions first", the champions the
+  // user plays come in a first section; tiers are against the best of every candidate.
+  const sections = useMemo<PicksSection[]>(() => {
+    const visible = (data?.candidates ?? []).filter(
+      (candidate) =>
+        candidate.championId === pinned?.championId ||
+        meetsConfidence(candidate.confidence, minConfidence),
+    );
+    if (!myFirst) return [{ title: null, note: null, candidates: visible }];
+    const mine = visible.filter((c) => isMyChampion(c.championId, state.mastery, state.experience));
+    const others = visible.filter((c) => !mine.includes(c));
+    if (mine.length === 0) return [{ title: null, note: null, candidates: others }];
+    return [
+      {
+        title: 'Your champions',
+        note: 'the ones you play, tiered against every pick',
+        candidates: mine,
+      },
+      ...(others.length > 0 ? [{ title: 'Other picks', note: null, candidates: others }] : []),
+    ];
+  }, [data, minConfidence, pinned, myFirst, state.mastery, state.experience]);
+  const tierOf = (c: PickCandidate) => candidateTier(c, best);
+  // Display order: section, tier, then score (the API's order).
+  const shown = sections.flatMap((s) => groupByTier(s.candidates, tierOf).flatMap((g) => g.items));
   // The top pick stays expanded until the user toggles it themselves.
   const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(new Map());
   // Items are keyed by champion name: an assistant opens one by the name it reads.
   const nameOf = (id: number) => lookup?.champion(id)?.name ?? `#${id}`;
-  const keys = shown.map(({ candidate }) => nameOf(candidate.championId));
+  const keys = shown.map((candidate) => nameOf(candidate.championId));
   const openKeys = keys.filter((key, i) => toggled.get(key) ?? i === 0);
   const onOpenChange = (next: string[]) =>
     setToggled((prev) => {
@@ -214,24 +242,34 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-3 border-b border-border px-3 py-1.5 text-[11px] text-muted-foreground">
-        <span className="font-semibold tracking-[0.18em] text-foreground uppercase">
-          Best {champSelect ? ROLE_LABEL[champSelect.role] : ''} picks
-        </span>
-        {data && <span>patch {data.patch}</span>}
-        {state.settings.ownedOnly && state.availableCount !== null && (
-          <span>· from your {state.availableCount} champions</span>
-        )}
-        {state.settings.masteryPicks && Object.keys(state.mastery).length > 0 && (
-          <span>· ranked for your mastery{state.experience ? ' and recent games' : ''}</span>
-        )}
-        {hidden > 0 && <span>· {hidden} below the confidence filter</span>}
-        <span className="ml-auto hidden xl:inline">
-          score = sum of win-rate deltas (points), shrunk by sample size
-        </span>
-        <span className="ml-auto xl:ml-0">
-          <ConfidenceFilter />
-        </span>
+      <div className="flex flex-col border-b border-border px-3 py-1.5 text-[11px] text-muted-foreground">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="shrink-0 font-semibold tracking-[0.18em] whitespace-nowrap text-foreground uppercase">
+            Best {champSelect ? ROLE_LABEL[champSelect.role] : ''} picks
+          </span>
+          <span className="flex min-w-0 items-center gap-1 truncate">
+            {data && <span className="whitespace-nowrap">patch {data.patch}</span>}
+            {state.settings.ownedOnly && state.availableCount !== null && (
+              <span className="whitespace-nowrap">
+                · from your {state.availableCount} champions
+              </span>
+            )}
+            {state.settings.masteryPicks && Object.keys(state.mastery).length > 0 && (
+              <span className="whitespace-nowrap">
+                · scored for your mastery{state.experience ? ' and recent games' : ''}
+              </span>
+            )}
+            {hidden > 0 && (
+              <span className="whitespace-nowrap">· {hidden} below the confidence filter</span>
+            )}
+          </span>
+          <span className="ml-auto shrink-0">
+            <ConfidenceFilter />
+          </span>
+        </div>
+        <p className="truncate text-[10.5px]" title={PICK_TIERS_HINT}>
+          {PICK_TIERS_HINT}
+        </p>
       </div>
 
       {pinned && pinnedCandidate && (
@@ -245,9 +283,12 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
           <span className="shrink-0 font-semibold whitespace-nowrap">
             {nameOf(pinned.championId)}
           </span>
-          <span className="num shrink-0 whitespace-nowrap">
-            #{pinned.rank} of {pinned.of}
-          </span>
+          {standing && (
+            <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+              <PickTierBadge tier={standing.tier} />
+              Tier {standing.tier} · {belowBestText(standing.pointsBelowBest)}
+            </span>
+          )}
           <DeltaText delta={pinnedCandidate.score} className="shrink-0 font-semibold" />
           <span className="min-w-0 truncate text-muted-foreground">
             score for this draft so far, updated until the last champion is locked
@@ -287,18 +328,43 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
         <DuoLane state={state} lookup={lookup} />
         {data && shown.length > 0 && (
           <Accordion multiple value={openKeys} onValueChange={onOpenChange} aria-label="Picks">
-            {shown.map(({ candidate: c, rank }) => (
-              <CandidateRow
-                key={c.championId}
-                rank={rank}
-                candidate={c}
-                lookup={lookup}
-                mastery={state.mastery}
-                previewing={previewId === c.championId}
-                open={openKeys.includes(nameOf(c.championId))}
-                duo={duo}
-                mine={c.championId === pinned?.championId}
-              />
+            {sections.map((section) => (
+              <Fragment key={section.title ?? 'all'}>
+                {section.title && (
+                  <div
+                    data-picks-section={section.title}
+                    className="flex h-7 min-w-0 items-center gap-2 border-b border-border bg-card px-3 text-[10px] leading-none whitespace-nowrap"
+                  >
+                    <span className="font-semibold tracking-[0.18em] uppercase">
+                      {section.title}
+                    </span>
+                    {section.note && (
+                      <span className="truncate text-muted-foreground">{section.note}</span>
+                    )}
+                  </div>
+                )}
+                {groupByTier(section.candidates, tierOf).map((group) => (
+                  <Fragment key={group.tier}>
+                    <PickTierHeader
+                      tier={group.tier}
+                      className="border-b border-border bg-muted/40 px-3"
+                    />
+                    {group.items.map((c) => (
+                      <CandidateRow
+                        key={c.championId}
+                        tier={group.tier}
+                        candidate={c}
+                        lookup={lookup}
+                        mastery={state.mastery}
+                        previewing={previewId === c.championId}
+                        open={openKeys.includes(nameOf(c.championId))}
+                        duo={duo}
+                        mine={c.championId === pinned?.championId}
+                      />
+                    ))}
+                  </Fragment>
+                ))}
+              </Fragment>
             ))}
           </Accordion>
         )}

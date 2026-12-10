@@ -55,7 +55,7 @@ async function renderPicks() {
   render(<PicksPanel state={stateWithPicks()} lookup={null} />);
   await act(async () => {});
   const header = (id: number) =>
-    page().getByRole('button', { name: new RegExp(`^\\d+ ?#${id}`), expanded: undefined });
+    page().getByRole('button', { name: new RegExp(`^Tier \\d ?#${id}`), expanded: undefined });
   return { header, user: userEvent.setup() };
 }
 
@@ -162,7 +162,7 @@ test('bot lane before anyone hovers: the card says what it will show', async () 
   expect(duoCard()?.textContent).toContain('as soon as you or your partner hover a champion');
 });
 
-test("the user's own pick: marked, ranked among every candidate, shown whatever the filter", async () => {
+test("the user's own pick: marked, its tier and distance to the best, shown whatever the filter", async () => {
   const state = duoState('UTILITY');
   if (state.picks.status !== 'ok') throw new Error('fixture');
   const view = deriveChampSelect(champSelectSession(), 'UTILITY');
@@ -178,9 +178,14 @@ test("the user's own pick: marked, ranked among every candidate, shown whatever 
             ...state.picks.data,
             candidates: [
               ...state.picks.data.candidates,
-              { ...candidate(960, -1.5), confidence: 0.05, power: fakePowerCurve('early') },
+              {
+                ...candidate(960, 2.969),
+                tier: 2,
+                confidence: 0.05,
+                power: fakePowerCurve('early'),
+              },
             ],
-            pinned: { championId: 960, rank: 31, of: 58 },
+            pinned: { championId: 960, rank: 31, of: 58, tier: 2, pointsBelowBest: 3.1 },
           },
         },
       }}
@@ -188,8 +193,9 @@ test("the user's own pick: marked, ranked among every candidate, shown whatever 
     />,
   );
   await act(async () => {});
-  expect(page().getByText('#31 of 58')).toBeTruthy();
-  const row = page().getByRole('button', { name: /^31 ?#960/ });
+  expect(page().getByText(/Tier 2 · 3\.1 points below the best/)).toBeTruthy();
+  expect(page().queryByText(/#31|of 58/)).toBeNull();
+  const row = page().getByRole('button', { name: /^Tier 2 ?#960/ });
   expect(row.textContent).toContain('Your pick');
   // Partner scales, the user is strongest early.
   expect(duoCard()?.textContent).toContain(
@@ -239,4 +245,133 @@ test('an open pick shows its curve with the partner dashed over it, and Tab reac
   expect(document.activeElement).toBe(
     page().getByRole('button', { name: 'Preview build for #901' }),
   );
+});
+
+/** Candidates a realistic distance apart (scores are win-rate differences): tiers 1, 1, 2, 3. */
+function tieredState(
+  settings: Partial<AppState['settings']>,
+  mastery: AppState['mastery'] = {},
+  experience: AppState['experience'] = null,
+): AppState {
+  const state = fakeState();
+  return {
+    ...state,
+    settings: { ...state.settings, ...settings },
+    mastery,
+    experience,
+    picks: {
+      status: 'ok',
+      data: {
+        role: 'MIDDLE',
+        patch: '99.1',
+        candidates: [
+          { ...candidate(901, 0.04), tier: 1 },
+          { ...candidate(902, 0.03), tier: 1 },
+          { ...candidate(903, 0.01), tier: 2 },
+          { ...candidate(904, -0.02), tier: 3 },
+          { ...candidate(905, -0.025), tier: 3 },
+        ],
+      },
+    },
+  };
+}
+
+/** The list as read top to bottom: section titles, tier headers and champions. */
+function listOutline(): string[] {
+  const list = document.querySelector('[aria-label="Picks"]') ?? document.body;
+  const out: string[] = [];
+  for (const el of list.querySelectorAll('[data-picks-section], [data-pick-tier], button')) {
+    if (el.hasAttribute('data-picks-section'))
+      out.push(`## ${el.getAttribute('data-picks-section')}`);
+    else if (el.hasAttribute('data-pick-tier'))
+      out.push(`Tier ${el.getAttribute('data-pick-tier')}`);
+    else if (el.hasAttribute('aria-expanded')) out.push(el.textContent?.match(/#\d+/)?.[0] ?? '?');
+  }
+  return out;
+}
+
+test('setting off: one list under tier headers, no rank numbers, no empty tier', async () => {
+  render(
+    <PicksPanel
+      state={tieredState({ myChampionsFirst: false }, { 903: { level: 7, points: 90_000 } })}
+      lookup={null}
+    />,
+  );
+  await act(async () => {});
+  expect(listOutline()).toEqual([
+    'Tier 1',
+    '#901',
+    '#902',
+    'Tier 2',
+    '#903',
+    'Tier 3',
+    '#904',
+    '#905',
+  ]);
+  expect(page().queryByText('Your champions')).toBeNull();
+  expect(page().getByText(/not reliably distinguishable/)).toBeTruthy();
+});
+
+test("setting on: the user's champions first, in their tiers against every pick, then the others", async () => {
+  render(
+    <PicksPanel
+      state={tieredState(
+        { myChampionsFirst: true, masteryPicks: false },
+        { 904: { level: 7, points: 90_000 }, 902: { level: 4, points: 12_000 } },
+        [{ championId: 903, games: 5 }],
+      )}
+      lookup={null}
+    />,
+  );
+  await act(async () => {});
+  expect(listOutline()).toEqual([
+    '## Your champions',
+    'Tier 2',
+    '#903',
+    'Tier 3',
+    '#904',
+    '## Other picks',
+    'Tier 1',
+    '#901',
+    '#902',
+    'Tier 3',
+    '#905',
+  ]);
+  // The first row shown starts open.
+  expect(
+    page()
+      .getByRole('button', { name: /^Tier 2 ?#903/ })
+      .getAttribute('aria-expanded'),
+  ).toBe('true');
+});
+
+test('setting on without any champion of the user: one list, no empty section', async () => {
+  render(
+    <PicksPanel
+      state={tieredState({ myChampionsFirst: true }, { 901: { level: 2, points: 3_000 } })}
+      lookup={null}
+    />,
+  );
+  await act(async () => {});
+  expect(page().queryByText('Your champions')).toBeNull();
+  expect(page().queryByText('Other picks')).toBeNull();
+  expect(listOutline()[0]).toBe('Tier 1');
+});
+
+test('a tier emptied by the confidence filter shows no header', async () => {
+  // The default filter: high confidence.
+  const state = tieredState({ myChampionsFirst: false });
+  if (state.picks.status !== 'ok') throw new Error('fixture');
+  const candidates = state.picks.data.candidates.map((c) =>
+    c.championId === 903 ? { ...c, confidence: 0.05 } : c,
+  );
+  render(
+    <PicksPanel
+      state={{ ...state, picks: { ...state.picks, data: { ...state.picks.data, candidates } } }}
+      lookup={null}
+    />,
+  );
+  await act(async () => {});
+  expect(listOutline()).not.toContain('Tier 2');
+  expect(listOutline()).not.toContain('#903');
 });
