@@ -68,7 +68,13 @@ function fakeData(picks: PicksRequestInput[]): PickLeagueData {
         data: {
           role: request.role,
           patch: '99.1',
-          candidates: [candidate(2, 0.03), candidate(1, 0.02), candidate(3, 0.01)],
+          // No `tier` (an older API): tiered here, Duskwhit 4 points below the best.
+          candidates: [
+            candidate(2, 0.03),
+            candidate(1, 0.02),
+            candidate(3, 0.01),
+            candidate(4, -0.01),
+          ],
         },
       };
     },
@@ -147,14 +153,23 @@ test('an agent changes the role, then picks a champion by its name', async () =>
   expect(blue.textContent).toContain('Brightmoor');
 });
 
-test('ranked champions first, then the rest, with one tab stop for the whole pool', async () => {
+test('picks grouped under their tiers, then the rest, with one tab stop for the whole pool', async () => {
   renderPlanner();
   await skipBans();
-  expect(tilesOf('Best picks · Blue Top').map((t) => t.textContent)).toEqual([
+  expect(tilesOf('Best picks · Blue Top, tier 1').map((t) => t.textContent)).toEqual([
     expect.stringContaining('Brightmoor'),
     expect.stringContaining('Ashfang'),
     expect.stringContaining('Cindervale'),
   ]);
+  expect(tilesOf('Best picks · Blue Top, tier 2').map((t) => t.textContent)).toEqual([
+    expect.stringContaining('Duskwhit'),
+  ]);
+  // Only the tiers with picks, and no rank numbers on the tiles.
+  expect(page().getByText('within 2.5 points of the best')).toBeTruthy();
+  expect(page().getByText('2.5–5 points below the best')).toBeTruthy();
+  expect(page().queryByText('5–7.5 points below the best')).toBeNull();
+  expect(tilesOf('Best picks · Blue Top, tier 1')[0]?.textContent).toMatch(/^Brightmoor/);
+  expect(page().getByText(/not reliably distinguishable/)).toBeTruthy();
   const pool = page().getByRole('group', { name: 'Champions to pick' });
   expect(pool.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
 });

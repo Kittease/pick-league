@@ -3,6 +3,7 @@
 import {
   DEFAULT_TIER_LIST_FILTERS,
   type PickCandidate,
+  type PickTier,
   POSITIONS,
   type Position,
   type TeamGameLength,
@@ -27,6 +28,7 @@ import {
 import { ConfidenceFilter } from '@pick-league/ui/components/filter-select';
 import { ChampionIcon, GameIcon } from '@pick-league/ui/components/game-icon';
 import { Notice } from '@pick-league/ui/components/notice';
+import { PickTierBadge, PickTierHeader } from '@pick-league/ui/components/pick-tiers';
 import { DeltaText, ReasonList } from '@pick-league/ui/components/reasons';
 import {
   SegmentedControl,
@@ -90,6 +92,12 @@ import {
   percent,
   ROLE_LABEL,
 } from '@pick-league/ui/lib/format';
+import {
+  bestScore,
+  candidateTier,
+  groupByTier,
+  PICK_TIERS_HINT,
+} from '@pick-league/ui/lib/pick-tiers';
 import {
   type DraftEscapeAction,
   entersListFromSearch,
@@ -474,18 +482,22 @@ function CandidateDetails({
   name,
   ranked,
   heading,
+  tier,
 }: {
   name: string;
   ranked: RankedChampion<PoolChampion>;
   heading: string;
+  /** A pick's tier (picks show tiers, not ranks); null for a ban candidate. */
+  tier: PickTier | null;
 }) {
   const c: PickCandidate = ranked.candidate;
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-baseline gap-2">
+      <div className="flex items-center gap-2">
         <span className="text-sm font-semibold">{name}</span>
+        {tier !== null && <PickTierBadge tier={tier} />}
         <span className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-          #{ranked.rank} · {heading}
+          {tier !== null ? `Tier ${tier}` : `#${ranked.rank}`} · {heading}
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
@@ -513,11 +525,14 @@ function RankedTile({
   ranked,
   stale,
   card,
+  showRank,
 }: {
   ranked: RankedChampion<PoolChampion>;
   /** The ranking is being updated for the new draft state. */
   stale: boolean;
   card: ReasonsCard;
+  /** Ban candidates show their tier list rank; picks are grouped by tier instead. */
+  showRank: boolean;
 }) {
   const { champion, candidate, rank } = ranked;
   return (
@@ -529,9 +544,11 @@ function RankedTile({
       }
     >
       <GameIcon src={champion.iconUrl} alt={champion.name} size={44} />
-      <span className="num absolute top-1 left-1 bg-background/85 px-1 text-[9px] leading-[14px] text-muted-foreground">
-        {rank}
-      </span>
+      {showRank && (
+        <span className="num absolute top-1 left-1 bg-background/85 px-1 text-[9px] leading-[14px] text-muted-foreground">
+          {rank}
+        </span>
+      )}
       <span className="w-full truncate text-center text-[11px] leading-tight">{champion.name}</span>
       <DeltaText
         delta={candidate.score}
@@ -685,6 +702,11 @@ export function DraftPlanner({
   );
 
   const candidates = pickTeam && picks.status !== 'idle' ? (picks.data?.candidates ?? null) : null;
+  // Tiers against the best of every candidate (the API's, else computed for an older API).
+  const tierOf = useMemo(() => {
+    const best = bestScore(candidates ?? []);
+    return (c: PickCandidate) => candidateTier(c, best);
+  }, [candidates]);
   const unavailable = useMemo(() => unavailableChampionIds(draft), [draft]);
   const [minConfidence] = useMinConfidence();
   const pool = useMemo(() => {
@@ -994,12 +1016,7 @@ export function DraftPlanner({
                   <span className="num">patch {picks.data.patch}</span>
                 )}
                 {pickTeam && (
-                  <span className="ml-auto hidden xl:inline">
-                    score = sum of win-rate deltas (points), shrunk by sample size
-                  </span>
-                )}
-                {pickTeam && (
-                  <span className="ml-auto xl:ml-0">
+                  <span className="ml-auto">
                     <ConfidenceFilter />
                   </span>
                 )}
@@ -1039,6 +1056,7 @@ export function DraftPlanner({
                       (laneRequest !== null && laneTiers.status === 'loading')
                     }
                     role={role}
+                    tierOf={banning ? null : tierOf}
                     filtered={minConfidence !== 'LOW' && candidates !== null}
                     onChoose={choose}
                     controller={poolController}
@@ -1166,11 +1184,14 @@ function ChampionGrid({
   loadingFirst,
   stale,
   role,
+  tierOf,
   filtered,
   onChoose,
   controller,
 }: {
   pool: { ranked: RankedChampion<PoolChampion>[]; rest: PoolChampion[] };
+  /** Picks: grouped under their tiers (no rank shown). Null for bans: ranked by the tier list. */
+  tierOf: ((candidate: PickCandidate) => PickTier) | null;
   banning: boolean;
   /** "Blue Mid": who the ranking is for. */
   heading: string;
@@ -1212,19 +1233,48 @@ function ChampionGrid({
     >
       {pool.ranked.length > 0 && (
         <>
-          <div className="flex items-baseline gap-2 px-1">
-            <span className="text-[10px] font-semibold tracking-[0.18em] uppercase">
-              {bestTitle}
-            </span>
-            <span className="text-[10px] text-muted-foreground">
-              hover or focus for the reasons · arrows to move
-            </span>
+          <div className="flex flex-col gap-0.5 px-1">
+            <div className="flex items-baseline gap-2">
+              <span className="text-[10px] font-semibold tracking-[0.18em] whitespace-nowrap uppercase">
+                {bestTitle}
+              </span>
+              <span className="truncate text-[10px] text-muted-foreground">
+                hover or focus for the reasons · arrows to move
+              </span>
+            </div>
+            {tierOf && (
+              <p className="truncate text-[10px] text-muted-foreground" title={PICK_TIERS_HINT}>
+                {PICK_TIERS_HINT}
+              </p>
+            )}
           </div>
-          <ChampionPoolSection aria-label={bestTitle || verb} className={GRID}>
-            {pool.ranked.map((r) => (
-              <RankedTile key={r.champion.id} ranked={r} stale={stale} card={card} />
-            ))}
-          </ChampionPoolSection>
+          {tierOf ? (
+            groupByTier(pool.ranked, (r) => tierOf(r.candidate)).map((group) => (
+              <div key={group.tier} className="flex flex-col gap-0.5">
+                <PickTierHeader tier={group.tier} className="border-b border-border px-1" />
+                <ChampionPoolSection
+                  aria-label={`${bestTitle}, tier ${group.tier}`}
+                  className={GRID}
+                >
+                  {group.items.map((r) => (
+                    <RankedTile
+                      key={r.champion.id}
+                      ranked={r}
+                      stale={stale}
+                      card={card}
+                      showRank={false}
+                    />
+                  ))}
+                </ChampionPoolSection>
+              </div>
+            ))
+          ) : (
+            <ChampionPoolSection aria-label={bestTitle || verb} className={GRID}>
+              {pool.ranked.map((r) => (
+                <RankedTile key={r.champion.id} ranked={r} stale={stale} card={card} showRank />
+              ))}
+            </ChampionPoolSection>
+          )}
           <HoverCard controller={card} delay={350}>
             <HoverCardContent
               aria-label="Why this champion"
@@ -1236,7 +1286,12 @@ function ChampionGrid({
               {(state) => {
                 const ranked = pool.ranked.find((r) => r.champion.id === state.payload);
                 return ranked ? (
-                  <CandidateDetails name={ranked.champion.name} ranked={ranked} heading={heading} />
+                  <CandidateDetails
+                    name={ranked.champion.name}
+                    ranked={ranked}
+                    heading={heading}
+                    tier={tierOf ? tierOf(ranked.candidate) : null}
+                  />
                 ) : null;
               }}
             </HoverCardContent>
