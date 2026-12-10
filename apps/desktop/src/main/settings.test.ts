@@ -103,6 +103,7 @@ describe('sanitizeSettings', () => {
       zoom: 1,
       flashKey: 'F',
       masteryPicks: true,
+      myChampionsFirst: true,
       lastAccount: null,
     });
   });
@@ -113,6 +114,16 @@ describe('sanitizeSettings', () => {
     expect(sanitizeSettings({ masteryPicks: 'no' }).masteryPicks).toBe(true);
     expect(sanitizeSettings({ masteryPicks: 0 }).masteryPicks).toBe(true);
     expect(sanitizeSettings({ masteryPicks: false }).masteryPicks).toBe(false);
+  });
+
+  test("the user's champions come first by default; a non-boolean falls back to it", () => {
+    expect(DEFAULT_SETTINGS.myChampionsFirst).toBe(true);
+    expect(sanitizeSettings({}).myChampionsFirst).toBe(true);
+    expect(sanitizeSettings({ myChampionsFirst: 'off' }).myChampionsFirst).toBe(true);
+    expect(sanitizeSettings({ myChampionsFirst: null }).myChampionsFirst).toBe(true);
+    expect(sanitizeSettings({ myChampionsFirst: false }).myChampionsFirst).toBe(false);
+    // Independent of the mastery switch.
+    expect(sanitizeSettings({ masteryPicks: false }).myChampionsFirst).toBe(true);
   });
 
   test('the removed demo mode field of older files is ignored', () => {

@@ -235,6 +235,32 @@ describe('controller: mastery-aware picks', () => {
     expect(picksRequests.at(-1)).not.toHaveProperty('masteries');
   });
 
+  test("the user's champions are asked for whatever the mastery switch, until their own setting is off", async () => {
+    const { controller, picksRequests, lcu } = setup({
+      lcu: {
+        getMastery: async () => [
+          { championId: 89, championLevel: 7, championPoints: 123456 },
+          { championId: 40, championLevel: 3, championPoints: 8000 },
+        ],
+      },
+    });
+    lcu.phase('ChampSelect');
+    lcu.session(champSelectSession());
+    await settle();
+    expect(picksRequests.at(-1)?.includeChampionIds).toEqual([89]);
+
+    await controller.updateSettings({ masteryPicks: false });
+    await settle();
+    expect(picksRequests.at(-1)).not.toHaveProperty('masteries');
+    expect(picksRequests.at(-1)?.includeChampionIds).toEqual([89]);
+
+    const sent = picksRequests.length;
+    await controller.updateSettings({ myChampionsFirst: false });
+    await settle();
+    expect(picksRequests.length).toBeGreaterThan(sent);
+    expect(picksRequests.at(-1)).not.toHaveProperty('includeChampionIds');
+  });
+
   test("champion select picks carry the user's recent games until the setting is turned off", async () => {
     const now = Date.now();
     const asked: { puuid: string | null; sinceMs: number }[] = [];

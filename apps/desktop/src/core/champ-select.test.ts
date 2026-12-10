@@ -243,7 +243,7 @@ describe('buildPicksRequest', () => {
     expect('experience' in buildPicksRequest(view, null, null, null)).toBe(false);
     expect(buildPicksRequest(view, null, null, null)).toEqual(buildPicksRequest(view, null));
     // The limit still comes last.
-    expect(buildPicksRequest(view, null, null, null, 7).limit).toBe(7);
+    expect(buildPicksRequest(view, null, null, null, null, 7).limit).toBe(7);
   });
 
   test('capped at MAX_MASTERIES, keeping the most played champions', () => {

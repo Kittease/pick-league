@@ -216,6 +216,7 @@ export function buildPicksRequest(
   available: readonly number[] | null,
   mastery: Readonly<Record<number, MasteryEntry>> | null = null,
   experience: readonly { championId: number; games: number }[] | null = null,
+  include: readonly number[] | null = null,
   limit = DEFAULT_PICKS_LIMIT,
 ): PicksRequestInput {
   const request: PicksRequestInput = {
@@ -234,6 +235,8 @@ export function buildPicksRequest(
   // An empty list is sent too: history read, no ranked game on any champion.
   if (experience)
     request.experience = experience.map(({ championId, games }) => ({ championId, games }));
+  // The user's own champions (`myChampionIds`): returned with their score past the limit.
+  if (include && include.length > 0) request.includeChampionIds = [...include];
   return request;
 }
 

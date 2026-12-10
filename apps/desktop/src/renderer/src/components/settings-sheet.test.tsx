@@ -52,6 +52,7 @@ const SWITCHES = [
   'Apply runes and spells on lock-in',
   'Only champions I own',
   'Rank picks for my mastery and recent games',
+  'Show the champions I play first',
 ];
 
 test('every control is named, and the switches are named by their field label', async () => {
@@ -117,6 +118,7 @@ test('an assistant can find and change every setting', async () => {
   const result = await runAgent(agent, [
     { ref: 'Apply runes and spells on lock-in', action: 'setChecked', args: [false] },
     { ref: 'Only champions I own', action: 'setChecked', args: [true] },
+    { ref: 'Show the champions I play first', action: 'setChecked', args: [false] },
     { ref: 'Flash key', action: 'setValue', args: ['D'] },
     { ref: 'Role when none is assigned', action: 'setValue', args: ['Support'] },
     { ref: 'Zoom', action: 'setValue', args: ['125%'] },
@@ -125,6 +127,7 @@ test('an assistant can find and change every setting', async () => {
   expect(bridge.settings).toEqual([
     { autoApply: false },
     { ownedOnly: true },
+    { myChampionsFirst: false },
     { flashKey: 'D' },
     { fallbackRole: 'UTILITY' },
     { zoom: 1.25 },

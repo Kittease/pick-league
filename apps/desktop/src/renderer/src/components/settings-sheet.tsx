@@ -19,6 +19,7 @@ import { FieldDescription, FieldError, FieldLabel, Field as FieldRoot } from '@u
 import { SettingsIcon } from 'lucide-react';
 import { type ComponentProps, useEffect, useState } from 'react';
 import type { AppState, Settings } from '../../../core/app-state.ts';
+import { MY_CHAMPIONS } from '../../../core/my-champions.ts';
 import { FLASH_KEYS, type FlashKey } from '../../../core/spells.ts';
 import { ZOOM_LEVELS } from '../../../core/zoom.ts';
 import { updateStatusText, useUpdateState } from '../hooks/use-update';
@@ -171,6 +172,13 @@ export function SettingsContent({ state }: { state: AppState }) {
           checked={settings.masteryPicks}
           onChange={(v) => update({ masteryPicks: v })}
           confirm="Changes whether your mastery points and recent ranked games are sent with each picks request"
+        />
+
+        <SwitchField
+          title="Show the champions I play first"
+          hint={`Champions with ${MY_CHAMPIONS.minMasteryPoints / 1000}k+ mastery points or ${MY_CHAMPIONS.minRecentGames}+ ranked games in the last ${EXPERIENCE_WINDOW_DAYS} days get their own section above the other picks.`}
+          checked={settings.myChampionsFirst}
+          onChange={(v) => update({ myChampionsFirst: v })}
         />
 
         <Field>

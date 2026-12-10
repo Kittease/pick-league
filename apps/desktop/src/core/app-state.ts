@@ -32,6 +32,11 @@ export interface Settings {
   ownedOnly: boolean;
   /** Rank champion select picks for the user's own mastery of each champion. */
   masteryPicks: boolean;
+  /**
+   * Champion select picks: the user's own champions (`isMyChampion`) in a first section, then the
+   * other candidates. Works on data the app already has, whether or not `masteryPicks` sends it.
+   */
+  myChampionsFirst: boolean;
   /** Zoom factor of the whole UI (1 = 100%), one of ZOOM_LEVELS. */
   zoom: number;
   /** Key Flash goes on when summoner spells are applied. */

@@ -27,6 +27,7 @@ export function fakeState(settings: Partial<Settings> = {}): AppState {
       fallbackRole: 'MIDDLE',
       ownedOnly: false,
       masteryPicks: true,
+      myChampionsFirst: true,
       zoom: 1,
       flashKey: 'F',
       lastAccount: null,

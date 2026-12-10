@@ -81,6 +81,7 @@ import {
   rankQueueOf,
   serverRecord,
 } from '../core/lobby-info.ts';
+import { myChampionIds } from '../core/my-champions.ts';
 import { type ApiClient, ApiClientError } from './api-client.ts';
 import { type ApplyResult, applyBuild } from './apply.ts';
 import type { LcuApi } from './lcu/api.ts';
@@ -346,7 +347,8 @@ export class Controller {
     if (
       next.fallbackRole !== prev.fallbackRole ||
       next.ownedOnly !== prev.ownedOnly ||
-      next.masteryPicks !== prev.masteryPicks
+      next.masteryPicks !== prev.masteryPicks ||
+      next.myChampionsFirst !== prev.myChampionsFirst
     ) {
       if (this.lobby.stage === 'select') this.showSelect(false);
     }
@@ -1155,6 +1157,10 @@ export class Controller {
       this.state.settings.ownedOnly ? this.available : null,
       this.state.settings.masteryPicks ? this.state.mastery : null,
       this.state.settings.masteryPicks ? this.state.experience : null,
+      // Grouped on the client from data it has, sent or not for the scoring.
+      this.state.settings.myChampionsFirst
+        ? myChampionIds(this.state.mastery, this.state.experience)
+        : null,
     );
     const key = requestKey(request);
     if (key === this.picksKey) return;
