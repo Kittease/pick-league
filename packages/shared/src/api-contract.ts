@@ -518,11 +518,31 @@ export type BuildRequestInput = z.input<typeof buildRequestSchema>;
 // POST /recommendations/picks
 // ---------------------------------------------------------------------------
 
+/**
+ * What produced the scores of a picks answer or the win chance of a draft evaluation (absent from
+ * APIs older than Dec 2026). `model`: the draft pair model (docs/architecture.md, Draft pair
+ * model), fitted on `games` games of `patch` at `fittedAt`; `previousPatch` when that is an earlier
+ * patch's model applied as is (the asked patch has none yet). `statistics`: the engine's summed
+ * statistics of `patch` (no model, or the model is switched off).
+ */
+export interface ScoringSource {
+  kind: 'model' | 'statistics';
+  patch: PatchId;
+  /** model only: games the model was fitted on. */
+  games?: number;
+  /** model only: ISO time of the fit. */
+  fittedAt?: string;
+  /** model only: true when `patch` is earlier than the answer's patch. */
+  previousPatch?: boolean;
+}
+
 export interface PickCandidate {
   championId: number;
   /**
    * Sum of shrunk win-rate deltas (higher = better), including the `mastery` term when the
-   * request has `masteries`; candidates are sorted by it, descending.
+   * request has `masteries`; candidates are sorted by it, descending. Scored by the draft model
+   * (`PicksResponse.scoring`): its logit contribution × 0.25 (own strength and pairs with the
+   * known allies and enemies), plus the player's terms.
    */
   score: number;
   /**
@@ -577,6 +597,8 @@ export interface PicksResponse {
     tier?: PickTier;
     pointsBelowBest?: number;
   };
+  /** What scored the candidates (absent from older APIs). */
+  scoring?: ScoringSource;
 }
 
 // ---------------------------------------------------------------------------
@@ -959,6 +981,12 @@ export interface DraftEvaluationResponse {
    * guessed roles. Explains, never changes `winProbability`.
    */
   power?: { allies: TeamPower; enemies: TeamPower };
+  /**
+   * What produced `winProbability` (absent from older APIs). With the draft model the
+   * probability is σ(logit) of the known champions and the reasons are its exact terms, each
+   * logit × 0.25.
+   */
+  scoring?: ScoringSource;
 }
 
 /** A drafted champion's role in the evaluation. */
