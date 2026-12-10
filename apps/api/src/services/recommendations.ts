@@ -13,6 +13,7 @@ import type {
 } from '@pick-league/shared';
 import {
   championPower,
+  combinePriors,
   DUO_ROLES,
   draftPairs,
   draftRoles,
@@ -151,7 +152,19 @@ function withPower(
   return { ...response, candidates, ...(partners.length ? { partners } : {}) };
 }
 
-export async function build(q: Queryable, req: BuildRequest): Promise<BuildResponse> {
+/**
+ * Keeps a per-patch value computed once: `load` runs on a miss (the API passes its response cache,
+ * cleared after every stats refresh). The default computes every time.
+ */
+export type PatchMemo = <T>(key: string, load: () => Promise<T>) => Promise<T>;
+
+const noMemo: PatchMemo = (_key, load) => load();
+
+export async function build(
+  q: Queryable,
+  req: BuildRequest,
+  memo: PatchMemo = noMemo,
+): Promise<BuildResponse> {
   const ctx = await patchContext(q, req.patch);
   if (!(await repo.championExists(q, ctx.patches, req.championId))) {
     throw new ApiError('NOT_FOUND', `Unknown champion ${req.championId}`);
@@ -227,6 +240,7 @@ export async function build(q: Queryable, req: BuildRequest): Promise<BuildRespo
     itemWpa,
     items,
     names,
+    priorSums,
   ] = await Promise.all([
     repo.loadChoices(q, weights, req.championId, req.role),
     repo.loadChoiceMatchups(q, weights, req.championId, req.role, opponentIds),
@@ -243,6 +257,12 @@ export async function build(q: Queryable, req: BuildRequest): Promise<BuildRespo
     repo.loadItemWpa(q, patches, req.role, req.championId),
     repo.loadItems(q, ctx.current),
     repo.loadNames(q, ctx.patches),
+    // One aggregate over every champion + role per patch, shared by every build request.
+    Promise.all(
+      weights.map((x) =>
+        memo(`build-priors|${x.patch}`, () => repo.loadChoicePriorSums(q, x.patch)),
+      ),
+    ),
   ]);
   const compTraits = sumWeighted(compTraitRows, weightOf, (r) => `${r.side}|${r.trait}`);
   const result = recommendBuild(req, {
@@ -265,6 +285,7 @@ export async function build(q: Queryable, req: BuildRequest): Promise<BuildRespo
     lanePhase,
     itemSwaps,
     itemWpa,
+    priors: combinePriors(weights.map((x, i) => ({ weight: x.weight, sums: priorSums[i] ?? [] }))),
     names,
   });
   if (!result)

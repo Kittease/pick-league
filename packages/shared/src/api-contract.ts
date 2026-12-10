@@ -777,7 +777,8 @@ export interface ItemsRecommendation {
 
 /**
  * A cell of the rune page heatmap (keystone, rune, secondary tree or stat shard): `share` is of
- * its slot (see `RunePageOptions`), `delta` vs the other choices of that slot, on every game.
+ * its slot (see `RunePageOptions`), `delta` vs the other choices of that slot, on every game,
+ * shrunk toward the same choice's record over every champion.
  * `impact` = `delta` since 2026-12-09 (no context of this game moves a rune any more; the field
  * stays for desktop 0.11.0, which tints by it), and `reasons` hold the base record only.
  */

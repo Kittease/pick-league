@@ -14,6 +14,7 @@ import type { Queryable } from '@pick-league/db';
 import type { CompTrait, PatchId, Platform, Position } from '@pick-league/shared';
 import { ENGINE_CONFIG } from '../engine/config.ts';
 import type { SideRow } from '../engine/draft.ts';
+import type { PriorSlot, PriorSum } from '../engine/priors.ts';
 import type { BanRow, PatchMatchesRow } from '../engine/tierlist.ts';
 import type {
   ChampionTraitRow,
@@ -276,6 +277,76 @@ export async function loadChoices(
     games: r.games,
     wins: r.wins,
     avgPos: r.avg_pos,
+  }));
+}
+
+/**
+ * One patch's sums behind the cross-champion priors of the rune and spell scores (see
+ * `engine/priors.ts`): for each slot's choice, over every champion + role, Σ games × (its win rate
+ * − the win rate of the group it is compared with) and Σ games. One aggregate over the patch's
+ * `rune_page` and `spells` rows of `stats_choices` (a few hundred rows out): callers cache it.
+ */
+export async function loadChoicePriorSums(q: Queryable, patch: PatchId): Promise<PriorSum[]> {
+  const rows = await q<{ slot: PriorSlot; choice_key: string; delta_sum: number; games: number }[]>`
+    WITH pages AS (
+      SELECT champion_id, position, games::float8 AS g, wins::float8 AS w,
+             split_part(choice, '|', 1) AS tree, split_part(choice, '|', 2) AS sec,
+             string_to_array(split_part(choice, '|', 3), ',') AS runes,
+             string_to_array(split_part(choice, '|', 4), ',') AS shards
+      FROM stats_choices
+      WHERE patch = ${patch} AND kind = 'rune_page' AND games > 0
+    ), ok AS (
+      SELECT champion_id, position, g, w, runes, shards, sec,
+             tree || '|' || runes[1] AS ks
+      FROM pages WHERE cardinality(runes) = 6 AND cardinality(shards) = 3
+    ), spells AS (
+      SELECT champion_id, position, games::float8 AS g, wins::float8 AS w, choice
+      FROM stats_choices WHERE patch = ${patch} AND kind = 'spells' AND games > 0
+    ), cells AS (
+      -- (slot, champion + role, group within it, choice): one row per choice a page holds
+      SELECT 'keystone' AS slot, champion_id, position, '' AS grp, runes[1] AS choice_key, g, w FROM ok
+      UNION ALL
+      SELECT 'shard', champion_id, position, '', (r - 1) || ':' || shards[r], g, w
+      FROM ok, generate_series(1, 3) AS r
+      UNION ALL
+      SELECT 'minor', champion_id, position, ks, m, g, w FROM ok, unnest(runes[2:4]) AS m
+      UNION ALL
+      SELECT 'secondaryTree', champion_id, position, ks, sec, g, w FROM ok
+      UNION ALL
+      SELECT 'secondaryPage', champion_id, position, ks, sec || '|' || runes[5] || ',' || runes[6],
+             g, w
+      FROM ok
+      UNION ALL
+      SELECT 'secondaryRune', champion_id, position, ks || '|' || sec, s, g, w
+      FROM ok, unnest(runes[5:6]) AS s
+      UNION ALL
+      SELECT 'spells', champion_id, position, '', choice, g, w FROM spells
+    ), groups AS (
+      -- each group's games, every page (or game) counted once
+      SELECT slot, champion_id, position, '' AS grp, sum(g) AS gg, sum(w) AS gw
+      FROM ok, unnest(ARRAY['keystone', 'shard']) AS slot GROUP BY 1, 2, 3
+      UNION ALL
+      SELECT slot, champion_id, position, ks, sum(g), sum(w)
+      FROM ok, unnest(ARRAY['minor', 'secondaryTree', 'secondaryPage']) AS slot GROUP BY 1, 2, 3, 4
+      UNION ALL
+      SELECT 'secondaryRune', champion_id, position, ks || '|' || sec, sum(g), sum(w)
+      FROM ok GROUP BY 2, 3, 4
+      UNION ALL
+      SELECT 'spells', champion_id, position, '', sum(g), sum(w) FROM spells GROUP BY 2, 3
+    ), agg AS (
+      SELECT slot, champion_id, position, grp, choice_key, sum(g) AS n, sum(w) AS wins
+      FROM cells GROUP BY 1, 2, 3, 4, 5
+    )
+    SELECT a.slot, a.choice_key, sum(a.wins - a.n * gr.gw / gr.gg)::float8 AS delta_sum,
+           sum(a.n)::float8 AS games
+    FROM agg a JOIN groups gr USING (slot, champion_id, position, grp)
+    WHERE gr.gg > 0
+    GROUP BY a.slot, a.choice_key`;
+  return rows.map((r) => ({
+    slot: r.slot,
+    option: r.choice_key,
+    deltaSum: r.delta_sum,
+    games: r.games,
   }));
 }
 

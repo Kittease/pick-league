@@ -43,6 +43,14 @@ export {
   roleStyleCuts,
   teamPower,
 } from './power.ts';
+export {
+  combinePriors,
+  NO_PRIOR,
+  type PriorLookup,
+  type PriorSlot,
+  type PriorSum,
+  shrinkToward,
+} from './priors.ts';
 export * from './roles.ts';
 export * from './skills.ts';
 export {

@@ -56,6 +56,7 @@ import {
   winRate,
 } from './math.ts';
 import { sideTraits } from './picks.ts';
+import { NO_PRIOR, type PriorLookup, shrinkToward } from './priors.ts';
 import { assignRoles, type RoleGuess, rolePlayRates } from './roles.ts';
 import { parseIntList, skillMaxOrder, synthesiseSkillSequence } from './skills.ts';
 import type {
@@ -123,6 +124,11 @@ export interface BuildData {
    * keep the usual build, without flags.
    */
   itemWpa: readonly ItemWpaRow[];
+  /**
+   * Cross-champion priors of the rune and spell scores (see `priors.ts`); optional: without it
+   * they are shrunk toward 0.
+   */
+  priors?: PriorLookup;
   names: NameLookup;
 }
 
@@ -151,12 +157,15 @@ interface Scored {
  * Best choice among `rows` (filtered): max(shrunk delta + popularity bonus) among choices with
  * enough games. Delta and share are relative to the candidates pooled, i.e. the games where that
  * choice exists: a 3-item path is compared with the other 3-item paths (games that reached 3
- * items win far more than average), not with every game of the champion.
+ * items win far more than average), not with every game of the champion. The delta is shrunk
+ * toward `prior(choice)` (runes and spells: the choice's record over every champion, see
+ * `priors.ts`), toward 0 without one.
  */
 export function bestChoice(
   rows: readonly ChoiceRow[],
   k: number,
   filter: (r: ChoiceRow) => boolean = () => true,
+  prior: (choice: string) => number = () => 0,
 ): Scored | null {
   const candidates = rows.filter(filter);
   if (candidates.length === 0) return null;
@@ -164,7 +173,7 @@ export function bestChoice(
   const refWr = winRate(pooled);
   const scored = candidates.map((row) => ({
     row,
-    delta: shrink(winRate(row) - refWr, row.games, k),
+    delta: shrinkToward(winRate(row) - refWr, row.games, k, prior(row.choice)),
     share: pooled.games > 0 ? row.games / pooled.games : 0,
   }));
   const eligible = scored.filter((s) => s.row.games >= B.minChoiceGames);
@@ -382,8 +391,9 @@ export function recommendBuild(req: BuildRequest, data: BuildData): BuildRespons
   const damage: 'physical' | 'magic' =
     (selfTraits?.physicalShare ?? 0.5) >= (selfTraits?.magicShare ?? 0.5) ? 'physical' : 'magic';
 
-  const runes = recommendRunes(byKind, names, fallback);
-  const summonerSpells = recommendSpells(byKind, names, fallback);
+  const priors = data.priors ?? NO_PRIOR;
+  const runes = recommendRunes(byKind, priors, names, fallback);
+  const summonerSpells = recommendSpells(byKind, priors, names, fallback);
   const skillOrder = recommendSkills(byKind, primaryMatchup, fallback);
   const items = recommendItems({
     byKind,
@@ -830,6 +840,7 @@ function groupChoices(
  */
 function recommendRunes(
   byKind: (k: ChoiceKind) => ChoiceRow[],
+  priors: PriorLookup,
   names: NameLookup,
   fallback: Reason[],
 ): RunesRecommendation {
@@ -846,7 +857,9 @@ function recommendRunes(
       return page ? `${page.primaryTreeId}|${page.runeIds[0]}` : null;
     },
   );
-  const keystone = bestChoice(keystoneRows, kOf('keystone'));
+  const keystone = bestChoice(keystoneRows, kOf('keystone'), undefined, (choice) =>
+    priors('keystone', choice.split('|')[1] ?? ''),
+  );
   const keystoneId = (s: Scored | null) => Number(s?.row.choice.split('|')[1] ?? 0);
   const reasons: Reason[] = [
     ...fallback,
@@ -854,7 +867,7 @@ function recommendRunes(
   ];
   const [primaryTree = '0', keystoneKey = '0'] = keystone?.row.choice.split('|') ?? [];
   const mine = pagesOfKeystone(pages, Number(primaryTree), Number(keystoneKey));
-  const best = bestPageOf(mine);
+  const best = bestPageOf(mine, priors);
   const runeIds = keystone ? [Number(keystoneKey), ...best.runeIds] : [];
   const statShardIds = keystone ? best.statShardIds : [];
   if (keystone && mine.length > 0) {
@@ -874,7 +887,7 @@ function recommendRunes(
     games: keystone?.row.games ?? 0,
     winRate: round(winRate(keystone?.row)),
     reasons,
-    options: runePageOptions(pages, keystoneRows, names),
+    options: runePageOptions(pages, keystoneRows, priors, names),
   };
 }
 
@@ -888,14 +901,18 @@ const pagesOfKeystone = (pages: readonly RunePageRow[], treeId: number, keystone
 
 /**
  * The page under a keystone, step by step among its pages: the secondary tree with its two runes,
- * then each primary minor rune and each stat shard, the most successful in its slot.
+ * then each primary minor rune and each stat shard, the most successful in its slot. A shard's
+ * prior is its record vs every page (as in the heatmap), the others' vs the keystone's pages.
  */
-function bestPageOf(mine: readonly RunePageRow[]): {
+function bestPageOf(
+  mine: readonly RunePageRow[],
+  priors: PriorLookup,
+): {
   secondaryTreeId: number;
   runeIds: number[];
   statShardIds: number[];
 } {
-  const step = (key: (p: ParsedPage) => string, k: number) =>
+  const step = (key: (p: ParsedPage) => string, k: number, prior: (choice: string) => number) =>
     bestChoice(
       groupChoices(
         mine.map((p) => p.row),
@@ -905,13 +922,28 @@ function bestPageOf(mine: readonly RunePageRow[]): {
         },
       ),
       k,
+      undefined,
+      prior,
     )?.row.choice ?? null;
   const secondary = step(
     (p) => `${p.secondaryTreeId}|${p.runeIds[4]},${p.runeIds[5]}`,
     kOf('runeSecondary'),
+    (choice) => priors('secondaryPage', choice),
   );
-  const minors = [1, 2, 3].map((i) => step((p) => String(p.runeIds[i]), kOf('runeMinor')));
-  const shards = [0, 1, 2].map((i) => step((p) => String(p.statShardIds[i]), shardK(i)));
+  const minors = [1, 2, 3].map((i) =>
+    step(
+      (p) => String(p.runeIds[i]),
+      kOf('runeMinor'),
+      (choice) => priors('minor', choice),
+    ),
+  );
+  const shards = [0, 1, 2].map((i) =>
+    step(
+      (p) => String(p.statShardIds[i]),
+      shardK(i),
+      (choice) => priors('shard', `${i}:${choice}`),
+    ),
+  );
   const [secondaryTree, secondaryRunes = ''] = secondary?.split('|') ?? [];
   return {
     secondaryTreeId: Number(secondaryTree ?? 0),
@@ -922,13 +954,14 @@ function bestPageOf(mine: readonly RunePageRow[]): {
 
 /**
  * Heatmap cells of `pages`: for each key a page holds (`keysOf`, several per page for the
- * secondary runes), its record vs every page of `pages`, shrunk with `k`; `share` of `total`.
- * Keys from `minChoiceGames` games, most taken first.
+ * secondary runes), its record vs every page of `pages`, shrunk with `k` toward `prior(key)`;
+ * `share` of `total`. Keys from `minChoiceGames` games, most taken first.
  */
 function heatCells(
   pages: readonly RunePageRow[],
   keysOf: (p: ParsedPage) => readonly number[],
   k: number,
+  prior: (id: number) => number,
   total: number,
   what: string,
 ): RuneCell[] {
@@ -944,7 +977,7 @@ function heatCells(
     .filter(([, g]) => g.games >= B.minChoiceGames)
     .sort((a, b) => b[1].games - a[1].games || a[0] - b[0])
     .map(([id, g]) => {
-      const delta = shrink(winRate(g) - winRate(pooled), g.games, k);
+      const delta = shrinkToward(winRate(g) - winRate(pooled), g.games, k, prior(id));
       const share = total > 0 ? g.games / total : 0;
       return {
         id,
@@ -979,6 +1012,7 @@ export function shardK(row: number): number {
 function runePageOptions(
   pages: readonly RunePageRow[],
   keystoneRows: readonly ChoiceRow[],
+  priors: PriorLookup,
   names: NameLookup,
 ): RunePageOptions {
   const R = B.runeLists;
@@ -993,7 +1027,12 @@ function runePageOptions(
       const treeId = Number(tree);
       const id = Number(key);
       const mine = pagesOfKeystone(pages, treeId, id);
-      const delta = shrink(winRate(r) - winRate(all), r.games, kOf('keystone'));
+      const delta = shrinkToward(
+        winRate(r) - winRate(all),
+        r.games,
+        kOf('keystone'),
+        priors('keystone', key),
+      );
       const cell: RuneCell = {
         id,
         games: r.games,
@@ -1013,7 +1052,7 @@ function runePageOptions(
       };
       const treeGames = (t: number) =>
         mine.filter((p) => p.page.secondaryTreeId === t).reduce((n, p) => n + p.row.games, 0);
-      const page = bestPageOf(mine);
+      const page = bestPageOf(mine, priors);
       return {
         ...cell,
         primaryTreeId: treeId,
@@ -1021,6 +1060,7 @@ function runePageOptions(
           mine,
           (p) => p.runeIds.slice(1, 4),
           kOf('runeMinor'),
+          (rune) => priors('minor', String(rune)),
           r.games,
           `minor runes of the row with ${names.rune(id)}`,
         ),
@@ -1028,6 +1068,7 @@ function runePageOptions(
           mine,
           (p) => [p.secondaryTreeId],
           kOf('runeSecondary'),
+          (tree) => priors('secondaryTree', String(tree)),
           r.games,
           `secondary trees with ${names.rune(id)}`,
         ).map((t) => {
@@ -1038,6 +1079,7 @@ function runePageOptions(
               ofTree,
               (p) => p.runeIds.slice(4, 6),
               kOf('runeSecondary'),
+              (rune) => priors('secondaryRune', String(rune)),
               treeGames(t.id),
               `runes of this secondary tree with ${names.rune(id)}`,
             ),
@@ -1052,6 +1094,7 @@ function runePageOptions(
       pages,
       (p) => [p.statShardIds[row] ?? 0],
       shardK(row),
+      (shard) => priors('shard', `${row}:${shard}`),
       all.games,
       `${STAT_SHARD_ROWS[row]} shards`,
     ).sort((a, b) => b.impact - a.impact || b.games - a.games || a.id - b.id),
@@ -1068,11 +1111,12 @@ const FLASH = 4;
 /** The most successful pair on every game (no context moves it), and every regular pair. */
 function recommendSpells(
   byKind: (k: ChoiceKind) => ChoiceRow[],
+  priors: PriorLookup,
   names: NameLookup,
   fallback: Reason[],
 ): SummonerSpellsRecommendation {
   const rows = byKind('spells');
-  const base = bestChoice(rows, kOf('spells'));
+  const base = bestChoice(rows, kOf('spells'), undefined, (choice) => priors('spells', choice));
   const pairName = (key: string) =>
     parseIntList(key)
       .map((id) => names.summonerSpell(id))
@@ -1088,7 +1132,7 @@ function recommendSpells(
     games: base?.row.games ?? 0,
     winRate: round(winRate(base?.row)),
     reasons,
-    options: spellOptions(rows),
+    options: spellOptions(rows, priors),
   };
 }
 
@@ -1096,7 +1140,7 @@ const flashFirst = (ids: readonly number[]) =>
   ids.includes(FLASH) ? [FLASH, ...ids.filter((i) => i !== FLASH)] : [...ids];
 
 /** Every spell pair taken regularly, scored on every game: `impact` = `delta` (see `SpellOption`). */
-function spellOptions(rows: readonly ChoiceRow[]): SpellOption[] {
+function spellOptions(rows: readonly ChoiceRow[], priors: PriorLookup): SpellOption[] {
   const R = B.runeLists;
   const pooled = sumStats(rows);
   if (pooled.games === 0) return [];
@@ -1104,7 +1148,12 @@ function spellOptions(rows: readonly ChoiceRow[]): SpellOption[] {
     rows
       .filter((r) => r.games >= B.minChoiceGames && r.games / pooled.games >= R.spells.minShare)
       .map((r) => {
-        const delta = shrink(winRate(r) - winRate(pooled), r.games, kOf('spells'));
+        const delta = shrinkToward(
+          winRate(r) - winRate(pooled),
+          r.games,
+          kOf('spells'),
+          priors('spells', r.choice),
+        );
         const ids = flashFirst(parseIntList(r.choice));
         const share = r.games / pooled.games;
         return {

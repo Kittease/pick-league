@@ -201,6 +201,11 @@ export function createApp(deps: AppDeps): Hono<Env> {
     return c.json(value as T);
   };
 
+  // Per-patch data of the engine (the build's cross-champion priors), in the response cache: one
+  // compute per patch, dropped with the responses after every stats refresh.
+  const patchMemo = async <T>(key: string, load: () => Promise<T>): Promise<T> =>
+    (await cache.getOrCompute(key, load)).value as T;
+
   app.get(API_ROUTES.health, async (c) => {
     const h = await meta.health(db);
     return c.json(h, h.ok ? 200 : 503);
@@ -216,7 +221,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
   });
   app.post(API_ROUTES.build, async (c) => {
     const req = await parseBody(c, buildRequestSchema);
-    return cached(c, buildCacheKey(req), () => reco.build(db, req));
+    return cached(c, buildCacheKey(req), () => reco.build(db, req, patchMemo));
   });
   app.post(API_ROUTES.draft, async (c) => {
     const req = await parseBody(c, draftRequestSchema);

@@ -812,6 +812,42 @@ describe('recommendBuild', () => {
       }
     });
 
+    test('scores shrink toward the choice record over every champion (cross-champion prior)', () => {
+      const mu: Record<string, number> = {
+        'keystone|8351': 0.01,
+        'minor|8401': 0.01,
+        'shard|0:5007': 0.02,
+        'spells|3,4': 0.02,
+      };
+      const b = recommendBuild(
+        req(LEONA),
+        data({ priors: (slot, option) => mu[`${slot}|${option}`] ?? 0 }),
+      );
+      const o = b?.runes.options;
+      // Glacial Augment: raw delta 0 in 300 games, k 700 → (300 × 0 + 700 × 0.01) / 1000.
+      expect(o?.keystones.find((k) => k.id === 8351)?.delta).toBe(0.007);
+      expect(o?.keystones.find((k) => k.id === 8439)?.delta).toBe(0);
+      // Every Aftershock page takes Font of Life: raw 0 in 700 games, k 1,000 → 10 / 1700.
+      expect(
+        o?.keystones.find((k) => k.id === 8439)?.minors.find((r) => r.id === 8401)?.delta,
+      ).toBe(0.0059);
+      // Every page takes the offense shard 5007: raw 0 in 1,000 games, k 1,000 → 20 / 2000.
+      expect(o?.shards[0]?.[0]).toMatchObject({ id: 5007, delta: 0.01, impact: 0.01 });
+      // Flash + Exhaust: 46.7 % in 300 games vs 50 %, k 1,000 → (300 × −1/30 + 1000 × 0.02) / 1300.
+      const exhaust = b?.summonerSpells.options?.find((x) => x.spellIds[1] === 3);
+      expect(exhaust?.delta).toBe(0.0077);
+      // The default pair stays Flash + Ignite (its popularity bonus).
+      expect(b?.summonerSpells.spellIds).toEqual([4, 14]);
+    });
+
+    test('a strong prior can change a default choice, like the choice own record would', () => {
+      const b = recommendBuild(
+        req(LEONA),
+        data({ priors: (slot, option) => (slot === 'spells' && option === '3,4' ? 0.1 : 0) }),
+      );
+      expect(b?.summonerSpells.spellIds).toEqual([4, 3]);
+    });
+
     test('a shard that is only better overall does not replace the default one', () => {
       const b = recommendBuild(
         vsHealers,
