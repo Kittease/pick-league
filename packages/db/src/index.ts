@@ -14,6 +14,7 @@ export {
   type MigrationFile,
   migrate,
 } from './migrate.ts';
+export * from './queries/draft-models.ts';
 export * from './queries/history.ts';
 export * from './queries/history-sync.ts';
 export * from './queries/lobby.ts';
