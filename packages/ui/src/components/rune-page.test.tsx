@@ -135,24 +135,25 @@ const spell = (spellIds: [number, number], impact: number, share: number): Spell
   reasons: [],
 });
 
+function Spells({ onSelect }: { onSelect: (ids: [number, number]) => void }) {
+  const [selected, setSelected] = useState<[number, number]>([14, 4]);
+  return (
+    <SpellOptionList
+      options={[spell([4, 3], 0.01, 0.2), spell([4, 14], 0.002, 0.8)]}
+      selected={selected}
+      recommended={[4, 14]}
+      onSelect={(ids) => {
+        setSelected(ids);
+        onSelect(ids);
+      }}
+      lookup={runeLookup()}
+    />
+  );
+}
+
 test('a spell pair is chosen from the ranked list, the recommended one marked', async () => {
   const chosen: number[][] = [];
-  function Spells() {
-    const [selected, setSelected] = useState<[number, number]>([14, 4]);
-    return (
-      <SpellOptionList
-        options={[spell([4, 3], 0.01, 0.2), spell([4, 14], 0.002, 0.8)]}
-        selected={selected}
-        recommended={[4, 14]}
-        onSelect={(ids) => {
-          setSelected(ids);
-          chosen.push(ids);
-        }}
-        lookup={runeLookup()}
-      />
-    );
-  }
-  render(<Spells />);
+  render(<Spells onSelect={(ids) => chosen.push(ids)} />);
   const group = screen.getByRole('radiogroup', { name: 'Summoner spells' });
   const radios = within(group).getAllByRole('radio');
   expect(radios.map((r) => r.getAttribute('aria-label'))).toEqual([
@@ -162,4 +163,31 @@ test('a spell pair is chosen from the ranked list, the recommended one marked', 
   expect(radios[1]?.getAttribute('aria-checked')).toBe('true');
   await userEvent.setup().click(radios[0] as HTMLElement);
   expect(chosen).toEqual([[4, 3]]);
+});
+
+test('a spell pair shows its base value only: no context chip, whatever the API sent', () => {
+  const vsThresh = {
+    kind: 'matchup' as const,
+    label: '+1.3% than usual vs Thresh (512 games)',
+    delta: 0.013,
+    games: 512,
+  };
+  render(
+    <SpellOptionList
+      options={[{ ...spell([4, 3], 0.004, 0.2), impact: 0.017, reasons: [vsThresh] }]}
+      selected={[4, 14]}
+      recommended={[4, 14]}
+      onSelect={() => {}}
+      lookup={runeLookup()}
+    />,
+  );
+  expect(screen.queryByText(/than usual/)).toBeNull();
+  const group = screen.getByRole('radiogroup', { name: 'Summoner spells' });
+  expect(within(group).getByText(/\+0\.4/)).toBeTruthy();
+  expect(within(group).queryByText(/\+1\.7/)).toBeNull();
+});
+
+test('a rune cell shows and is tinted by its base value, not a context-adjusted impact', () => {
+  const shifted = { ...cell(1, 0.002), impact: 0.02 };
+  expect(heatStyle(shifted)?.backgroundColor).toContain('--up) 12%');
 });

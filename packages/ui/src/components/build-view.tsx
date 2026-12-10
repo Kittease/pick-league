@@ -277,7 +277,7 @@ function RunesSection({
           Rune page
         </h3>
         <span className="text-[10px] text-muted-foreground/80">
-          tint = win-rate points for this game · dot = recommended · outline = your page
+          tint = win-rate points vs the other choices · dot = recommended · outline = your page
         </span>
         {edited && (
           <Button

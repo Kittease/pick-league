@@ -1,6 +1,6 @@
 'use client';
 
-import type { Reason, SpellOption } from '@pick-league/shared';
+import type { SpellOption } from '@pick-league/shared';
 import { ConfidencePips } from '@pick-league/ui/components/confidence-pips';
 import { GameIcon } from '@pick-league/ui/components/game-icon';
 import { DeltaText, ReasonList } from '@pick-league/ui/components/reasons';
@@ -23,12 +23,9 @@ const HEADER =
 /** Same pair, whatever the D/F order. */
 export const pairKey = (ids: readonly number[]) => [...ids].sort((a, b) => a - b).join(',');
 
-const headline = (reasons: readonly Reason[]) =>
-  reasons.find((r) => r.delta !== 0 && r.kind !== 'base' && r.kind !== 'popularity');
-
 /**
- * Every summoner spell pair taken regularly, best for this game first; choosing a row picks the
- * pair (`selected`, any D/F order).
+ * Every summoner spell pair taken regularly, in the API's order (best `delta` first), each with
+ * its base value only; choosing a row picks the pair (`selected`, any D/F order).
  */
 export function SpellOptionList({
   options,
@@ -52,10 +49,7 @@ export function SpellOptionList({
       <div className={cn(GRID, HEADER)}>
         <span />
         <span className="col-span-2">Pair</span>
-        <span
-          className="text-right"
-          title="Win-rate points vs the other pairs, adjusted for your lane opponent(s) and the enemy team"
-        >
+        <span className="text-right" title="Win-rate points vs the other pairs">
           Impact
         </span>
         <span className="text-right" title="Share of games with this pair">
@@ -77,7 +71,6 @@ export function SpellOptionList({
       >
         {options.map((o, i) => {
           const key = pairKey(o.spellIds);
-          const top = headline(o.reasons);
           const isRecommended = key === pairKey(recommended);
           return (
             <HoverCardTrigger
@@ -107,20 +100,15 @@ export function SpellOptionList({
                   />
                 ))}
               </span>
-              <span className="flex min-w-0 flex-col leading-tight">
-                <span className="truncate text-xs font-medium">
-                  {name(o)}
-                  {isRecommended && (
-                    <span className="ml-1.5 text-[9px] font-semibold tracking-wider text-primary uppercase">
-                      recommended
-                    </span>
-                  )}
-                </span>
-                {top && (
-                  <span className="truncate text-[10px] text-muted-foreground">{top.label}</span>
+              <span className="truncate text-xs font-medium">
+                {name(o)}
+                {isRecommended && (
+                  <span className="ml-1.5 text-[9px] font-semibold tracking-wider text-primary uppercase">
+                    recommended
+                  </span>
                 )}
               </span>
-              <DeltaText delta={o.impact} className="text-right text-xs font-semibold" />
+              <DeltaText delta={o.delta} className="text-right text-xs font-semibold" />
               <span className="num text-right text-[11px]">{percent(o.share, 0)}</span>
               <span className="num text-right text-[11px] text-muted-foreground">
                 {percent(o.winRate, 0)}

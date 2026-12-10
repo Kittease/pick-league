@@ -38,13 +38,16 @@ type CellCard = ReturnType<typeof createHoverCardController<CellInfo>>;
 /** Win-rate points at which a cell's tint is full. */
 const FULL_TINT = 0.02;
 
-/** Background tint of a cell: green above 0, red below, stronger with the impact. */
+/**
+ * Background tint of a cell: green above 0, red below, stronger with its `delta` (the base value:
+ * no context of the game moves a rune).
+ */
 export function heatStyle(cell: RuneCell | undefined): React.CSSProperties | undefined {
-  if (!cell || deltaPoints(cell.impact) === '0.0') return undefined;
-  const strength = Math.min(Math.abs(cell.impact) / FULL_TINT, 1);
+  if (!cell || deltaPoints(cell.delta) === '0.0') return undefined;
+  const strength = Math.min(Math.abs(cell.delta) / FULL_TINT, 1);
   const mix = Math.round(8 + strength * 42);
   return {
-    backgroundColor: `color-mix(in oklab, var(${cell.impact > 0 ? '--up' : '--down'}) ${mix}%, transparent)`,
+    backgroundColor: `color-mix(in oklab, var(${cell.delta > 0 ? '--up' : '--down'}) ${mix}%, transparent)`,
   };
 }
 
@@ -75,7 +78,7 @@ function Cell({
   /** Tree selectors: tint only, no figure, narrower. */
   compact?: boolean;
 }) {
-  const impact = cell ? deltaPoints(cell.impact) : null;
+  const impact = cell ? deltaPoints(cell.delta) : null;
   return (
     <HoverCardTrigger
       controller={card}
@@ -108,8 +111,8 @@ function Cell({
         className={cn(
           'num text-[10px] leading-none',
           compact && 'sr-only',
-          cell && cell.impact > 0 && impact !== '0.0' && 'text-up',
-          cell && cell.impact < 0 && impact !== '0.0' && 'text-down',
+          cell && cell.delta > 0 && impact !== '0.0' && 'text-up',
+          cell && cell.delta < 0 && impact !== '0.0' && 'text-down',
         )}
       >
         {impact ?? '—'}
@@ -152,7 +155,8 @@ const COLUMN_TITLE =
 
 /**
  * The rune page of a build as the League client shows it, every rune, tree and shard tinted by
- * how it does in this game, the recommended ones dotted, the chosen ones outlined. Choosing a
+ * how it does vs the other choices of its slot, the recommended ones dotted, the chosen ones
+ * outlined. Choosing a
  * cell edits `draft` (the client's rules: one rune per row, two secondary rows).
  */
 export function RunePage({
@@ -352,7 +356,7 @@ export function RunePage({
                   <>
                     <div className="flex items-center gap-3 text-[11px]">
                       <span>
-                        Impact <b className="num">{deltaPoints(c.impact)}</b>
+                        Impact <b className="num">{deltaPoints(c.delta)}</b>
                       </span>
                       <span className="num">taken {percent(c.share, 1)}</span>
                       <span className="num text-muted-foreground">{percent(c.winRate, 1)} win</span>
