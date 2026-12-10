@@ -577,7 +577,7 @@ export function BuildDetails({
               Items
             </h3>
             <span className="text-[10px] text-muted-foreground/80">
-              usual build order · items without a badge show no measurable difference in win rate
+              items without a badge show no measurable difference in win rate
             </span>
             <span className="ml-auto shrink-0">
               <ItemSortControl value={sort} onChange={setSort} />
