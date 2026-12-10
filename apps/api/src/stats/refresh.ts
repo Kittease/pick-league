@@ -8,7 +8,8 @@
  *   sums of what each match brings, only get the new matches' share (`pl_stats_aggregate`); a
  *   patch that lost matches since it was counted is recomputed whole;
  * - the power curve sums (`stats_champion_power_sums`, 0045_power_curves.sql) the same way, with
- *   their own bookkeeping (`pl_stats_power`);
+ *   their own bookkeeping (`pl_stats_power`), and so are the item win-probability-added sums
+ *   (`stats_item_wpa_sums`, 0048_item_wpa_sums.sql, `pl_stats_item_wpa`);
  * - the other aggregates are materialized views recomputed from them: served ones are refreshed
  *   CONCURRENTLY, intermediate ones (only read by the refresh itself) plainly. The served names
  *   are plain views over these (`<name>_live`) and the copied rows of the frozen patches
@@ -54,11 +55,20 @@ export interface StatsPowerStep {
   power: true;
 }
 
+/**
+ * The item win-probability-added sums brought up to date (`pl_stats_item_wpa`,
+ * 0048_item_wpa_sums.sql, until no new match is left).
+ */
+export interface StatsItemWpaStep {
+  itemWpa: true;
+}
+
 export type StatsRefreshStep =
   | StatsViewStep
   | StatsIncrementalStep
   | StatsAggregateStep
-  | StatsPowerStep;
+  | StatsPowerStep
+  | StatsItemWpaStep;
 
 /**
  * The tables `pl_stats_fill` adds the new matches to, in the order it reports them:
@@ -146,6 +156,11 @@ export const STATS_REFRESH_ORDER: readonly StatsRefreshStep[] = [
   // patch that lost matches is emptied and added again in batches. Reads `participants` and
   // `stats_matches` only.
   { power: true },
+  // Item win probability added (0048_item_wpa_sums.sql): each completed item's purchase against
+  // the same model at the time of the purchase, summed per champion+role, stage and item. Kept
+  // like the power sums (own bookkeeping, a dirty patch emptied and added again in batches).
+  // Reads stats_participants (the build replay), participant_events and participants.
+  { itemWpa: true },
   { view: 'stats_champion_traits_live', concurrent: true },
   { view: 'stats_team_comp', concurrent: false, analyze: true },
   { view: 'stats_comp_thresholds_live', concurrent: true },
@@ -217,6 +232,10 @@ export interface RefreshResult {
   matchesPowered: number;
   /** Patches whose power curve sums this refresh emptied to add their matches again. */
   patchesRepowered: string[];
+  /** Matches this refresh added to the item WPA sums (`pl_stats_item_wpa`), backfill included. */
+  matchesItemWpa: number;
+  /** Patches whose item WPA sums this refresh emptied to add their matches again. */
+  patchesItemWpaRefilled: string[];
   /** Patches this refresh froze (`freeze.ts`): their statistics are copied and never recomputed. */
   patchesFrozen: string[];
 }
@@ -245,9 +264,10 @@ export interface RefreshOptions {
    * (about as long as a refresh took before 0030; implies `force`). The served views keep their
    * rows until they are refreshed from the rebuilt tables. For a doubt about the tables, or after
    * changing what the functions of 0030_incremental_stats.sql compute without emptying them.
-   * Emptying stats_matches also empties stats_aggregated_matches and stats_power_matches (they
-   * hang from it), which makes every patch dirty: the aggregate tables are recomputed whole too,
-   * and the power curve sums are emptied and filled again in batches.
+   * Emptying stats_matches also empties stats_aggregated_matches, stats_power_matches and
+   * stats_item_wpa_matches (they hang from it), which makes every patch dirty: the aggregate
+   * tables are recomputed whole too, and the power curve and item WPA sums are emptied and filled
+   * again in batches.
    */
   rebuild?: boolean;
   /**
@@ -265,6 +285,12 @@ export interface RefreshOptions {
    * (default 50,000). A dirty patch is emptied and then added again in calls of this size too.
    */
   powerBatchMatches?: number;
+  /**
+   * Matches added to the item WPA sums per call of `pl_stats_item_wpa`, i.e. per transaction
+   * (default 50,000: about a minute on production's 16.23, up to three with a cold cache). A
+   * dirty patch is emptied and then added again in calls of this size too.
+   */
+  itemWpaBatchMatches?: number;
   /**
    * Hours after the current patch's detection before the older patches are frozen (`freeze.ts`);
    * null = never. Default `DEFAULT_FREEZE_AFTER_HOURS`, or null when `views` is given, so that a
@@ -380,6 +406,8 @@ const NOTHING_DONE: Omit<RefreshResult, 'reason' | 'matchCount' | 'views'> = {
   patchesReaggregated: [],
   matchesPowered: 0,
   patchesRepowered: [],
+  matchesItemWpa: 0,
+  patchesItemWpaRefilled: [],
   patchesFrozen: [],
 };
 
@@ -531,6 +559,57 @@ async function fillPowerTables(
   return { powered, repowered };
 }
 
+/**
+ * Brings the item win-probability-added sums up to date: `pl_stats_item_wpa`
+ * (0048_item_wpa_sums.sql), exactly as `fillPowerTables` does with the power curve sums (a dirty
+ * patch is emptied, then filled in batches; emptied twice in one refresh, it ends the step).
+ */
+async function fillItemWpaTables(
+  conn: Queryable,
+  views: Record<string, number>,
+  options: RefreshOptions,
+): Promise<{ added: number; refilled: string[] }> {
+  const batch = Math.max(1, Math.floor(options.itemWpaBatchMatches ?? 50_000));
+  const spent: Record<string, number> = {};
+  const add = (step: string, ms: number) => {
+    spent[step] = (spent[step] ?? 0) + ms;
+    views[step] = Math.round(spent[step] ?? 0);
+  };
+  let added = 0;
+  const refilled: string[] = [];
+  for (;;) {
+    const steps = await conn<
+      { step: string; ms: number; row_count: string; patch: string | null }[]
+    >`SELECT step, ms, row_count, patch FROM pl_stats_item_wpa(${batch}::int)`;
+    let patch: string | null = null;
+    let taken = 0;
+    for (const s of steps) {
+      add(s.step, s.ms);
+      patch = s.patch;
+      if (s.step === 'stats_item_wpa_matches') taken = Number(s.row_count);
+    }
+    added += taken;
+    if (patch !== null) {
+      // Emptied a second time in this refresh: it loses counted matches while it is filled. The
+      // next refresh goes on from there, rather than this one never ending (see fillPowerTables).
+      if (refilled.includes(patch)) {
+        options.log?.('item WPA sums: patch emptied twice in one refresh, left for the next one', {
+          patch,
+        });
+        break;
+      }
+      refilled.push(patch);
+      continue;
+    }
+    if (taken < batch) break;
+  }
+  // Read by requests: statistics of what it holds now.
+  const t = performance.now();
+  await conn.unsafe('ANALYZE stats_item_wpa_sums');
+  add('stats_item_wpa_sums', performance.now() - t);
+  return { added, refilled };
+}
+
 export async function refreshStats(db: Db, options: RefreshOptions = {}): Promise<RefreshResult> {
   const started = performance.now();
   const conn = await db.reserve();
@@ -571,6 +650,7 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
         const filled = { computed: 0, recomputed: 0 };
         const aggregated = { matches: 0, patches: [] as string[] };
         const powered = { matches: 0, patches: [] as string[] };
+        const itemWpa = { matches: 0, patches: [] as string[] };
         for (const step of options.views ?? STATS_REFRESH_ORDER) {
           if ('incremental' in step) {
             const done = await fillIncrementalTables(conn, views, options);
@@ -588,6 +668,12 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
             const done = await fillPowerTables(conn, views, options);
             powered.matches += done.powered;
             powered.patches.push(...done.repowered);
+            continue;
+          }
+          if ('itemWpa' in step) {
+            const done = await fillItemWpaTables(conn, views, options);
+            itemWpa.matches += done.added;
+            itemWpa.patches.push(...done.refilled);
             continue;
           }
           const t = performance.now();
@@ -629,6 +715,8 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
         const patchesReaggregated = aggregated.patches;
         const matchesPowered = powered.matches;
         const patchesRepowered = powered.patches;
+        const matchesItemWpa = itemWpa.matches;
+        const patchesItemWpaRefilled = itemWpa.patches;
         options.log?.('stats refreshed', {
           matchCount,
           durationMs,
@@ -638,6 +726,8 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
           patchesReaggregated,
           matchesPowered,
           patchesRepowered,
+          matchesItemWpa,
+          patchesItemWpaRefilled,
           patchesFrozen,
           views,
         });
@@ -653,6 +743,8 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
           patchesReaggregated,
           matchesPowered,
           patchesRepowered,
+          matchesItemWpa,
+          patchesItemWpaRefilled,
           patchesFrozen,
         };
       } catch (err) {
