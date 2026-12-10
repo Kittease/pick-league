@@ -561,7 +561,7 @@ export function BuildDetails({
   choice?: BuildChoice;
   onChoiceChange?: (next: BuildChoice) => void;
 }) {
-  const [sort, setSort] = useState<ItemSort>('impact');
+  const [sort, setSort] = useState<ItemSort>('usual');
   const [own, setOwn] = useState<{ build: BuildResponse; choice: BuildChoice } | null>(null);
   const picked = choice ?? (own?.build === build ? own.choice : choiceOf(build));
   const pick = onChoiceChange ?? ((next: BuildChoice) => setOwn({ build, choice: next }));
@@ -577,7 +577,8 @@ export function BuildDetails({
               Items
             </h3>
             <span className="text-[10px] text-muted-foreground/80">
-              impact = win-rate points for this game · hover a row for the reasons
+              items without a badge show no measurable difference in win rate · hover a row for
+              details
             </span>
             <span className="ml-auto">
               <ItemSortControl value={sort} onChange={setSort} />
@@ -588,6 +589,7 @@ export function BuildDetails({
               <StarterList starters={items.starters ?? []} lookup={lookup} />
               <ItemOptionList
                 label="Boots"
+                kind="boots"
                 options={items.boots ?? []}
                 sort={sort}
                 lookup={lookup}
@@ -598,6 +600,7 @@ export function BuildDetails({
             </div>
             <ItemOptionList
               label="Legendary items"
+              kind="legendary"
               options={items.legendary ?? []}
               sort={sort}
               lookup={lookup}

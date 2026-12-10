@@ -1,6 +1,6 @@
 'use client';
 
-import type { ItemOption, Reason, StarterOption } from '@pick-league/shared';
+import type { ItemFlag, ItemOption, Reason, StarterOption } from '@pick-league/shared';
 import { ConfidencePips } from '@pick-league/ui/components/confidence-pips';
 import { GameIcon } from '@pick-league/ui/components/game-icon';
 import { DeltaText, ReasonList } from '@pick-league/ui/components/reasons';
@@ -22,25 +22,19 @@ import { cn } from '@pick-league/ui/lib/utils';
 const REASONS_DELAY = 600;
 const REASONS_CLOSE_DELAY = 300;
 
-export const ITEM_SORTS = ['impact', 'order', 'popularity'] as const;
+export const ITEM_SORTS = ['usual', 'popularity'] as const;
 export type ItemSort = (typeof ITEM_SORTS)[number];
 
 const SORT_LABEL: Record<ItemSort, string> = {
-  impact: 'Impact',
-  order: 'Build order',
+  usual: 'Usual build',
   popularity: 'Popularity',
 };
 
-/** Options in the chosen order; ties keep the API's order (by impact). */
+/** Options in the chosen order: the API's (the usual build) or the most built first. */
 export function sortOptions(options: readonly ItemOption[], sort: ItemSort): ItemOption[] {
   const list = [...options];
-  if (sort === 'order') {
-    return list.sort(
-      (a, b) => (a.avgPos ?? Number.POSITIVE_INFINITY) - (b.avgPos ?? Number.POSITIVE_INFINITY),
-    );
-  }
   if (sort === 'popularity') return list.sort((a, b) => b.share - a.share);
-  return list.sort((a, b) => b.impact - a.impact);
+  return list;
 }
 
 /** "Doran's Blade + Health Potion ×2" from a starting purchase's item ids. */
@@ -55,63 +49,65 @@ export function starterName(itemIds: readonly number[], lookup: StaticLookup | n
     .join(' + ');
 }
 
-/** The context reason that moves the option most, else its record. */
-function headline(reasons: readonly Reason[]): Reason | undefined {
-  return reasons.find((r) => r.delta !== 0 && r.kind !== 'base' && r.kind !== 'popularity');
+/** Which list: legendary items say "item 2", boots "after 1" (legendary items before them). */
+export type ItemListKind = 'legendary' | 'boots';
+
+/** Usual stage as shown in its column: "item 2" / "after 1", "—" when unknown. */
+export function stageLabel(kind: ItemListKind, stage: number | null | undefined): string {
+  if (stage === null || stage === undefined) return '—';
+  if (kind === 'legendary') return `item ${stage + 1}`;
+  return stage === 0 ? 'first' : `after ${stage}`;
+}
+
+/** "Avoid −2.4" / "Underrated +1.9". */
+export function flagText(flag: ItemFlag): string {
+  const sign = flag.points > 0 ? '+' : flag.points < 0 ? '−' : '';
+  return `${flag.kind === 'avoid' ? 'Avoid' : 'Underrated'} ${sign}${Math.abs(flag.points).toFixed(1)}`;
+}
+
+/** Compact flag on an item row: negative tone to avoid, positive tone when underrated. */
+function FlagBadge({ flag }: { flag: ItemFlag }) {
+  return (
+    <span
+      className={cn(
+        'num inline-flex shrink-0 items-center border px-1 py-px text-[9px] font-semibold tracking-wider uppercase',
+        flag.kind === 'avoid' ? 'border-down/50 text-down' : 'border-up/50 text-up',
+      )}
+    >
+      {flagText(flag)}
+    </span>
+  );
 }
 
 const HEADER =
   'text-[10px] font-semibold tracking-wider text-muted-foreground uppercase border-b border-border pb-1';
 
 /** Fixed columns shared by every row of a list: rank, icon(s), name, then the figures. */
-const ITEM_GRID =
-  'grid grid-cols-[16px_32px_minmax(0,1fr)_56px_40px_48px_44px_22px] items-center gap-x-2';
+const ITEM_GRID = 'grid grid-cols-[16px_32px_minmax(0,1fr)_52px_44px] items-center gap-x-2';
 const STARTER_GRID =
   'grid grid-cols-[16px_minmax(84px,auto)_minmax(0,1fr)_56px_48px_44px_22px] items-center gap-x-2';
-
-function Figures({
-  option,
-  order,
-}: {
-  option: ItemOption | StarterOption;
-  /** Item lists show the usual slot; starters have none. */
-  order?: number | null;
-}) {
-  return (
-    <>
-      <DeltaText delta={option.impact} className="text-right text-xs font-semibold" />
-      {order !== undefined && (
-        <span className="num text-right text-[11px] text-muted-foreground">
-          {order === null ? '—' : order.toFixed(1)}
-        </span>
-      )}
-      <span className="num text-right text-[11px]">{percent(option.share, 0)}</span>
-      <span className="num text-right text-[11px] text-muted-foreground">
-        {percent(option.winRate, 0)}
-      </span>
-      <span className="flex justify-end">
-        <ConfidencePips confidence={option.confidence} />
-      </span>
-    </>
-  );
-}
 
 function OptionRow({
   grid,
   rank,
   name,
   icons,
-  reasons,
+  badge,
+  detail,
+  popover,
   children,
 }: {
   grid: string;
   rank: number;
   name: string;
   icons: React.ReactNode;
-  reasons: Reason[];
+  /** Next to the name (an item's flag). */
+  badge?: React.ReactNode;
+  /** Muted second line under the name. */
+  detail?: string;
+  popover: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const top = headline(reasons);
   return (
     <li>
       <Popover openOnHover delay={REASONS_DELAY} closeDelay={REASONS_CLOSE_DELAY}>
@@ -124,21 +120,24 @@ function OptionRow({
           <span className="num text-[10px] text-muted-foreground">{rank}</span>
           {icons}
           <span className="flex min-w-0 flex-col leading-tight">
-            <span className="truncate text-xs font-medium">{name}</span>
-            {top && <span className="truncate text-[10px] text-muted-foreground">{top.label}</span>}
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-xs font-medium">{name}</span>
+              {badge}
+            </span>
+            {detail && <span className="truncate text-[10px] text-muted-foreground">{detail}</span>}
           </span>
           {children}
         </PopoverTrigger>
         <PopoverContent className="w-[440px] gap-2" side="top">
           <PopoverTitle className="text-xs font-semibold">{name}</PopoverTitle>
-          <ReasonList reasons={reasons} />
+          {popover}
         </PopoverContent>
       </Popover>
     </li>
   );
 }
 
-/** Every starting purchase, best vs the lane opponent(s) first. */
+/** Every starting purchase, the best record vs the other starts first. */
 export function StarterList({
   starters,
   lookup,
@@ -152,11 +151,8 @@ export function StarterList({
       <div className={cn(STARTER_GRID, HEADER)}>
         <span />
         <span className="col-span-2">Start</span>
-        <span
-          className="text-right"
-          title="Win-rate points vs the other starts, adjusted for your lane opponent(s)"
-        >
-          Impact
+        <span className="text-right" title="Win-rate points vs the other starts">
+          Delta
         </span>
         <span className="text-right" title="Share of games started this way">
           Taken
@@ -175,7 +171,7 @@ export function StarterList({
               grid={STARTER_GRID}
               rank={i + 1}
               name={name}
-              reasons={s.reasons}
+              popover={<ReasonList reasons={s.reasons} />}
               icons={
                 <span className="flex gap-0.5">
                   {s.itemIds.map((id, j) => (
@@ -190,7 +186,14 @@ export function StarterList({
                 </span>
               }
             >
-              <Figures option={s} />
+              <DeltaText delta={s.impact} className="text-right text-xs font-semibold" />
+              <span className="num text-right text-[11px]">{percent(s.share, 0)}</span>
+              <span className="num text-right text-[11px] text-muted-foreground">
+                {percent(s.winRate, 0)}
+              </span>
+              <span className="flex justify-end">
+                <ConfidencePips confidence={s.confidence} />
+              </span>
             </OptionRow>
           );
         })}
@@ -199,14 +202,54 @@ export function StarterList({
   );
 }
 
+const ITEM_REASON_LABELS: Partial<Record<Reason['kind'], string>> = {
+  matchup: 'Vs lane opponent',
+  popularity: 'Usual build',
+};
+
+const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
+
+/** The flag in plain words, e.g. "Players who bought it as their second item won 2.4 points…". */
+export function flagSentence(kind: ItemListKind, stage: number | null | undefined, flag: ItemFlag) {
+  const when =
+    stage === null || stage === undefined
+      ? ''
+      : kind === 'legendary'
+        ? ` as their ${ORDINAL[stage] ?? `${stage + 1}th`} item`
+        : stage === 0
+          ? ' before their first item'
+          : ` after ${stage} ${stage === 1 ? 'item' : 'items'}`;
+  const pts = Math.abs(flag.points).toFixed(1);
+  return `Players who bought ${kind === 'legendary' ? 'it' : 'them'}${when} won ${pts} points ${flag.points < 0 ? 'less' : 'more'} often than their gold and experience at that moment predicted (± ${flag.uncertainty.toFixed(1)} points, ${flag.purchases.toLocaleString('en-US')} purchases).`;
+}
+
+/** The flag explained in full, then what players adapt, then the usual build record. */
+function ItemDetails({ option, kind }: { option: ItemOption; kind: ItemListKind }) {
+  // The API's flag reason (its `base` one) for older clients: said in full above instead.
+  const rest = option.reasons.filter((r) => r.kind !== 'base');
+  return (
+    <>
+      {option.flag && (
+        <p className="flex items-start gap-2 text-xs text-foreground/90">
+          <FlagBadge flag={option.flag} />
+          <span>{flagSentence(kind, option.usualStage, option.flag)}</span>
+        </p>
+      )}
+      <ReasonList reasons={rest} kindLabels={ITEM_REASON_LABELS} />
+    </>
+  );
+}
+
 /** Boots or legendary items in the chosen order, one fixed grid for every row. */
 export function ItemOptionList({
   label,
+  kind,
   options,
   sort,
   lookup,
 }: {
   label: string;
+  kind: ItemListKind;
   options: readonly ItemOption[];
   sort: ItemSort;
   lookup: StaticLookup | null;
@@ -218,27 +261,21 @@ export function ItemOptionList({
         <span />
         <span className="col-span-2">{label}</span>
         <span
-          className={cn('text-right', sort === 'impact' && 'text-foreground')}
-          title="Win-rate points for this game: the item vs the alternatives, adjusted for your lane opponent(s), both teams' compositions and your duo"
+          className={cn('text-right', sort === 'usual' && 'text-foreground')}
+          title={
+            kind === 'legendary'
+              ? 'When most players complete it: item 2 = their second legendary item'
+              : 'Legendary items most players complete before them'
+          }
         >
-          Impact
-        </span>
-        <span
-          className={cn('text-right', sort === 'order' && 'text-foreground')}
-          title="Usual slot among the completed items (1 = first item)"
-        >
-          Slot
+          Usually
         </span>
         <span
           className={cn('text-right', sort === 'popularity' && 'text-foreground')}
-          title="Share of games where it is built"
+          title="Share of games where it is bought"
         >
           Built
         </span>
-        <span className="text-right" title="Win rate when built">
-          Win
-        </span>
-        <span />
       </div>
       <ol aria-label={label}>
         {sortOptions(options, sort).map((o, i) => {
@@ -250,10 +287,15 @@ export function ItemOptionList({
               grid={ITEM_GRID}
               rank={i + 1}
               name={name}
-              reasons={o.reasons}
+              badge={o.flag && <FlagBadge flag={o.flag} />}
+              {...(o.adaptations?.[0] ? { detail: o.adaptations[0].label } : {})}
+              popover={<ItemDetails option={o} kind={kind} />}
               icons={<GameIcon src={item?.iconUrl} alt={name} size={30} />}
             >
-              <Figures option={o} order={o.avgPos} />
+              <span className="num text-right text-[11px] text-muted-foreground">
+                {stageLabel(kind, o.usualStage)}
+              </span>
+              <span className="num text-right text-[11px]">{percent(o.share, 0)}</span>
             </OptionRow>
           );
         })}
