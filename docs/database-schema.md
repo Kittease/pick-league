@@ -23,6 +23,7 @@ patches ─┬─< champions / champion_spells / items / rune_trees / runes / su
                       └── stats_matches ──< stats_participants / stats_quest_items / stats_lanes / stats_participant_swaps
                                                                 (0..1: derived by the API's refresh, see Stats layer)
 patches ──< stats_*_frozen / stats_experience_history   (statistics of frozen patches, 0041: kept once their matches are deleted)
+draft_models                          (fitted draft pair models, 0049: the latest set of the two newest patches that have one; no link to patches)
 
 players ─┬── ladder_entries          (tracked set: current Challenger/GM/top Master state, plus tracked Diamond players; used to detect who played)
          ├── outside_masters         (Master+ players outside Riot's list: the counter of their last check; used to detect who played)
@@ -1290,6 +1291,47 @@ participants read from disk), so ~1 h for the 1.19M matches of 16.23 (24 calls o
 Checked against the study's own replay on 261 matches of 16.23 (9,191 purchases): same purchases,
 same stages, same frames but for games over 41 minutes (the study's export stopped at frame 40),
 residuals within 0.0024 on average (its XP encoding and float16 storage).
+
+### Draft pair model (`0049_draft_model.sql`)
+
+The fitted draft pair models (docs/architecture.md, Engine, Draft pair model; not used for scoring
+yet). Written only by `apps/api/scripts/fit-draft-model.ts --apply` (run daily by the API, see
+`DRAFT_MODEL_REFIT_HOURS`), read by the API's `PairModelStore`
+(`apps/api/src/services/pair-model.ts`). Not a statistic of the matches: no refresh reads or
+writes it, and freezing a patch does not touch it.
+
+```sql
+CREATE TABLE draft_models (
+  patch        text        NOT NULL,    -- no foreign key: outlives the patch (see below)
+  seed         smallint    NOT NULL,    -- 1, 2, 3: the set's logits are averaged
+  kind         text        NOT NULL CHECK (kind IN ('scratch', 'finetune')),
+  base_patch   text,                    -- finetune: the patch of the set it started from
+  games        integer     NOT NULL,    -- games of `patch` it was fitted on
+  fitted_at    timestamptz NOT NULL,    -- the same for the rows of a set
+  champion_ids smallint[]  NOT NULL,    -- Riot ids in the model's dense order (also in params)
+  params       bytea       NOT NULL,    -- float32 parameters, ~4 MB (below)
+  metrics      jsonb       NOT NULL,    -- {holdout: {games, constant, previous, finetune, scratch}, candidates, chosen, seconds}
+  PRIMARY KEY (patch, seed),
+  CHECK ((kind = 'finetune') = (base_patch IS NOT NULL))
+);
+```
+
+A **set** is the rows of one patch, fitted together. `saveDraftModelSet`
+(`packages/db/src/queries/draft-models.ts`) replaces its patch's rows and deletes the sets of every
+patch but the two newest that have one, in one transaction: each patch keeps its latest set, and
+the previous patch's set stays while the current one is refitted. It is what scores a new patch
+until that patch has its own set, and what every refit of the new patch fine-tunes from, so it
+must survive the deletion of its patch's raw matches (72 h after the next patch), its freeze and
+the deletion of its `patches` row: hence no foreign key. `metrics.holdout` holds the held-out
+log-loss (the latest day of games) of the candidates compared (`finetune`, `scratch`, null when
+not a candidate), the earlier patch's set as is (`previous`) and a constant.
+
+`params` (`apps/api/src/engine/pair-model/serialize.ts`), little-endian: `'PLPM'`, version 1, C,
+rank, the number of non-zero sparse weights nnz; the C Riot champion ids; the games per champion +
+role of the fit data (u32 [5C], the pick shares of the decomposition); then float32 side [4], b
+[5C], U, P, Q [5C × rank], S, K [25 × rank]; then the non-zero sparse weights as u32 indexes into
+the 35 × C × C tables and their float32 values. About 0.5 M non-zero weights, 4.2 MB per seed for
+C = 173 (25 MB for two sets).
 
 ### Materialized views
 
