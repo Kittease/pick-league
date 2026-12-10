@@ -585,24 +585,31 @@ export interface LateItem {
 }
 
 /**
- * One option of a ranked item list (starters, boots, legendary items), scored for this game.
- * `impact` = `delta` + how much better or worse it did in each context of this game (lane
- * opponents, enemy and ally composition traits, duo partner), each shrunk by its sample size.
+ * One option of an item list (starters, boots, legendary items). No context of the game enters
+ * any number (since 2026-12-09; before, `impact` added shifts for the lane opponent, both teams'
+ * traits and the duo partner).
  */
 export interface ItemOptionBase {
   /** Games (participants) that took it. */
   games: number;
   /** Share of the champion + role's games that took it, 0..1. */
   share: number;
-  /** Win rate of those games, 0..1. */
+  /** Win rate of those games, 0..1 (raw: items bought late win more, it is not their value). */
   winRate: number;
-  /** Shrunk win-rate delta vs the alternatives, in every game (see each list). */
+  /**
+   * Starters: shrunk win-rate delta vs the other starts. Boots and legendary items: the win
+   * probability added at the usual stage (`ItemFlag`), shrunk, whether clear or not (0 without
+   * the data).
+   */
   delta: number;
-  /** `delta` adjusted for this game's contexts: the list's default order, descending. */
+  /**
+   * Starters: `delta`. Boots and legendary items: `flag.points` / 100 when the item has a flag,
+   * else 0 (kept for desktop ≤ 0.11.0, which sorts and shows it).
+   */
   impact: number;
   /** 0..1, from `games`. */
   confidence: number;
-  /** Context reasons first (largest first), then the base record. */
+  /** The flag (if any), then the purchase adaptations, then the record. */
   reasons: Reason[];
 }
 
@@ -611,31 +618,77 @@ export interface StarterOption extends ItemOptionBase {
   itemIds: number[];
 }
 
+/**
+ * A clear win-probability difference of buying the item at its usual stage, compared with the
+ * other items bought at that point of the build (most items have none: no measurable
+ * difference). Per purchase: (buyer won) − the team's win probability at that moment from the
+ * game state (gold, experience), averaged and shrunk.
+ */
+export interface ItemFlag {
+  kind: 'avoid' | 'underrated';
+  /** Points of win probability (−2.4 = 2.4 points less often than expected), one decimal. */
+  points: number;
+  /** ± uncertainty of `points` (one standard deviation), one decimal. */
+  uncertainty: number;
+  /** Purchases behind it at that stage (the previous patch weighted), rounded. */
+  purchases: number;
+}
+
+/**
+ * What players of the champion + role do in one context of this game, e.g. "Bought in 57% of
+ * games against AD-heavy teams (24% otherwise)". Describes, never a win effect.
+ */
+export interface ItemAdaptation {
+  /** `vs_comp`: an enemy composition trait (`trait`); `matchup`: a lane opponent (`championId`). */
+  kind: 'vs_comp' | 'matchup';
+  label: string;
+  /** Share of the games in that context in which it was bought, 0..1. */
+  share: number;
+  /** Share in the champion + role's other games, 0..1. */
+  otherShare: number;
+  /** Games of the champion + role in that context. */
+  games: number;
+  trait?: CompTrait;
+  championId?: number;
+}
+
 export interface ItemOption extends ItemOptionBase {
   itemId: number;
   /**
-   * Usual slot among the completed items (1 = first completed item, boots counted apart), null
-   * when unknown. Boots: their usual place among the completed items (0.8 = before the first).
+   * Mean slot among the completed items (1 = first completed item, boots counted apart), null
+   * when unknown. Boots: the mean number of completed items before them.
    */
   avgPos: number | null;
+  /**
+   * Usual build stage: legendary items completed before it, the most frequent one (0 = bought as
+   * the first legendary item, shown "item 1"; boots: 0 = before the first item). From the
+   * purchases' table, else from `avgPos` rounded; null when unknown. Absent before 2026-12-09.
+   */
+  usualStage?: number | null;
+  /** Share of the purchases at `usualStage` that were this item, 0..1 (absent without the data). */
+  stageShare?: number;
+  /** Clear win-probability difference at `usualStage`; absent for most items. */
+  flag?: ItemFlag;
+  /** Purchase adaptations to this game (largest difference first); absent when none is clear. */
+  adaptations?: ItemAdaptation[];
 }
 
 export interface ItemsRecommendation {
   /**
-   * Every starting purchase taken often enough, best for this game first: `delta` vs the other
-   * starts, `impact` adjusted for the lane opponent(s).
+   * Every starting purchase taken often enough, by `delta` (vs the other starts, shrunk; no
+   * context of the game).
    */
   starters: StarterOption[];
   /**
-   * Every pair of boots bought often enough, best for this game first: `delta` vs the other
-   * boots, `impact` adjusted for the lane opponent(s) and enemy composition traits.
+   * Every pair of boots bought often enough, in the usual build order: `usualStage`, then the
+   * most bought at that stage. `flag` where the win probability added is clearly non-zero.
    */
   boots: ItemOption[];
   /**
-   * Every completed (non-boots) item the champion + role builds regularly, best for this game
-   * first: `delta` vs the players at the same point of their build who did not build it,
-   * `impact` adjusted for the lane opponent(s), enemy and ally composition traits and the duo
-   * partner(s).
+   * Every completed (non-boots) item the champion + role builds regularly, in the usual build
+   * order (`usualStage`, then the most bought at that stage); `flag` where the win probability
+   * added is clearly non-zero, `adaptations` where players clearly buy it more (or less) in a
+   * context of this game.
    */
   legendary: ItemOption[];
   /** Starting purchase, e.g. [World Atlas, Health Potion x2] → item ids, duplicates allowed. */
