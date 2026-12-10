@@ -531,53 +531,7 @@ function allyTraitContext(trait: CompTrait, data: BuildData): Context {
 // Ranked item lists
 // ---------------------------------------------------------------------------
 
-/** How an option did in one context of this game, vs how it does everywhere (shrunk). */
-interface ContextShift {
-  ctx: Context;
-  delta: number;
-  games: number;
-}
-
-function shiftReason(shift: ContextShift, itemId?: number): Reason {
-  const c = shift.ctx;
-  return {
-    kind: c.kind,
-    label: `${formatDelta(shift.delta)} than usual ${c.label} (${c.note ? `${c.note}, ` : ''}${formatGames(shift.games)})`,
-    delta: round(shift.delta),
-    games: shift.games,
-    ...(itemId !== undefined ? { itemId } : {}),
-    ...(c.championIds ? { championIds: c.championIds } : {}),
-    ...(c.trait ? { trait: c.trait } : {}),
-  };
-}
-
-/**
- * How much better or worse `choice` did in each context (with `minContextGames` games) than its
- * overall `base` delta, compared with the other choices of its kind there, shrunk with `k`.
- */
-function contextShifts(
-  contexts: readonly Context[],
-  kind: ChoiceKind,
-  choice: string,
-  base: number,
-  k: number,
-): ContextShift[] {
-  return contexts.flatMap((ctx): ContextShift[] => {
-    const row = ctx.rows.find((r) => r.kind === kind && r.choice === choice);
-    const pooled = sumStats(ctx.rows.filter((r) => r.kind === kind));
-    if (!row || row.games < B.minContextGames || pooled.games === 0) return [];
-    const raw = winRate(row) - winRate(pooled);
-    return [{ ctx, delta: shrink(raw - base, row.games, k), games: row.games }];
-  });
-}
-
-const byShift = (a: ContextShift, b: ContextShift) => Math.abs(b.delta) - Math.abs(a.delta);
-const sumShifts = (shifts: readonly ContextShift[]) => shifts.reduce((t, x) => t + x.delta, 0);
-/** Shifts worth a reason: at least 0.1 point (every shift counts in `impact`). */
-const shownShifts = (shifts: readonly ContextShift[]) =>
-  shifts.filter((x) => Math.abs(x.delta) >= 0.001);
-
-/** Options sorted by impact, then games, then key; their shifts as reasons before the base ones. */
+/** Options sorted by impact, then games, then key. */
 function finishOptions<T extends { impact: number; games: number; key: string }>(
   options: T[],
   max: number,
