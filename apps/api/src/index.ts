@@ -66,7 +66,11 @@ const refresher = new StatsRefresher(refreshDb, {
     cache.clear();
     void buildPriors.reload();
   },
-  onCompleted: () => void refitter.maybeRefit(),
+  // A set stored by a manual run is picked up here (only the sets fitted since are loaded).
+  onCompleted: () => {
+    reloadPairModels();
+    void refitter.maybeRefit();
+  },
   onError: (err) => log.error('stats refresh failed', { error: (err as Error).message }),
 });
 refresher.start();
