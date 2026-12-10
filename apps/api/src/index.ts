@@ -7,6 +7,7 @@ import { createApp } from './http/app.ts';
 import { TtlCache } from './http/cache.ts';
 import { TokenBucketLimiter } from './http/rate-limit.ts';
 import { createLogger } from './logger.ts';
+import { BuildPriors, dbPriorSource } from './services/build-priors.ts';
 import { StatsRefresher } from './stats/refresh.ts';
 
 const config = (() => {
@@ -24,6 +25,12 @@ const { applied } = await migrate(db, { log: (m) => log.info(m) });
 log.info('migrations ok', { applied: applied.length });
 
 const cache = new TtlCache<unknown>(config.cacheTtlMs);
+// The build's cross-champion prior sums: loaded in the background now and after every refresh,
+// never by a request (a load reads every rune page of a patch: seconds to tens of seconds).
+const buildPriors = new BuildPriors(dbPriorSource(db), (err, patch) =>
+  log.error('build priors load failed', { patch, error: (err as Error).message }),
+);
+void buildPriors.reload();
 const limiter =
   config.rateLimitPerMinute > 0
     ? new TokenBucketLimiter({ burst: config.rateLimitBurst, perMinute: config.rateLimitPerMinute })
@@ -38,7 +45,10 @@ const refresher = new StatsRefresher(refreshDb, {
   workMem: config.statsRefreshWorkMem,
   statusDb: db,
   log: (msg, fields) => log.info(msg, fields),
-  onRefreshed: () => cache.clear(),
+  onRefreshed: () => {
+    cache.clear();
+    void buildPriors.reload();
+  },
   onError: (err) => log.error('stats refresh failed', { error: (err as Error).message }),
 });
 refresher.start();
@@ -46,6 +56,7 @@ refresher.start();
 const app = createApp({
   db,
   cache,
+  buildPriors,
   limiter,
   log,
   stats: refresher,

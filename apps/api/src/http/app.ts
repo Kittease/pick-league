@@ -30,6 +30,7 @@ import { bodyLimit } from 'hono/body-limit';
 import type { z } from 'zod';
 import { ApiError } from '../errors.ts';
 import type { Logger } from '../logger.ts';
+import type { BuildPriors } from '../services/build-priors.ts';
 import * as history from '../services/history.ts';
 import * as lobby from '../services/lobby.ts';
 import * as meta from '../services/meta.ts';
@@ -66,6 +67,8 @@ export interface AppDeps {
   apiToken?: string;
   /** Ranked history answers (default: kept `HISTORY_CACHE_TTL_MS`). */
   historyCache?: TtlCache<unknown>;
+  /** The build's cross-champion prior sums, loaded in the background (absent: priors of 0). */
+  buildPriors?: Pick<BuildPriors, 'get'>;
 }
 
 /**
@@ -201,11 +204,6 @@ export function createApp(deps: AppDeps): Hono<Env> {
     return c.json(value as T);
   };
 
-  // Per-patch data of the engine (the build's cross-champion priors), in the response cache: one
-  // compute per patch, dropped with the responses after every stats refresh.
-  const patchMemo = async <T>(key: string, load: () => Promise<T>): Promise<T> =>
-    (await cache.getOrCompute(key, load)).value as T;
-
   app.get(API_ROUTES.health, async (c) => {
     const h = await meta.health(db);
     return c.json(h, h.ok ? 200 : 503);
@@ -221,7 +219,9 @@ export function createApp(deps: AppDeps): Hono<Env> {
   });
   app.post(API_ROUTES.build, async (c) => {
     const req = await parseBody(c, buildRequestSchema);
-    return cached(c, buildCacheKey(req), () => reco.build(db, req, patchMemo));
+    return cached(c, buildCacheKey(req), () =>
+      reco.build(db, req, (patch) => deps.buildPriors?.get(patch)),
+    );
   });
   app.post(API_ROUTES.draft, async (c) => {
     const req = await parseBody(c, draftRequestSchema);

@@ -22,6 +22,7 @@ import {
   indexPower,
   LANE_ROLES,
   type PatchChoice,
+  type PriorSum,
   patchesUsedFor,
   previousWeight,
   recommendBuild,
@@ -153,17 +154,15 @@ function withPower(
 }
 
 /**
- * Keeps a per-patch value computed once: `load` runs on a miss (the API passes its response cache,
- * cleared after every stats refresh). The default computes every time.
+ * The cross-champion prior sums of a patch as held now (`BuildPriors`), undefined when not loaded
+ * (yet): that patch then adds nothing to the priors. Never loads anything.
  */
-export type PatchMemo = <T>(key: string, load: () => Promise<T>) => Promise<T>;
-
-const noMemo: PatchMemo = (_key, load) => load();
+export type PriorSumsOf = (patch: PatchId) => readonly PriorSum[] | undefined;
 
 export async function build(
   q: Queryable,
   req: BuildRequest,
-  memo: PatchMemo = noMemo,
+  priorSumsOf: PriorSumsOf = () => undefined,
 ): Promise<BuildResponse> {
   const ctx = await patchContext(q, req.patch);
   if (!(await repo.championExists(q, ctx.patches, req.championId))) {
@@ -240,7 +239,6 @@ export async function build(
     itemWpa,
     items,
     names,
-    priorSums,
   ] = await Promise.all([
     repo.loadChoices(q, weights, req.championId, req.role),
     repo.loadChoiceMatchups(q, weights, req.championId, req.role, opponentIds),
@@ -257,12 +255,6 @@ export async function build(
     repo.loadItemWpa(q, patches, req.role, req.championId),
     repo.loadItems(q, ctx.current),
     repo.loadNames(q, ctx.patches),
-    // One aggregate over every champion + role per patch, shared by every build request.
-    Promise.all(
-      weights.map((x) =>
-        memo(`build-priors|${x.patch}`, () => repo.loadChoicePriorSums(q, x.patch)),
-      ),
-    ),
   ]);
   const compTraits = sumWeighted(compTraitRows, weightOf, (r) => `${r.side}|${r.trait}`);
   const result = recommendBuild(req, {
@@ -285,7 +277,9 @@ export async function build(
     lanePhase,
     itemSwaps,
     itemWpa,
-    priors: combinePriors(weights.map((x, i) => ({ weight: x.weight, sums: priorSums[i] ?? [] }))),
+    priors: combinePriors(
+      weights.map((x) => ({ weight: x.weight, sums: priorSumsOf(x.patch) ?? [] })),
+    ),
     names,
   });
   if (!result)
