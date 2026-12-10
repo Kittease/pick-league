@@ -7,6 +7,7 @@ import {
   lanePhaseText,
   laneTitle,
   lateSwapText,
+  scoringText,
   signedNumber,
   timeAgo,
 } from './format';
@@ -19,6 +20,19 @@ test('deltaPoints: no sign when the value rounds to zero', () => {
   expect(deltaPoints(0)).toBe('0.0');
   expect(deltaSign(-0.0003)).toBe(0);
   expect(deltaSign(-0.0006)).toBe(-1);
+});
+
+test('scoringText: the draft model clause, nothing for the statistics or older APIs', () => {
+  const model = { kind: 'model' as const, patch: '16.24', games: 1_030_474, fittedAt: '' };
+  expect(scoringText({ ...model, previousPatch: false })).toBe(
+    'draft model fitted on 1.03M games of 16.24',
+  );
+  expect(scoringText({ ...model, patch: '16.23', previousPatch: true })).toBe(
+    'draft model fitted on 1.03M games of 16.23, the previous patch',
+  );
+  expect(scoringText({ ...model, games: 48_213 })).toBe('draft model fitted on 48k games of 16.24');
+  expect(scoringText({ kind: 'statistics', patch: '16.24' })).toBeNull();
+  expect(scoringText(undefined)).toBeNull();
 });
 
 test('timeAgo', () => {

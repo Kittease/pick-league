@@ -91,6 +91,7 @@ import {
   patchesText,
   percent,
   ROLE_LABEL,
+  scoringText,
 } from '@pick-league/ui/lib/format';
 import {
   bestScore,
@@ -1013,7 +1014,11 @@ export function DraftPlanner({
                   <Loader2Icon className="size-3.5 animate-spin" aria-label="Updating" />
                 )}
                 {pickTeam && picks.status === 'ok' && (
-                  <span className="num">patch {picks.data.patch}</span>
+                  <span className="num">
+                    {[`patch ${picks.data.patch}`, scoringText(picks.data.scoring)]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
                 )}
                 {pickTeam && (
                   <span className="ml-auto">

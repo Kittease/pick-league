@@ -1,4 +1,10 @@
-import type { LanePhaseDiff, LateSwap, Position, ReasonKind } from '@pick-league/shared';
+import type {
+  LanePhaseDiff,
+  LateSwap,
+  Position,
+  ReasonKind,
+  ScoringSource,
+} from '@pick-league/shared';
 import { type ConfidenceLevel, confidenceLevel } from './confidence';
 
 export const ROLE_LABEL: Record<Position, string> = {
@@ -31,6 +37,18 @@ export function percent(rate: number, digits = 1): string {
 /** ["16.22", "16.21"] → "16.22 + 16.21" (patches whose stats were combined). */
 export function patchesText(patches: readonly string[]): string {
   return patches.join(' + ');
+}
+
+/**
+ * The meta-line clause of an answer scored by the draft model: "draft model fitted on 1.03M games
+ * of 16.24" ("…of 16.23, the previous patch" when an earlier patch's model is used as is). Null
+ * for the statistics or an API older than the field: nothing to say.
+ */
+export function scoringText(scoring: ScoringSource | undefined): string | null {
+  if (scoring?.kind !== 'model' || scoring.games === undefined) return null;
+  const n = scoring.games;
+  const games = n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : compact(n);
+  return `draft model fitted on ${games} games of ${scoring.patch}${scoring.previousPatch ? ', the previous patch' : ''}`;
 }
 
 /** 48213 → "48.2k". */

@@ -27,6 +27,7 @@ import {
   patchesText,
   percent,
   ROLE_LABEL,
+  scoringText,
 } from '@pick-league/ui/lib/format';
 import {
   belowBestText,
@@ -243,6 +244,7 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
   // One line that ends in an ellipsis when the panel is narrow (full text on hover).
   const meta = [
     data ? `patch ${data.patch}` : null,
+    scoringText(data?.scoring),
     state.settings.ownedOnly && state.availableCount !== null
       ? `from your ${state.availableCount} champions`
       : null,
