@@ -7,6 +7,7 @@ import {
   type Db,
   insertParsedMatch,
   migrate,
+  type ParsedMatch,
   upsertPatchStaticData,
 } from '@pick-league/db';
 import { type GenerateOptions, generateMatches, syntheticStaticData } from './synthetic.ts';
@@ -51,6 +52,22 @@ export async function seedSyntheticPatch(
 ): Promise<void> {
   await upsertPatchStaticData(db, syntheticStaticData(options.patch));
   const matches = generateMatches(options);
+  let next = 0;
+  const worker = async () => {
+    while (next < matches.length) {
+      const m = matches[next++];
+      if (m) await insertParsedMatch(db, m, { enqueueEnrichment: false, markQueueDone: false });
+    }
+  };
+  await Promise.all(Array.from({ length: concurrency }, worker));
+}
+
+/** Inserts already generated matches (their patch's static data must be there). */
+export async function seedParsedMatches(
+  db: Db,
+  matches: readonly ParsedMatch[],
+  concurrency = 8,
+): Promise<void> {
   let next = 0;
   const worker = async () => {
     while (next < matches.length) {

@@ -1277,3 +1277,143 @@ export function generateMatches(options: GenerateOptions): ParsedMatch[] {
 }
 
 export { ANTI_HEAL as SYNTH_ANTI_HEAL_ITEMS };
+
+// ---------------------------------------------------------------------------
+// Item win probability added (0048_item_wpa_sums.sql): scripted purchases
+// ---------------------------------------------------------------------------
+
+/** One scripted item event: game time (ms), what happened, the item. */
+type ScriptedItemEvent = readonly [atMs: number, type: 'P' | 'S' | 'U', itemId: number];
+
+const MINUTE = 60_000;
+
+/**
+ * Item event scripts of `itemWpaCaseMatches`, per (match, participant id): an undone purchase
+ * bought again later and one never bought again, an undo taking back the second of two purchases,
+ * a repurchase after a sale, boots before any item and after six, a sixth item (stage 5, not
+ * kept), second boots (not counted), undone boots, purchases after minute 35 and after the last
+ * full minute of the game.
+ */
+export const ITEM_WPA_SCRIPTS = {
+  /** Match 0: 24+ frames. */
+  normal: {
+    1: [
+      [10 * MINUTE, 'P', 3031],
+      [10 * MINUTE + 1000, 'U', 3031],
+      [15 * MINUTE, 'P', 3031], // stage 0 here, not at minute 10
+      [20 * MINUTE, 'P', 6672], // stage 1
+      [21 * MINUTE + 700, 'P', 3094],
+      [21 * MINUTE + 900, 'U', 3094], // never bought again: not counted
+      [21 * MINUTE + 59_999, 'P', 3006], // boots, stage 2, minute 21
+    ],
+    2: [
+      [5 * MINUTE, 'P', 3047], // boots before any item: stage 0
+      [11 * MINUTE + 30_000, 'P', 3036], // stage 0
+      [13 * MINUTE, 'S', 3036],
+      [14 * MINUTE, 'P', 3036], // bought again: counted once, at minute 11
+      [16 * MINUTE, 'P', 3033], // stage 1
+      [17 * MINUTE, 'S', 3047],
+      [17 * MINUTE + 500, 'P', 3111], // second boots: not counted
+    ],
+    3: [
+      [5 * MINUTE, 'P', 3036],
+      [7 * MINUTE, 'P', 3033],
+      [9 * MINUTE, 'P', 3071],
+      [11 * MINUTE, 'P', 3078],
+      [13 * MINUTE, 'P', 6333], // stage 4
+      [15 * MINUTE, 'P', 3053], // stage 5: not kept
+      [17 * MINUTE, 'P', 3020], // boots after six items: stage 4
+    ],
+    6: [
+      [5 * MINUTE, 'P', 3065],
+      [6 * MINUTE, 'P', 3065],
+      [6 * MINUTE + 500, 'U', 3065], // takes back the purchase of minute 6: counted at minute 5
+      [8 * MINUTE, 'P', 3047],
+      [8 * MINUTE + 300, 'U', 3047], // boots taken back
+      [9 * MINUTE, 'P', 3158], // first finished boots, stage 1
+    ],
+  },
+  /** Match 1: 39 frames (game of 2,300 s): the last full minute is 37. */
+  long: {
+    4: [
+      [36 * MINUTE + 30_000, 'P', 3036], // stage 0, minute 36 (model row 35)
+      [37 * MINUTE + 50_000, 'P', 3033], // stage 1, minute 37
+      [38 * MINUTE + 20_000, 'P', 3047], // after the last full minute: minute 37
+    ],
+    9: [
+      [2 * MINUTE, 'P', 3158], // boots, stage 0
+      [35 * MINUTE + 1000, 'P', 3071], // stage 0, minute 35
+    ],
+  },
+  /** Match 2: frames up to minute 13 only (14 frames): everything later is judged at minute 12. */
+  short: {
+    5: [
+      [12 * MINUTE + 59_000, 'P', 3089], // minute 12
+      [20 * MINUTE, 'P', 3135], // minute 12
+      [25 * MINUTE, 'P', 3020], // minute 12, boots stage 2
+    ],
+  },
+} as const satisfies Record<string, Record<number, readonly ScriptedItemEvent[]>>;
+
+function scriptedEvents(participantId: number, script: readonly ScriptedItemEvent[]) {
+  return script.map(
+    ([atMs, type, itemId], i): ParsedItemEvent => ({
+      participantId,
+      seq: i + 1,
+      atMs,
+      type: type === 'P' ? 'PURCHASED' : type === 'S' ? 'SOLD' : 'UNDO',
+      itemId,
+      undoAfterItemId: type === 'U' ? 0 : null,
+    }),
+  );
+}
+
+/** `values` cut or continued (by its last per-minute step) to `count` frames. */
+function resizeFrames(values: number[], count: number): number[] {
+  const last = values.length - 1;
+  const stepPerMin = (values[last] ?? 0) - (values[last - 1] ?? 0);
+  return Array.from({ length: count }, (_, m) =>
+    m <= last ? (values[m] as number) : (values[last] as number) + (m - last) * stepPerMin,
+  );
+}
+
+/**
+ * Three synthetic matches (not remakes) whose scripted participants' item events are replaced by
+ * `ITEM_WPA_SCRIPTS` (the others keep their generated ones): `normal`, `long` (2,300 s, 39 frames)
+ * and `short` (frames 0..13). Insert them after `syntheticStaticData(patch)`.
+ */
+export function itemWpaCaseMatches(options: GenerateOptions): ParsedMatch[] {
+  const generated = generateMatches({ ...options, count: Math.max(options.count, 12) }).filter(
+    (m) => !m.match.isRemake && (m.participants[0]?.goldByMinute.length ?? 0) >= 24,
+  );
+  const cases = [
+    { script: ITEM_WPA_SCRIPTS.normal, frames: null, durationS: null },
+    { script: ITEM_WPA_SCRIPTS.long, frames: 39, durationS: 2300 },
+    { script: ITEM_WPA_SCRIPTS.short, frames: 14, durationS: null },
+  ] as const;
+  return cases.map(({ script, frames, durationS }, i) => {
+    const m = generated[i];
+    if (!m) throw new Error('not enough generated matches for the item WPA cases');
+    const scripted = new Map<number, readonly ScriptedItemEvent[]>(
+      Object.entries(script).map(([id, events]) => [Number(id), events]),
+    );
+    return {
+      ...m,
+      match: { ...m.match, durationS: durationS ?? m.match.durationS },
+      participants: m.participants.map((p) =>
+        frames === null
+          ? p
+          : {
+              ...p,
+              goldByMinute: resizeFrames(p.goldByMinute, frames),
+              xpByMinute: resizeFrames(p.xpByMinute, frames),
+              csByMinute: resizeFrames(p.csByMinute, frames),
+            },
+      ),
+      itemEvents: [
+        ...m.itemEvents.filter((e) => !scripted.has(e.participantId)),
+        ...[...scripted].flatMap(([id, events]) => scriptedEvents(id, events)),
+      ],
+    };
+  });
+}
