@@ -5,6 +5,7 @@
  * 3. adjusted for enemy composition traits (data-backed deltas, else Data Dragon tag rules),
  * 4. situational items also answer the own team: duo partner and ally composition traits
  *    (data-backed deltas only).
+ * Runes (keystone, page, shards) and summoner spells stay at layer 1: no context moves them.
  * Every piece carries reasons with the win-rate delta and sample size.
  */
 import type {
@@ -29,7 +30,7 @@ import type {
   StarterOption,
   SummonerSpellsRecommendation,
 } from '@pick-league/shared';
-import { STAT_SHARD_ROWS, STAT_SHARDS_BY_ID } from '@pick-league/shared';
+import { STAT_SHARD_ROWS } from '@pick-league/shared';
 import {
   DUO_ROLES,
   ENGINE_CONFIG,
@@ -381,15 +382,8 @@ export function recommendBuild(req: BuildRequest, data: BuildData): BuildRespons
   const damage: 'physical' | 'magic' =
     (selfTraits?.physicalShare ?? 0.5) >= (selfTraits?.magicShare ?? 0.5) ? 'physical' : 'magic';
 
-  const runes = recommendRunes(
-    byKind,
-    primaryMatchup,
-    matchupContexts,
-    traitContexts,
-    names,
-    fallback,
-  );
-  const summonerSpells = recommendSpells(byKind, matchupContexts, traitContexts, names, fallback);
+  const runes = recommendRunes(byKind, names, fallback);
+  const summonerSpells = recommendSpells(byKind, names, fallback);
   const skillOrder = recommendSkills(byKind, primaryMatchup, fallback);
   const items = recommendItems({
     byKind,
@@ -830,15 +824,12 @@ function groupChoices(
 /**
  * The page is built step by step, each step among the pages of the chosen keystone: whole pages
  * (with shards) are too fragmented to pick at once (the most successful one was usually a page
- * seen in a few dozen games). Keystone (primary tree included) first, possibly adapted to the
- * lane opponent; then the secondary tree with its two runes, each primary minor rune (no
- * measurable difference on 16.22: popularity decides) and each stat shard.
+ * seen in a few dozen games). Keystone (primary tree included) first, then the secondary tree
+ * with its two runes, each primary minor rune and each stat shard. Every game counts the same:
+ * neither the lane opponent nor the enemy team changes the page or its scores.
  */
 function recommendRunes(
   byKind: (k: ChoiceKind) => ChoiceRow[],
-  matchup: Context | undefined,
-  laneContexts: readonly Context[],
-  traitContexts: readonly Context[],
   names: NameLookup,
   fallback: Reason[],
 ): RunesRecommendation {
@@ -855,62 +846,23 @@ function recommendRunes(
       return page ? `${page.primaryTreeId}|${page.runeIds[0]}` : null;
     },
   );
-  let keystone = bestChoice(keystoneRows, kOf('keystone'));
+  const keystone = bestChoice(keystoneRows, kOf('keystone'));
   const keystoneId = (s: Scored | null) => Number(s?.row.choice.split('|')[1] ?? 0);
   const reasons: Reason[] = [
     ...fallback,
     ...baseReason(keystone, `Most successful keystone (${names.rune(keystoneId(keystone))})`),
   ];
-  if (keystone && matchup) {
-    const res = adjustInContext(matchup, 'keystone', String(keystoneId(keystone)));
-    if (res.switched) {
-      const alt = bestChoice(
-        keystoneRows,
-        kOf('keystone'),
-        (r) => r.choice.split('|')[1] === res.choice,
-      );
-      if (alt) keystone = alt;
-    }
-    const reason = contextReason(res, names.rune(Number(res.choice)));
-    if (reason) reasons.unshift(reason);
-  }
   const [primaryTree = '0', keystoneKey = '0'] = keystone?.row.choice.split('|') ?? [];
   const mine = pagesOfKeystone(pages, Number(primaryTree), Number(keystoneKey));
   const best = bestPageOf(mine);
   const runeIds = keystone ? [Number(keystoneKey), ...best.runeIds] : [];
-  let statShardIds = keystone ? best.statShardIds : [];
+  const statShardIds = keystone ? best.statShardIds : [];
   if (keystone && mine.length > 0) {
     reasons.push({
       kind: 'popularity',
       label: `Secondary tree, minor runes and shards: most successful in each slot among the ${formatGames(keystone.row.games)} with ${names.rune(Number(keystoneKey))}`,
       delta: 0,
       games: keystone.row.games,
-    });
-  }
-  const { options, shards } = runePageOptions(
-    pages,
-    keystoneRows,
-    laneContexts,
-    traitContexts,
-    names,
-  );
-  // Shards adapted to the enemy team: only when this game's shifts make the difference.
-  if (statShardIds.length === 3) {
-    statShardIds = statShardIds.map((id, row) => {
-      const cells = shards[row] ?? [];
-      const pick = shardSwitch(
-        cells,
-        cells.find((c) => c.id === id),
-      );
-      if (!pick) return id;
-      const name = STAT_SHARDS_BY_ID.get(pick.id)?.name ?? `Shard ${pick.id}`;
-      reasons.unshift(
-        ...shownShifts(pick.shifts).map((x) => {
-          const r = shiftReason(x);
-          return { ...r, label: `${name} (${STAT_SHARD_ROWS[row]} shard): ${r.label}` };
-        }),
-      );
-      return pick.id;
     });
   }
   return {
@@ -922,7 +874,7 @@ function recommendRunes(
     games: keystone?.row.games ?? 0,
     winRate: round(winRate(keystone?.row)),
     reasons,
-    options,
+    options: runePageOptions(pages, keystoneRows, names),
   };
 }
 
@@ -959,7 +911,7 @@ function bestPageOf(mine: readonly RunePageRow[]): {
     kOf('runeSecondary'),
   );
   const minors = [1, 2, 3].map((i) => step((p) => String(p.runeIds[i]), kOf('runeMinor')));
-  const shards = [0, 1, 2].map((i) => step((p) => String(p.statShardIds[i]), kOf('runeShard')));
+  const shards = [0, 1, 2].map((i) => step((p) => String(p.statShardIds[i]), shardK(i)));
   const [secondaryTree, secondaryRunes = ''] = secondary?.split('|') ?? [];
   return {
     secondaryTreeId: Number(secondaryTree ?? 0),
@@ -1014,27 +966,21 @@ function heatCells(
     });
 }
 
-/** A cell with this game's shifts added to its impact, their reasons before its base one. */
-function withShifts(cell: RuneCell, shifts: ContextShift[]): RuneCell & { shifts: ContextShift[] } {
-  const sorted = [...shifts].sort(byShift);
-  return {
-    ...cell,
-    impact: round(cell.delta + sumShifts(sorted)),
-    reasons: [...shownShifts(sorted).map((x) => shiftReason(x)), ...cell.reasons],
-    shifts: sorted,
-  };
+/** Prior strength of a stat shard row (0 offense, 1 flex, 2 defense). */
+export function shardK(row: number): number {
+  const k = B.shrinkK;
+  return row === 0 ? k.runeShardOffense : row === 1 ? k.runeShardFlex : k.runeShardDefense;
 }
 
-const stripShifts = <T extends { shifts: ContextShift[] }>({ shifts: _s, ...rest }: T) => rest;
-
-/** The heatmap of the rune page (see `RunePageOptions`). */
+/**
+ * The heatmap of the rune page (see `RunePageOptions`). Every cell is scored on every game: its
+ * `impact` is its `delta`, kept for clients that read it.
+ */
 function runePageOptions(
   pages: readonly RunePageRow[],
   keystoneRows: readonly ChoiceRow[],
-  laneContexts: readonly Context[],
-  traitContexts: readonly Context[],
   names: NameLookup,
-): { options: RunePageOptions; shards: ScoredCell[][] } {
+): RunePageOptions {
   const R = B.runeLists;
   const all = sumStats(pages.map((p) => p.row));
   const keystones = keystoneRows
@@ -1042,7 +988,7 @@ function runePageOptions(
       (r) =>
         r.games >= B.minChoiceGames && all.games > 0 && r.games / all.games >= R.keystones.minShare,
     )
-    .map((r): KeystoneOption & { shifts: ContextShift[] } => {
+    .map((r): KeystoneOption => {
       const [tree = '0', key = '0'] = r.choice.split('|');
       const treeId = Number(tree);
       const id = Number(key);
@@ -1065,21 +1011,11 @@ function runePageOptions(
           },
         ],
       };
-      const scored = withShifts(
-        cell,
-        contextShifts(
-          [...laneContexts, ...traitContexts],
-          'keystone',
-          key,
-          delta,
-          R.shiftK.keystone,
-        ),
-      );
       const treeGames = (t: number) =>
         mine.filter((p) => p.page.secondaryTreeId === t).reduce((n, p) => n + p.row.games, 0);
       const page = bestPageOf(mine);
       return {
-        ...scored,
+        ...cell,
         primaryTreeId: treeId,
         minors: heatCells(
           mine,
@@ -1110,47 +1046,17 @@ function runePageOptions(
         page: { secondaryTreeId: page.secondaryTreeId, runeIds: page.runeIds },
       };
     })
-    .sort((a, b) => b.impact - a.impact || b.games - a.games || a.id - b.id)
-    .map(stripShifts);
+    .sort((a, b) => b.impact - a.impact || b.games - a.games || a.id - b.id);
   const shards = [0, 1, 2].map((row) =>
     heatCells(
       pages,
       (p) => [p.statShardIds[row] ?? 0],
-      kOf('runeShard'),
+      shardK(row),
       all.games,
       `${STAT_SHARD_ROWS[row]} shards`,
-    )
-      .map((c) =>
-        withShifts(
-          c,
-          contextShifts(traitContexts, 'shard', `${row}:${c.id}`, c.delta, R.shiftK.shard),
-        ),
-      )
-      .sort((a, b) => b.impact - a.impact || b.games - a.games || a.id - b.id),
+    ).sort((a, b) => b.impact - a.impact || b.games - a.games || a.id - b.id),
   );
-  return {
-    options: { keystones, shards: shards.map((cells) => cells.map(stripShifts)) },
-    shards,
-  };
-}
-
-type ScoredCell = RuneCell & { shifts: ContextShift[] };
-
-/**
- * The shard to take instead of `cur` in this game: the highest impact one whose shifts beat
- * `cur`'s by `switchMinGain` (the enemy team decides, never the shard's overall record).
- */
-function shardSwitch(cells: readonly ScoredCell[], cur: ScoredCell | undefined): ScoredCell | null {
-  if (!cur) return null;
-  const gain = (c: ScoredCell) => sumShifts(c.shifts) - sumShifts(cur.shifts);
-  const pick = cells.find(
-    (c) =>
-      c.id !== cur.id &&
-      c.games >= B.minContextGames &&
-      c.impact > cur.impact &&
-      gain(c) >= B.switchMinGain,
-  );
-  return pick ?? null;
+  return { keystones, shards };
 }
 
 // ---------------------------------------------------------------------------
@@ -1159,10 +1065,9 @@ function shardSwitch(cells: readonly ScoredCell[], cur: ScoredCell | undefined):
 
 const FLASH = 4;
 
+/** The most successful pair on every game (no context moves it), and every regular pair. */
 function recommendSpells(
   byKind: (k: ChoiceKind) => ChoiceRow[],
-  matchups: readonly Context[],
-  traits: readonly Context[],
   names: NameLookup,
   fallback: Reason[],
 ): SummonerSpellsRecommendation {
@@ -1172,42 +1077,26 @@ function recommendSpells(
     parseIntList(key)
       .map((id) => names.summonerSpell(id))
       .join(' + ');
-  const baseChoice = base?.row.choice ?? '';
+  const choice = base?.row.choice ?? '';
   const reasons: Reason[] = [
     ...fallback,
-    ...baseReason(base, `Most successful spells (${pairName(baseChoice)})`),
+    ...baseReason(base, `Most successful spells (${pairName(choice)})`),
   ];
-  let choice = baseChoice;
-  if (choice) {
-    const sw = bestSwitch([...matchups.slice(0, 1), ...traits], 'spells', choice);
-    choice = sw.choice;
-    const shown = sw.winner ? [sw.winner] : sw.results.filter((r) => r.context.kind === 'matchup');
-    const extra = shown.flatMap((r) => {
-      const reason = contextReason(r, pairName(r.choice));
-      return reason ? [reason] : [];
-    });
-    reasons.unshift(...extra);
-  }
   const ordered = flashFirst(parseIntList(choice));
-  const row = rows.find((r) => r.choice === choice);
   return {
     spellIds: [ordered[0] ?? 0, ordered[1] ?? 0],
-    games: row?.games ?? 0,
-    winRate: round(winRate(row)),
+    games: base?.row.games ?? 0,
+    winRate: round(winRate(base?.row)),
     reasons,
-    options: spellOptions(rows, [...matchups, ...traits], names),
+    options: spellOptions(rows),
   };
 }
 
 const flashFirst = (ids: readonly number[]) =>
   ids.includes(FLASH) ? [FLASH, ...ids.filter((i) => i !== FLASH)] : [...ids];
 
-/** Every spell pair taken regularly, scored for this game like the boots (see `SpellOption`). */
-function spellOptions(
-  rows: readonly ChoiceRow[],
-  contexts: readonly Context[],
-  names: NameLookup,
-): SpellOption[] {
+/** Every spell pair taken regularly, scored on every game: `impact` = `delta` (see `SpellOption`). */
+function spellOptions(rows: readonly ChoiceRow[]): SpellOption[] {
   const R = B.runeLists;
   const pooled = sumStats(rows);
   if (pooled.games === 0) return [];
@@ -1216,9 +1105,6 @@ function spellOptions(
       .filter((r) => r.games >= B.minChoiceGames && r.games / pooled.games >= R.spells.minShare)
       .map((r) => {
         const delta = shrink(winRate(r) - winRate(pooled), r.games, kOf('spells'));
-        const shifts = contextShifts(contexts, 'spells', r.choice, delta, R.shiftK.spells).sort(
-          byShift,
-        );
         const ids = flashFirst(parseIntList(r.choice));
         const share = r.games / pooled.games;
         return {
@@ -1228,10 +1114,9 @@ function spellOptions(
           share: round(share),
           winRate: round(winRate(r)),
           delta: round(delta),
-          impact: round(delta + sumShifts(shifts)),
+          impact: round(delta),
           confidence: round(sampleConfidence(r.games, B.confidenceK), 3),
           reasons: [
-            ...shownShifts(shifts).map((x) => shiftReason(x)),
             {
               kind: 'base' as const,
               label: `Taken in ${formatRate(share)} of games, ${formatRate(winRate(r))} win rate, ${formatDelta(delta)} vs the other pairs (${formatGames(r.games)})`,

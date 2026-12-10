@@ -148,11 +148,16 @@ export const ENGINE_CONFIG = {
       keystone: 700,
       /** Secondary tree + its two runes, given the keystone. */
       runeSecondary: 1000,
-      /** Primary minor runes given the keystone: no measurable difference, popularity decides. */
-      runeMinor: 9000,
-      /** Stat shards, given the keystone. */
-      runeShard: 2000,
-      spells: 800,
+      /**
+       * Primary minor runes given the keystone. 9,000 over-shrank them (held-out slope 1.2–1.7
+       * on 16.23); 1,000 gives 0.8–0.97 and a larger gain.
+       */
+      runeMinor: 1000,
+      /** Stat shards per row (one `k` of 2,000 for the three rows until 2026-12-09). */
+      runeShardOffense: 1000,
+      runeShardFlex: 3000,
+      runeShardDefense: 10000,
+      spells: 1000,
       starter: 1200,
       boots: 300,
       /** First completed item (among games with 3 completed items). */
@@ -266,15 +271,13 @@ export const ENGINE_CONFIG = {
      * Rune page heatmap and summoner spell list (`RunePageOptions`, `SpellOption`): a keystone
      * or a spell pair is listed when taken in at least `minShare` of the pages (and
      * `minChoiceGames` games); the runes, trees and shards under it from `minChoiceGames` games.
-     * `shiftK`: prior strength (games) of an option's shift in one context of this game (how
-     * much better or worse it did there than its overall delta), not calibrated. A default page's shard is replaced
-     * when another one's shifts for this game beat its own by `switchMinGain` and its impact is
-     * higher: the enemy team decides, never the shard's overall record.
+     * Scored on every game, never by this game's contexts: on 16.23 (held out by time) adding the
+     * lane opponent and enemy trait shifts made keystones, spells and shards predict worse than
+     * their base delta alone, and no context effect replicated.
      */
     runeLists: {
       keystones: { minShare: 0.005 },
       spells: { minShare: 0.005, max: 8 },
-      shiftK: { keystone: 1000, shard: 3000, spells: 1000 },
     },
     /** Tag rules only suggest items this champion+role built at least this many times. */
     tagRuleMinItemGames: 5,

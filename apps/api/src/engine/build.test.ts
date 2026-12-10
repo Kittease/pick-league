@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { buildRequestSchema } from '@pick-league/shared';
-import { type BuildData, recommendBuild } from './build.ts';
+import { type BuildData, kOf, recommendBuild, shardK } from './build.ts';
 import { items, lane, names, role, thresholds, traitsOf, vs, withAlly } from './fixtures.ts';
 import type {
   ChoiceDuoRow,
@@ -106,27 +106,49 @@ describe('recommendBuild', () => {
     expect(b.items.situational).toEqual([]);
   });
 
-  test('keystone adapts to the lane opponent', () => {
-    const m = (choice: string, games: number, wins: number): ChoiceMatchupRow => ({
+  test('the lane opponent never changes the keystone, the spells, their scores or reasons', () => {
+    const m = (
+      choice: string,
+      games: number,
+      wins: number,
+      kind: ChoiceKind = 'keystone',
+    ): ChoiceMatchupRow => ({
       opponentId: 412,
       opponentPosition: 'UTILITY',
-      kind: 'keystone',
+      kind,
       choice,
       games,
       wins,
     });
+    const plain = recommendBuild(req(LEONA), data());
     const b = recommendBuild(
       req({ ...LEONA, enemies: [{ championId: 412, role: 'UTILITY' }] }),
       data({
         vs: [vs(CUR, 89, 412, 'UTILITY', 300, 150)],
-        choiceMatchups: [m('8439', 200, 80), m('8351', 100, 70)],
+        // Glacial Augment far better vs Thresh: it used to replace Aftershock.
+        choiceMatchups: [
+          m('8439', 200, 80),
+          m('8351', 100, 70),
+          m('4,14', 200, 60, 'spells'),
+          m('3,4', 100, 80, 'spells'),
+        ],
       }),
     );
-    expect(b?.runes.runeIds[0]).toBe(8351);
-    expect(b?.runes.primaryTreeId).toBe(8300);
-    const reason = b?.runes.reasons[0];
-    expect(reason).toMatchObject({ kind: 'matchup', games: 100, championIds: [412] });
-    expect(reason?.label).toMatch(/^\+\d+\.\d% vs Thresh with Glacial Augment \(100 games\)$/);
+    expect(b?.runes.runeIds[0]).toBe(8439);
+    expect(b?.runes.primaryTreeId).toBe(8400);
+    expect(b?.runes.reasons.map((r) => r.kind)).toEqual(['base', 'popularity']);
+    expect(b?.runes.options).toEqual(plain?.runes.options);
+    expect(b?.summonerSpells.spellIds).toEqual([4, 14]);
+    expect(b?.summonerSpells.reasons).toEqual(plain?.summonerSpells.reasons ?? []);
+    expect(b?.summonerSpells.options).toEqual(plain?.summonerSpells.options);
+  });
+
+  test('prior strengths of the rune and spell scores', () => {
+    expect(kOf('keystone')).toBe(700);
+    expect(kOf('runeSecondary')).toBe(1000);
+    expect(kOf('runeMinor')).toBe(1000);
+    expect(kOf('spells')).toBe(1000);
+    expect([0, 1, 2].map(shardK)).toEqual([1000, 3000, 10000]);
   });
 
   test('rune page built slot by slot: a rare lucky variant does not win', () => {
@@ -729,7 +751,7 @@ describe('recommendBuild', () => {
       );
     });
 
-    test('a shard replaces the default one when the enemy team makes the difference', () => {
+    test('the enemy team never replaces a shard nor moves a shard, keystone or spell score', () => {
       const plain = recommendBuild(vsHealers, data({ ...healers, ...withTenacity(data()) }));
       expect(plain?.runes.statShardIds).toEqual([5007, 5010, 5011]);
       const b = recommendBuild(
@@ -737,14 +759,57 @@ describe('recommendBuild', () => {
         data({
           ...healers,
           ...withTenacity(data()),
-          choiceTraits: [shardTrait('2:5013', 600, 400), shardTrait('2:5011', 2400, 1100)],
+          // Tenacity far better vs healers (it used to replace the default defense shard), and
+          // so are Glacial Augment and Ignite.
+          choiceTraits: [
+            shardTrait('2:5013', 600, 400),
+            shardTrait('2:5011', 2400, 1100),
+            { trait: 'HIGH_HEALING', kind: 'keystone', choice: '8351', games: 400, wins: 300 },
+            { trait: 'HIGH_HEALING', kind: 'keystone', choice: '8439', games: 400, wins: 150 },
+            { trait: 'HIGH_HEALING', kind: 'spells', choice: '3,4', games: 400, wins: 300 },
+            { trait: 'HIGH_HEALING', kind: 'spells', choice: '4,14', games: 400, wins: 150 },
+          ],
         }),
       );
-      expect(b?.runes.statShardIds).toEqual([5007, 5010, 5013]);
-      expect(b?.runes.selectedPerkIds.slice(6)).toEqual([5007, 5010, 5013]);
-      expect(b?.runes.reasons[0]).toMatchObject({ kind: 'vs_comp', trait: 'HIGH_HEALING' });
-      expect(b?.runes.reasons[0]?.label).toMatch(/^Tenacity and Slow Resist \(defense shard\): \+/);
-      expect(b?.runes.options?.shards[2]?.[0]?.id).toBe(5013);
+      expect(b?.runes.statShardIds).toEqual([5007, 5010, 5011]);
+      expect(b?.runes.selectedPerkIds.slice(6)).toEqual([5007, 5010, 5011]);
+      expect(b?.runes.reasons.map((r) => r.kind)).toEqual(['base', 'popularity']);
+      expect(b?.runes.options).toEqual(plain?.runes.options);
+      expect(b?.summonerSpells.spellIds).toEqual([4, 14]);
+      expect(b?.summonerSpells.reasons.map((r) => r.kind)).toEqual(['base']);
+      expect(b?.summonerSpells.options).toEqual(plain?.summonerSpells.options);
+    });
+
+    test('every cell and spell pair: impact = delta, its base record as only reason', () => {
+      const b = recommendBuild(vsHealers, data({ ...healers, ...withTenacity(data()) }));
+      const o = b?.runes.options;
+      const cells = [
+        ...(o?.keystones ?? []),
+        ...(o?.keystones ?? []).flatMap((k) => [
+          ...k.minors,
+          ...k.secondaryTrees,
+          ...k.secondaryTrees.flatMap((t) => t.runes),
+        ]),
+        ...(o?.shards ?? []).flat(),
+        ...(b?.summonerSpells.options ?? []),
+      ];
+      expect(cells.length).toBeGreaterThan(10);
+      for (const cell of cells) {
+        // Fields older desktops read are all still there.
+        expect(Object.keys(cell)).toEqual(
+          expect.arrayContaining([
+            'games',
+            'share',
+            'winRate',
+            'delta',
+            'impact',
+            'confidence',
+            'reasons',
+          ]),
+        );
+        expect(cell.impact).toBe(cell.delta);
+        expect(cell.reasons.map((r) => r.kind)).toEqual(['base']);
+      }
     });
 
     test('a shard that is only better overall does not replace the default one', () => {

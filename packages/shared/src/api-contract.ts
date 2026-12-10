@@ -777,9 +777,9 @@ export interface ItemsRecommendation {
 
 /**
  * A cell of the rune page heatmap (keystone, rune, secondary tree or stat shard): `share` is of
- * its slot (see `RunePageOptions`), `delta` vs the other choices of that slot, `impact` adds this
- * game's contexts where there is data (keystones: lane opponents and enemy traits; shards: enemy
- * traits; the other cells have none, so `impact` = `delta`).
+ * its slot (see `RunePageOptions`), `delta` vs the other choices of that slot, on every game.
+ * `impact` = `delta` since 2026-12-09 (no context of this game moves a rune any more; the field
+ * stays for desktop 0.11.0, which tints by it), and `reasons` hold the base record only.
  */
 export interface RuneCell extends ItemOptionBase {
   /** Rune, tree or shard id. */
@@ -805,7 +805,6 @@ export interface KeystoneOption extends RuneCell {
  * Everything the champion + role takes on its rune pages, for a heatmap of the real page: each
  * keystone taken in at least 0.5 % of the games (share of all pages, `impact` order) with what is
  * taken under it, and the stat shards of each row (share of all pages, whatever the keystone).
- * Primary minor runes show no measurable difference (their `delta` is near 0 by design).
  */
 export interface RunePageOptions {
   keystones: KeystoneOption[];
@@ -829,7 +828,10 @@ export interface RunesRecommendation {
   options?: RunePageOptions;
 }
 
-/** A pair of summoner spells scored for this game (lane opponents and enemy traits). */
+/**
+ * A pair of summoner spells scored on every game: `impact` = `delta` since 2026-12-09 (kept for
+ * desktop 0.11.0), `reasons` the base record only.
+ */
 export interface SpellOption extends ItemOptionBase {
   /** Flash first when taken. */
   spellIds: [number, number];
@@ -842,7 +844,7 @@ export interface SummonerSpellsRecommendation {
   winRate: number;
   reasons: Reason[];
   /**
-   * Every pair taken in at least 0.5 % of the games, ranked by impact (absent from APIs older
+   * Every pair taken in at least 0.5 % of the games, ranked by delta (absent from APIs older
    * than desktop 0.11.0).
    */
   options?: SpellOption[];

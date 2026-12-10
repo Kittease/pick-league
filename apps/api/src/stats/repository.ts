@@ -356,7 +356,8 @@ let shardTraitsReady = false;
 /**
  * Stat shards of champion + role against the given enemy traits (stats_shard_traits, summed like
  * `loadChoiceTraits`: kind 'shard', choice '<row>:<shard id>'). Empty until the first stats
- * refresh after 0046_shard_traits.sql fills the view (reading it before would fail).
+ * refresh after 0046_shard_traits.sql fills the view (reading it before would fail). The build no
+ * longer reads it: since 2026-12-09 shards are scored on every game, whatever the enemy team.
  */
 export async function loadShardTraits(
   q: Queryable,
