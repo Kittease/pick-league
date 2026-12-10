@@ -1,13 +1,15 @@
 /**
  * PickLeague API: migrations at startup, Hono app on Bun, stats views refreshed in the background.
  */
-import { createDb, migrate } from '@pick-league/db';
+import { createDb, listDraftModelSets, migrate } from '@pick-league/db';
 import { loadConfig } from './config.ts';
 import { createApp } from './http/app.ts';
 import { TtlCache } from './http/cache.ts';
 import { TokenBucketLimiter } from './http/rate-limit.ts';
 import { createLogger } from './logger.ts';
 import { BuildPriors, dbPriorSource } from './services/build-priors.ts';
+import { PairModelStore } from './services/pair-model.ts';
+import { DraftModelRefitter } from './stats/draft-model-refit.ts';
 import { StatsRefresher } from './stats/refresh.ts';
 
 const config = (() => {
@@ -37,6 +39,21 @@ const limiter =
     : null;
 const sweep = setInterval(() => limiter?.sweep(), 60_000);
 
+// The draft pair models (not used for scoring yet), and their refit after a completed refresh,
+// in a child process (stats/draft-model-refit.ts).
+const pairModels = new PairModelStore(db, (msg, fields) => log.info(msg, fields));
+const reloadPairModels = () =>
+  void pairModels
+    .reload()
+    .catch((err) => log.error('draft model load failed', { error: (err as Error).message }));
+reloadPairModels();
+const refitter = new DraftModelRefitter({
+  intervalHours: config.draftModelRefitHours,
+  log,
+  lastFittedAt: async () => (await listDraftModelSets(db))[0]?.fittedAt ?? null,
+  onStored: reloadPairModels,
+});
+
 // The refresh uses its own small pool so it never starves request queries.
 const refreshDb = createDb(config.databaseUrl, { max: 2 });
 const refresher = new StatsRefresher(refreshDb, {
@@ -49,6 +66,7 @@ const refresher = new StatsRefresher(refreshDb, {
     cache.clear();
     void buildPriors.reload();
   },
+  onCompleted: () => void refitter.maybeRefit(),
   onError: (err) => log.error('stats refresh failed', { error: (err as Error).message }),
 });
 refresher.start();
@@ -71,6 +89,7 @@ const shutdown = async () => {
   clearInterval(sweep);
   await server.stop();
   await refresher.stop();
+  await refitter.stop();
   await Promise.all([db.end(), refreshDb.end()]);
   process.exit(0);
 };

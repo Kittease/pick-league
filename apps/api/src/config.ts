@@ -1,5 +1,6 @@
 import { API_DEFAULT_PORT } from '@pick-league/shared';
 import type { LogLevel } from './logger.ts';
+import { DEFAULT_DRAFT_MODEL_REFIT_HOURS } from './stats/draft-model-refit.ts';
 
 export interface ApiConfig {
   port: number;
@@ -22,6 +23,11 @@ export interface ApiConfig {
   statsRefreshParallelWorkers: number;
   /** work_mem of the stats refresh session. */
   statsRefreshWorkMem: string;
+  /**
+   * Minimum hours between two refits of the draft pair model, each started after a completed
+   * stats refresh (`stats/draft-model-refit.ts`); 0 disables them.
+   */
+  draftModelRefitHours: number;
 }
 
 function int(env: Record<string, string | undefined>, name: string, fallback: number): number {
@@ -50,5 +56,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     statsRefreshWorkMem: /^\d+(kB|MB|GB)$/.test(env.STATS_REFRESH_WORK_MEM ?? '')
       ? (env.STATS_REFRESH_WORK_MEM as string)
       : '256MB',
+    draftModelRefitHours: int(env, 'DRAFT_MODEL_REFIT_HOURS', DEFAULT_DRAFT_MODEL_REFIT_HOURS),
   };
 }

@@ -775,6 +775,8 @@ export interface StatsRefresherOptions extends RefreshOptions {
    * failed one that had already refreshed some of them.
    */
   onRefreshed?: () => void;
+  /** Called after a refresh that completed (every step done), e.g. to start the model refit. */
+  onCompleted?: (result: RefreshResult) => void;
   onError?: (err: unknown) => void;
 }
 
@@ -803,7 +805,10 @@ export class StatsRefresher {
     if (this.running) return this.running;
     this.running = refreshStats(this.db, { ...this.options, force })
       .then((r) => {
-        if (r.refreshed) this.options.onRefreshed?.();
+        if (r.refreshed) {
+          this.options.onRefreshed?.();
+          this.options.onCompleted?.(r);
+        }
         return r;
       })
       .catch((err) => {
