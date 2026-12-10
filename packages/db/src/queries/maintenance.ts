@@ -56,10 +56,10 @@ export async function countMatches(q: Queryable): Promise<number> {
  * with it (the foreign keys cascade, incremental stats rows included). Their DONE rows stay in
  * `match_fetch_queue`, so they are not fetched again. Returns how many were deleted.
  *
- * The sums over matches (0037_incremental_aggregates.sql, 0045_power_curves.sql) keep what these
- * matches brought: they were played. Their bookkeeping rows go with them, so the number of
- * matches each patch counted (`stats_aggregate_patches`, `stats_power_patches`) is lowered by as
- * many, in the same transaction. Otherwise the next stats refresh finds fewer counted matches
+ * The sums over matches (0037_incremental_aggregates.sql, 0045_power_curves.sql,
+ * 0048_item_wpa_sums.sql) keep what these matches brought: they were played. Their bookkeeping
+ * rows go with them, so the number of matches each patch counted (`stats_aggregate_patches`,
+ * `stats_power_patches`, `stats_item_wpa_patches`) is lowered by as many, in the same transaction. Otherwise the next stats refresh finds fewer counted matches
  * than were added, takes the patch for damaged and computes it again from the matches left, and
  * does so at every refresh while the disk guard trims. The power sums are emptied and filled
  * again in several calls: trimmed between two of them, the patch was emptied again, and the
@@ -67,7 +67,7 @@ export async function countMatches(q: Queryable): Promise<number> {
  *
  * The locks come first, each in its own statement, so that the counts below see what a stats
  * call in progress committed: the matches' `stats_matches` rows (a call that is adding them holds
- * them FOR KEY SHARE; the next ones skip locked rows), then the two counters.
+ * them FOR KEY SHARE; the next ones skip locked rows), then the three counters.
  */
 export async function deleteOldestMatchesOfPatch(
   q: Queryable,
@@ -85,6 +85,7 @@ export async function deleteOldestMatchesOfPatch(
       SELECT 1 FROM stats_matches WHERE match_id IN ${tx(ids)} ORDER BY match_id FOR UPDATE`;
     await tx`SELECT 1 FROM stats_aggregate_patches WHERE patch = ${patch} FOR UPDATE`;
     await tx`SELECT 1 FROM stats_power_patches WHERE patch = ${patch} FOR UPDATE`;
+    await tx`SELECT 1 FROM stats_item_wpa_patches WHERE patch = ${patch} FOR UPDATE`;
     await tx`
       UPDATE stats_aggregate_patches SET matches = matches - (
         SELECT count(*) FROM stats_aggregated_matches a WHERE a.match_id IN ${tx(ids)})
@@ -92,6 +93,10 @@ export async function deleteOldestMatchesOfPatch(
     await tx`
       UPDATE stats_power_patches SET matches = matches - (
         SELECT count(*) FROM stats_power_matches a WHERE a.match_id IN ${tx(ids)})
+      WHERE patch = ${patch}`;
+    await tx`
+      UPDATE stats_item_wpa_patches SET matches = matches - (
+        SELECT count(*) FROM stats_item_wpa_matches a WHERE a.match_id IN ${tx(ids)})
       WHERE patch = ${patch}`;
     const res = await tx`DELETE FROM matches WHERE id IN ${tx(ids)}`;
     return res.count;
