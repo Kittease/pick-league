@@ -39,12 +39,14 @@ const limiter =
     : null;
 const sweep = setInterval(() => limiter?.sweep(), 60_000);
 
-// The draft pair models (not used for scoring yet), and their refit after a completed refresh,
-// in a child process (stats/draft-model-refit.ts).
+// The draft pair models (they score picks and drafts unless DRAFT_MODEL_SCORING=off), and their
+// refit after a completed refresh, in a child process (stats/draft-model-refit.ts). The cached
+// answers are dropped after each load: a new model changes them.
 const pairModels = new PairModelStore(db, (msg, fields) => log.info(msg, fields));
 const reloadPairModels = () =>
   void pairModels
     .reload()
+    .then(() => cache.clear())
     .catch((err) => log.error('draft model load failed', { error: (err as Error).message }));
 reloadPairModels();
 const refitter = new DraftModelRefitter({
@@ -84,9 +86,16 @@ const app = createApp({
   stats: refresher,
   trustProxy: config.trustProxy,
   apiToken: config.apiToken,
+  ...(config.draftModelScoring
+    ? { draftModel: (patch: string) => pairModels.currentPairModel(patch) }
+    : {}),
 });
 const server = Bun.serve({ port: config.port, fetch: app.fetch });
-log.info('listening', { port: server.port, auth: config.apiToken ? 'token' : 'none' });
+log.info('listening', {
+  port: server.port,
+  auth: config.apiToken ? 'token' : 'none',
+  draftModelScoring: config.draftModelScoring,
+});
 
 const shutdown = async () => {
   log.info('shutting down');

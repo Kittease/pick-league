@@ -69,6 +69,11 @@ export interface AppDeps {
   historyCache?: TtlCache<unknown>;
   /** The build's cross-champion prior sums, loaded in the background (absent: priors of 0). */
   buildPriors?: Pick<BuildPriors, 'get'>;
+  /**
+   * The draft pair model scoring picks and drafts of a patch (`PairModelStore.currentPairModel`),
+   * null for none. Absent (`DRAFT_MODEL_SCORING=off`, tests): the statistics always.
+   */
+  draftModel?: reco.DraftModelOf;
 }
 
 /**
@@ -215,7 +220,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
   });
   app.post(API_ROUTES.picks, async (c) => {
     const req = await parseBody(c, picksRequestSchema);
-    return cached(c, picksCacheKey(req), () => reco.picks(db, req));
+    return cached(c, picksCacheKey(req), () => reco.picks(db, req, deps.draftModel));
   });
   app.post(API_ROUTES.build, async (c) => {
     const req = await parseBody(c, buildRequestSchema);
@@ -225,7 +230,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
   });
   app.post(API_ROUTES.draft, async (c) => {
     const req = await parseBody(c, draftRequestSchema);
-    return cached(c, draftCacheKey(req), () => reco.draft(db, req));
+    return cached(c, draftCacheKey(req), () => reco.draft(db, req, deps.draftModel));
   });
   app.get(TIER_LIST_ROUTE, (c) => {
     const parsed = tierListQuerySchema.safeParse(c.req.query());

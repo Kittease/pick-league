@@ -28,6 +28,11 @@ export interface ApiConfig {
    * stats refresh (`stats/draft-model-refit.ts`); 0 disables them.
    */
   draftModelRefitHours: number;
+  /**
+   * Whether the draft pair model scores picks and drafts when one exists for the patch (or an
+   * earlier one); off: the engine's statistics always (`DRAFT_MODEL_SCORING=off`, default on).
+   */
+  draftModelScoring: boolean;
 }
 
 function int(env: Record<string, string | undefined>, name: string, fallback: number): number {
@@ -57,5 +62,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       ? (env.STATS_REFRESH_WORK_MEM as string)
       : '256MB',
     draftModelRefitHours: int(env, 'DRAFT_MODEL_REFIT_HOURS', DEFAULT_DRAFT_MODEL_REFIT_HOURS),
+    draftModelScoring: !['off', '0', 'false'].includes(
+      (env.DRAFT_MODEL_SCORING ?? '').trim().toLowerCase(),
+    ),
   };
 }

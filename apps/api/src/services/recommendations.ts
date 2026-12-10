@@ -14,6 +14,7 @@ import type {
 import {
   championPower,
   combinePriors,
+  type DraftModel,
   DUO_ROLES,
   draftPairs,
   draftRoles,
@@ -70,8 +71,23 @@ export async function patchContext(q: Queryable, forced?: PatchId): Promise<Patc
   };
 }
 
-export async function picks(q: Queryable, req: PicksRequest): Promise<PicksResponse> {
+/**
+ * The draft pair model that scores a request for the stats' current patch (`PairModelStore`'s
+ * `currentPairModel`), or null: the engine's statistics. Absent: always the statistics
+ * (`DRAFT_MODEL_SCORING=off`, tests).
+ */
+export type DraftModelOf = (patch: PatchId) => DraftModel | null;
+
+/** The `scoring` field of an answer the statistics produced. */
+const statisticsScoring = (patch: PatchId) => ({ kind: 'statistics' as const, patch });
+
+export async function picks(
+  q: Queryable,
+  req: PicksRequest,
+  modelOf?: DraftModelOf,
+): Promise<PicksResponse> {
   const ctx = await patchContext(q, req.patch);
+  const model = modelOf?.(ctx.current) ?? null;
   const enemyIds = req.enemies.filter((e): e is number => e !== null);
   const allyIds = req.allies.flatMap((a) => (a.championId !== null ? [a.championId] : []));
   // Allies in a duo role of the requested one, champion known: their curves go with the
@@ -96,11 +112,13 @@ export async function picks(q: Queryable, req: PicksRequest): Promise<PicksRespo
     powerRows,
   ] = await Promise.all([
     repo.loadRoleStats(q, ctx.patches),
+    // Still loaded with the model: the reasons' games and the confidence come from them.
     repo.loadVsByEnemies(q, ctx.patches, req.role, enemyIds),
     repo.loadWithByAllies(q, ctx.patches, req.role, allyIds),
-    repo.loadCompTraits(q, ctx.patches, req.role),
-    repo.loadChampionTraits(q, ctx.patches, [...enemyIds, ...allyIds]),
-    repo.loadThresholds(q, ctx.patches),
+    // Composition traits only score with the statistics.
+    model ? [] : repo.loadCompTraits(q, ctx.patches, req.role),
+    model ? [] : repo.loadChampionTraits(q, ctx.patches, [...enemyIds, ...allyIds]),
+    model ? [] : repo.loadThresholds(q, ctx.patches),
     repo.loadLanePhaseByEnemies(q, ctx.patches, req.role, enemyIds),
     repo.loadNames(q, ctx.patches),
     // Only champion select on the desktop sends masteries: nobody else reads the view.
@@ -126,8 +144,13 @@ export async function picks(q: Queryable, req: PicksRequest): Promise<PicksRespo
     mastery,
     experience,
     names,
+    model,
   });
-  return withPower(response, powerRows, partnerAllies);
+  return withPower(
+    model ? response : { ...response, scoring: statisticsScoring(ctx.current) },
+    powerRows,
+    partnerAllies,
+  );
 }
 
 /**
@@ -288,8 +311,13 @@ export async function build(
 }
 
 /** Win probability and damage profile of a draft in any state. */
-export async function draft(q: Queryable, req: DraftRequest): Promise<DraftEvaluationResponse> {
+export async function draft(
+  q: Queryable,
+  req: DraftRequest,
+  modelOf?: DraftModelOf,
+): Promise<DraftEvaluationResponse> {
   const ctx = await patchContext(q, req.patch);
+  const model = modelOf?.(ctx.current) ?? null;
   const roleStats = await repo.loadRoleStats(q, ctx.patches);
   if (roleStats.length === 0) throw new ApiError('NO_DATA', 'No stats yet');
   const roles = draftRoles(req, roleStats);
@@ -317,9 +345,11 @@ export async function draft(q: Queryable, req: DraftRequest): Promise<DraftEvalu
       sides,
       names,
       gameLength,
+      model,
     },
     roles,
   );
+  if (!model) evaluation.scoring = statisticsScoring(ctx.current);
   // Each team's early / mid / late power: explains, never changes the probability.
   if (powerRows.length === 0) return evaluation;
   const index = indexPower(powerRows);

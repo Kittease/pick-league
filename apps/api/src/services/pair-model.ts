@@ -2,7 +2,8 @@
  * The draft pair models in memory (docs/architecture.md, Engine, Draft pair model): the stored
  * set of each patch that has one (draft_models keeps two), as the decomposition of the average of
  * its three seeds. `reload` reads the list of sets and loads only the sets fitted since the last
- * load. Nothing scores with it yet: `currentPairModel` is for the engine's later integration.
+ * load. `currentPairModel` gives the engine the model that scores picks and drafts (http/app.ts,
+ * `draftModel`).
  */
 import {
   type DraftModelKind,
