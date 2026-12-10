@@ -14,14 +14,15 @@
  * capped number of games (`previousPatchPrior`): a champion buffed on the new patch must not see
  * its mostly-previous-patch matchups compared with its new, higher win rate.
  */
-import type {
-  CompTrait,
-  PatchId,
-  PickCandidate,
-  PicksRequest,
-  PicksResponse,
-  Position,
-  Reason,
+import {
+  type CompTrait,
+  type PatchId,
+  type PickCandidate,
+  type PicksRequest,
+  type PicksResponse,
+  type Position,
+  pickTierOf,
+  type Reason,
 } from '@pick-league/shared';
 import {
   DUO_ROLES,
@@ -535,25 +536,64 @@ export function recommendPicks(req: PicksRequest, data: PicksData): PicksRespons
   }
 
   candidates.sort((a, b) => b.score - a.score || b.games - a.games || a.championId - b.championId);
+  const tiered = withTiers(candidates);
   const limit = req.limit ?? ENGINE_CONFIG.picks.defaultLimit;
-  const shown = candidates.slice(0, limit);
-  // The user's own champion: its rank among every candidate, and returned even past the limit.
-  const pinnedIndex = candidates.findIndex((c) => c.championId === req.pinnedChampionId);
-  const pinnedCandidate = candidates[pinnedIndex];
-  if (pinnedCandidate && pinnedIndex >= limit) shown.push(pinnedCandidate);
+  const pinned = pinnedPlacement(tiered, req.pinnedChampionId);
   return {
     role,
     patch: data.currentPatch,
-    candidates: shown,
-    ...(pinnedCandidate
-      ? {
-          pinned: {
-            championId: pinnedCandidate.championId,
-            rank: pinnedIndex + 1,
-            of: candidates.length,
-          },
-        }
-      : {}),
+    candidates: selectShown(tiered, limit, [
+      ...(req.pinnedChampionId ? [req.pinnedChampionId] : []),
+      ...(req.includeChampionIds ?? []),
+    ]),
+    ...(pinned ? { pinned } : {}),
+  };
+}
+
+/**
+ * Each candidate's tier against the best score of `sorted` (every candidate of the request,
+ * best first, before the limit): see `pickTierOf`. Works on the rounded scores the clients see.
+ */
+export function withTiers(sorted: readonly PickCandidate[]): PickCandidate[] {
+  const best = sorted[0]?.score ?? 0;
+  return sorted.map((c) => ({
+    ...c,
+    tier: pickTierOf(best - c.score, ENGINE_CONFIG.picks.tierWidth),
+  }));
+}
+
+/**
+ * The candidates returned: the top `limit` of `sorted`, plus every candidate of `alwaysIds`
+ * past it (the pinned champion, the request's `includeChampionIds`), still in score order. Ids
+ * that are not candidates (no data in the role, banned, picked, not available) are ignored.
+ */
+export function selectShown(
+  sorted: readonly PickCandidate[],
+  limit: number,
+  alwaysIds: readonly number[],
+): PickCandidate[] {
+  const always = new Set(alwaysIds);
+  return sorted.filter((c, i) => i < limit || always.has(c.championId));
+}
+
+/**
+ * Where the pinned champion stands among every candidate (`sorted`, best first): its tier and
+ * distance to the best in points, and its strict rank (kept for older desktop versions).
+ */
+export function pinnedPlacement(
+  sorted: readonly PickCandidate[],
+  pinnedChampionId: number | undefined,
+): NonNullable<PicksResponse['pinned']> | null {
+  const index = sorted.findIndex((c) => c.championId === pinnedChampionId);
+  const candidate = sorted[index];
+  if (!candidate) return null;
+  const best = sorted[0]?.score ?? candidate.score;
+  return {
+    championId: candidate.championId,
+    rank: index + 1,
+    of: sorted.length,
+    tier: candidate.tier ?? pickTierOf(best - candidate.score, ENGINE_CONFIG.picks.tierWidth),
+    pointsBelowBest: round((best - candidate.score) * 100, 2),
   };
 }
 

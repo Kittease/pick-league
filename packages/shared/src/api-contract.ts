@@ -399,6 +399,31 @@ export const MAX_MASTERIES = 400;
 export const EXPERIENCE_WINDOW_DAYS = 14;
 /** Max `experience` entries of a picks request (one per champion the user played). */
 export const MAX_EXPERIENCE = 400;
+/** Max `includeChampionIds` of a picks request (the user's own champions, one per champion). */
+export const MAX_INCLUDE_CHAMPION_IDS = 400;
+
+/**
+ * Pick tiers: a candidate's tier says how far its score is below the best candidate's, in steps
+ * of `PICK_TIER_WIDTH` (a win-rate difference: 0.025 = 2.5 points). Tier 1 = within 2.5 points of
+ * the best (edge included), tier 2 = 2.5–5, tier 3 = 5–7.5, tier 4 = below. Measured on the
+ * engine's refits (Dec 2026): two candidates are reliably ordered (≥ 90 % of the refits) only
+ * about 2–2.5 points apart, so candidates of one tier are not reliably distinguishable.
+ */
+export const PICK_TIERS = [1, 2, 3, 4] as const;
+export type PickTier = (typeof PICK_TIERS)[number];
+export const PICK_TIER_WIDTH = 0.025;
+
+/**
+ * The tier of a candidate `gap` below the best score (both win-rate differences, `gap` ≥ 0).
+ * A tiny tolerance keeps the exact edges (2.5, 5, 7.5 points) in the better tier despite floats.
+ */
+export function pickTierOf(gap: number, width: number = PICK_TIER_WIDTH): PickTier {
+  const steps = gap / width - 1e-9;
+  if (steps <= 1) return 1;
+  if (steps <= 2) return 2;
+  if (steps <= 3) return 3;
+  return 4;
+}
 
 export const positionSchema = z.enum(POSITIONS);
 export const championIdSchema = z.number().int().positive();
@@ -452,6 +477,14 @@ export const picksRequestSchema = z.object({
    * even past `limit` or outside `availableChampionIds`, with its rank in `pinned`.
    */
   pinnedChampionId: championIdSchema.optional(),
+  /**
+   * Champions to return whatever `limit` (the desktop's "my champions": the ones the user plays),
+   * each with its score and tier, in `candidates` among the others (still sorted by score). Unlike
+   * the pinned champion they keep the other filters: banned, picked, outside
+   * `availableChampionIds` or without data in the role, they are left out. Unknown ids are
+   * ignored. Absent: the top `limit` only (same answer as before the field existed).
+   */
+  includeChampionIds: z.array(championIdSchema).max(MAX_INCLUDE_CHAMPION_IDS).optional(),
   /** Force a patch instead of the automatic current/previous fallback. */
   patch: patchIdSchema.optional(),
 });
@@ -492,6 +525,12 @@ export interface PickCandidate {
    * request has `masteries`; candidates are sorted by it, descending.
    */
   score: number;
+  /**
+   * How far `score` is below the best candidate of the request (every candidate, before
+   * `limit`), in steps of `PICK_TIER_WIDTH` (see `pickTierOf`): 1 = within 2.5 points. Optional
+   * only for answers of APIs older than Dec 2026; clients then compute it with `pickTierOf`.
+   */
+  tier?: PickTier;
   /** 0..1, derived from sample sizes. */
   confidence: number;
   /**
@@ -525,10 +564,19 @@ export interface PicksResponse {
    */
   partners?: { championId: number; role: Position; power: PowerCurve }[];
   /**
-   * Where the request's `pinnedChampionId` ranks among every candidate (1 = best), before the
-   * `limit`. Absent without one, or when that champion has too few games in the role.
+   * Where the request's `pinnedChampionId` stands among every candidate, before the `limit`:
+   * its `tier` and `pointsBelowBest` (the best score minus its own, in points: 3.1 = 3.1 points
+   * of win rate), and its strict `rank` (1 = best) `of` every candidate, kept for desktop versions
+   * before Dec 2026 (a rank claims a precision the scores do not have: show the tier). Absent
+   * without one, or when that champion has too few games in the role.
    */
-  pinned?: { championId: number; rank: number; of: number };
+  pinned?: {
+    championId: number;
+    rank: number;
+    of: number;
+    tier?: PickTier;
+    pointsBelowBest?: number;
+  };
 }
 
 // ---------------------------------------------------------------------------

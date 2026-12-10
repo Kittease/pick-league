@@ -15,7 +15,7 @@
  * `apps/api/scripts/calibrate.ts` (statistics from the earlier matches of a patch, the latest
  * ones scored).
  */
-import type { CompTrait, Position } from '@pick-league/shared';
+import { type CompTrait, PICK_TIER_WIDTH, type Position } from '@pick-league/shared';
 
 export const ENGINE_CONFIG = {
   /**
@@ -120,6 +120,13 @@ export const ENGINE_CONFIG = {
     },
     /** Number of candidates returned by default. */
     defaultLimit: 20,
+    /**
+     * Width of a pick tier, as a win-rate difference (0.025 = 2.5 points; `score` is a sum of
+     * win-rate differences in the same unit). Across refits two candidates are ordered the same
+     * way ≥ 90 % of the time only when about 2–2.5 points apart: within 2.5 points of the best
+     * there are typically ~15 candidates, so the clients show tiers, not a strict rank.
+     */
+    tierWidth: PICK_TIER_WIDTH,
     /** A reason is listed only if its |shrunk delta| reaches this, unless it is a lane/duo reason. */
     minReasonDelta: 0.002,
   },

@@ -1,9 +1,22 @@
 import { describe, expect, test } from 'bun:test';
-import { type PicksResponse, type Position, picksRequestSchema } from '@pick-league/shared';
+import {
+  MAX_INCLUDE_CHAMPION_IDS,
+  type PickCandidate,
+  type PicksResponse,
+  type Position,
+  picksRequestSchema,
+  pickTierOf,
+} from '@pick-league/shared';
 import { ENGINE_CONFIG } from './config.ts';
 import { lane, names, role, thresholds, traitsOf, vs, withAlly } from './fixtures.ts';
 import { shrink } from './math.ts';
-import { type PicksData, recommendPicks } from './picks.ts';
+import {
+  type PicksData,
+  pinnedPlacement,
+  recommendPicks,
+  selectShown,
+  withTiers,
+} from './picks.ts';
 import type { CompTraitRow, MasteryRow } from './types.ts';
 
 const CUR = '15.22';
@@ -399,12 +412,18 @@ describe('recommendPicks', () => {
     );
     expect(result.candidates.map((c) => c.championId)).toHaveLength(3);
     expect(result.candidates.at(-1)?.championId).toBe(89);
-    expect(result.pinned).toEqual({ championId: 89, rank: 4, of: 4 });
+    expect(result.pinned).toMatchObject({ championId: 89, rank: 4, of: 4 });
 
     // Equal records: by id, Janna (40) first.
     const top = recommendPicks(req({ role: 'UTILITY', limit: 2, pinnedChampionId: 40 }), data());
     expect(top.candidates).toHaveLength(2);
-    expect(top.pinned).toEqual({ championId: 40, rank: 1, of: 5 });
+    expect(top.pinned).toEqual({
+      championId: 40,
+      rank: 1,
+      of: 5,
+      tier: 1,
+      pointsBelowBest: 0,
+    });
     expect(recommendPicks(req({ role: 'UTILITY' }), data()).pinned).toBeUndefined();
   });
 
@@ -600,5 +619,167 @@ describe('recommendPicks shown games', () => {
       delta: 0.0184,
       games: 60_000,
     });
+  });
+});
+
+/** A bare candidate with `score` (win-rate difference), for the edge helpers. */
+function cand(championId: number, score: number): PickCandidate {
+  return {
+    championId,
+    score,
+    confidence: 0.5,
+    patchesUsed: [CUR],
+    games: 1000,
+    winRate: 0.5,
+    reasons: [],
+  };
+}
+
+describe('pick tiers', () => {
+  test('exact edges: 2.5 points below the best is still tier 1, then steps of 2.5', () => {
+    expect(ENGINE_CONFIG.picks.tierWidth).toBe(0.025);
+    expect(pickTierOf(0)).toBe(1);
+    expect(pickTierOf(0.025)).toBe(1);
+    expect(pickTierOf(0.02501)).toBe(2);
+    expect(pickTierOf(0.05)).toBe(2);
+    expect(pickTierOf(0.05001)).toBe(3);
+    expect(pickTierOf(0.075)).toBe(3);
+    expect(pickTierOf(0.07501)).toBe(4);
+    expect(pickTierOf(0.3)).toBe(4);
+    // Scores as the API rounds them: 0.031 − 0.006 is not exactly 0.025 in floats.
+    const tiers = withTiers([
+      cand(1, 0.031),
+      cand(2, 0.006),
+      cand(3, -0.019),
+      cand(4, -0.044),
+      cand(5, -0.04401),
+    ]).map((c) => c.tier);
+    expect(tiers).toEqual([1, 1, 2, 3, 4]);
+  });
+
+  test('single candidate and all equal: tier 1', () => {
+    expect(withTiers([cand(1, -0.05)]).map((c) => c.tier)).toEqual([1]);
+    expect(withTiers([cand(1, 0.01), cand(2, 0.01), cand(3, 0.01)]).map((c) => c.tier)).toEqual([
+      1, 1, 1,
+    ]);
+    expect(withTiers([])).toEqual([]);
+  });
+
+  test('every candidate gets a tier against the best of all, before the limit', () => {
+    // Leona 45 % (−5 points before shrinkage), the others 50 %.
+    const roleStats = data().roleStats.map((r) =>
+      r.championId === 89 ? role(CUR, 89, 'UTILITY', 2000, 900) : r,
+    );
+    const all = recommendPicks(req({ role: 'UTILITY', limit: 100 }), data({ roleStats }));
+    const best = all.candidates[0]?.score ?? 0;
+    for (const c of all.candidates) expect(c.tier).toBe(pickTierOf(best - c.score));
+    const leona = all.candidates.find((c) => c.championId === 89);
+    expect(leona?.tier).toBe(2);
+    // Same tiers with a limit: computed before it.
+    const top = recommendPicks(req({ role: 'UTILITY', limit: 1 }), data({ roleStats }));
+    expect(top.candidates).toHaveLength(1);
+    expect(top.candidates[0]?.tier).toBe(1);
+    // Candidates stay sorted by score.
+    const scores = all.candidates.map((c) => c.score);
+    expect(scores).toEqual([...scores].sort((a, b) => b - a));
+  });
+
+  test('the pinned champion: its tier and distance to the best in points, next to its rank', () => {
+    const sorted = withTiers([cand(1, 0.02), cand(2, 0.0), cand(3, -0.011)]);
+    expect(pinnedPlacement(sorted, 3)).toEqual({
+      championId: 3,
+      rank: 3,
+      of: 3,
+      tier: 2,
+      pointsBelowBest: 3.1,
+    });
+    expect(pinnedPlacement(sorted, 1)).toMatchObject({ tier: 1, pointsBelowBest: 0 });
+    expect(pinnedPlacement(sorted, 99)).toBeNull();
+    expect(pinnedPlacement(sorted, undefined)).toBeNull();
+  });
+});
+
+describe('include list', () => {
+  test('returned past the limit with their tier, still sorted by score', () => {
+    const roleStats = data().roleStats.map((r) =>
+      r.championId === 89 ? role(CUR, 89, 'UTILITY', 2000, 900) : r,
+    );
+    const result = recommendPicks(
+      req({ role: 'UTILITY', limit: 1, includeChampionIds: [89, 412] }),
+      data({ roleStats }),
+    );
+    const ids = result.candidates.map((c) => c.championId);
+    expect(ids).toHaveLength(3);
+    expect(ids).toContain(89);
+    expect(ids).toContain(412);
+    expect(ids.at(-1)).toBe(89);
+    expect(result.candidates.at(-1)?.tier).toBe(2);
+    expect(result.pinned).toBeUndefined();
+  });
+
+  test('unknown ids, banned or unavailable ones and ids already in the top are ignored', () => {
+    const result = recommendPicks(
+      req({
+        role: 'UTILITY',
+        limit: 2,
+        bans: [111],
+        availableChampionIds: [40, 117, 412, 89],
+        // 40 is in the top already, 222 has no support games, 9999 is unknown, 111 is banned.
+        includeChampionIds: [40, 222, 9999, 111, 40],
+      }),
+      data(),
+    );
+    expect(result.candidates.map((c) => c.championId)).toEqual([40, 89]);
+    const notOwned = recommendPicks(
+      req({ role: 'UTILITY', limit: 1, availableChampionIds: [40], includeChampionIds: [117] }),
+      data(),
+    );
+    expect(notOwned.candidates.map((c) => c.championId)).toEqual([40]);
+  });
+
+  test('selectShown keeps the top, adds the listed ones once, in order', () => {
+    const sorted = [cand(1, 0.03), cand(2, 0.02), cand(3, 0.01), cand(4, 0)];
+    expect(selectShown(sorted, 2, [4, 2, 4]).map((c) => c.championId)).toEqual([1, 2, 4]);
+    expect(selectShown(sorted, 10, []).map((c) => c.championId)).toEqual([1, 2, 3, 4]);
+  });
+
+  test('capped and validated like the other lists', () => {
+    const ok = Array.from({ length: MAX_INCLUDE_CHAMPION_IDS }, (_, i) => i + 1);
+    expect(picksRequestSchema.safeParse({ role: 'TOP', includeChampionIds: ok }).success).toBe(
+      true,
+    );
+    expect(
+      picksRequestSchema.safeParse({ role: 'TOP', includeChampionIds: [...ok, 9999] }).success,
+    ).toBe(false);
+    expect(picksRequestSchema.safeParse({ role: 'TOP', includeChampionIds: [0] }).success).toBe(
+      false,
+    );
+    expect(picksRequestSchema.safeParse({ role: 'TOP', includeChampionIds: [1.5] }).success).toBe(
+      false,
+    );
+  });
+
+  test('old requests: the same candidates and fields, plus a tier', () => {
+    const before = recommendPicks(req({ role: 'UTILITY', limit: 2 }), data());
+    const empty = recommendPicks(
+      req({ role: 'UTILITY', limit: 2, includeChampionIds: [] }),
+      data(),
+    );
+    expect(empty).toEqual(before);
+    expect(before.candidates).toHaveLength(2);
+    for (const c of before.candidates) {
+      expect(Object.keys(c).sort()).toEqual(
+        [
+          'championId',
+          'score',
+          'tier',
+          'confidence',
+          'patchesUsed',
+          'games',
+          'winRate',
+          'reasons',
+        ].sort(),
+      );
+    }
   });
 });
