@@ -240,6 +240,20 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
     return null;
   }, [data, lookup]);
 
+  // One line that ends in an ellipsis when the panel is narrow (full text on hover).
+  const meta = [
+    data ? `patch ${data.patch}` : null,
+    state.settings.ownedOnly && state.availableCount !== null
+      ? `from your ${state.availableCount} champions`
+      : null,
+    state.settings.masteryPicks && Object.keys(state.mastery).length > 0
+      ? `scored for your mastery${state.experience ? ' and recent games' : ''}`
+      : null,
+    hidden > 0 ? `${hidden} below the confidence filter` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-col border-b border-border px-3 py-1.5 text-[11px] text-muted-foreground">
@@ -247,21 +261,8 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
           <span className="shrink-0 font-semibold tracking-[0.18em] whitespace-nowrap text-foreground uppercase">
             Best {champSelect ? ROLE_LABEL[champSelect.role] : ''} picks
           </span>
-          <span className="flex min-w-0 items-center gap-1 truncate">
-            {data && <span className="whitespace-nowrap">patch {data.patch}</span>}
-            {state.settings.ownedOnly && state.availableCount !== null && (
-              <span className="whitespace-nowrap">
-                · from your {state.availableCount} champions
-              </span>
-            )}
-            {state.settings.masteryPicks && Object.keys(state.mastery).length > 0 && (
-              <span className="whitespace-nowrap">
-                · scored for your mastery{state.experience ? ' and recent games' : ''}
-              </span>
-            )}
-            {hidden > 0 && (
-              <span className="whitespace-nowrap">· {hidden} below the confidence filter</span>
-            )}
+          <span className="min-w-0 truncate" title={meta}>
+            {meta}
           </span>
           <span className="ml-auto shrink-0">
             <ConfidenceFilter />
