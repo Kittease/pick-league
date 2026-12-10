@@ -202,27 +202,65 @@ export const ENGINE_CONFIG = {
      */
     questItemMinShare: 0.5,
     /**
-     * Ranked item lists (starters, boots, legendary items): every option taken in at least
-     * `minShare` of the champion + role's games (and `minChoiceGames` games), at most `max`.
+     * Item lists (starters, boots, legendary items): every option taken in at least `minShare`
+     * of the champion + role's games (and `minChoiceGames` games), at most `max` (the most
+     * built). Boots and legendary items come in the usual build order, never ranked by a score;
+     * no context of the game enters any item's number (on 1.2M games the old context shifts all
+     * lowered the held-out value of the item scores, and the legendary score was ~9× too large).
      */
     itemLists: {
-      starters: { minShare: 0.003, max: 8 },
+      /**
+       * Starters: `delta` vs the other starts shrunk with `k` alone (the audit found the base
+       * delta on the right scale with 1,000, and the lane-opponent shift only hurt).
+       */
+      starters: { minShare: 0.003, max: 8, k: 1000 },
       boots: { minShare: 0.002, max: 8 },
       legendary: { minShare: 0.01, max: 24 },
       /**
-       * Prior strength (games) of an option's shift in one context of this game (how much better
-       * or worse it did there than its overall delta). Interactions are smaller than the options'
-       * own differences, like the pair interactions of the picks (600–4,000): with an item's own
-       * `k` of 200, seven contexts of a few hundred games each moved an item by 5 points on
-       * 16.23. Not calibrated yet.
+       * Win probability added (see `item-wpa.ts`): per purchase, (buyer won) − the team's win
+       * probability at purchase time, centred per stage and patch, then shrunk twice: toward 0
+       * per item (`lambdaA`), then each stage toward its item (`lambdaB`). Validated on 1.2M
+       * games; most items show no measurable difference, so only clear ones are flagged.
        */
-      shiftK: { starter: 1200, boots: 1000, item: 1500 },
+      wpa: {
+        item: { lambdaA: 500, lambdaB: 3000 },
+        boots: { lambdaA: 3000, lambdaB: 3000 },
+        /** sd of one residual, ≈ sqrt(p(1−p)) of a game's outcome given its state. */
+        residualSd: 0.41,
+        /** A flag needs this many (effective) purchases at the item's usual stage… */
+        minPurchases: 300,
+        /** …|T / sd| of at least this… */
+        minZ: 4,
+        /** …and |`flagScale` × T| of at least `minScaled` (114 × T ≥ 1: about 0.9 point). */
+        flagScale: 114,
+        minScaled: 1,
+        /** "Underrated" also needs this share of its stage's purchases. */
+        underratedMinStageShare: 0.1,
+        /** Never "underrated": Mejai's Soulstealer (bought when snowballing: confounded). */
+        neverUnderrated: [3041] as readonly number[],
+      },
+      /**
+       * What players adapt (descriptive, never scored): an item bought more often in one context
+       * of this game (enemy AD-heavy / AP-heavy, the lane opponent) than in the champion + role's
+       * other games. Shown when the item's overall share is at least `minShare`, both sides have
+       * `minGames` games, the shares differ by `minDiff` and by a factor `minRatio`, with a
+       * pooled two-proportion |z| of at least `minZ`.
+       */
+      adaptation: {
+        traits: ['AD_HEAVY', 'AP_HEAVY'] as readonly CompTrait[],
+        minShare: 0.01,
+        minGames: 300,
+        minDiff: 0.08,
+        minRatio: 1.5,
+        minZ: 4,
+      },
     },
     /**
      * Rune page heatmap and summoner spell list (`RunePageOptions`, `SpellOption`): a keystone
      * or a spell pair is listed when taken in at least `minShare` of the pages (and
      * `minChoiceGames` games); the runes, trees and shards under it from `minChoiceGames` games.
-     * `shiftK` like `itemLists.shiftK`, not calibrated either. A default page's shard is replaced
+     * `shiftK`: prior strength (games) of an option's shift in one context of this game (how
+     * much better or worse it did there than its overall delta), not calibrated. A default page's shard is replaced
      * when another one's shifts for this game beat its own by `switchMinGain` and its impact is
      * higher: the enemy team decides, never the shard's overall record.
      */

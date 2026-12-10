@@ -263,6 +263,8 @@ export async function build(q: Queryable, req: BuildRequest): Promise<BuildRespo
     items,
     lanePhase,
     itemSwaps,
+    // Win probability added per item purchase: not loaded yet (the lists show the usual build).
+    itemWpa: [],
     names,
   });
   if (!result)

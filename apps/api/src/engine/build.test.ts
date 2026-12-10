@@ -8,6 +8,7 @@ import type {
   ChoiceMatchupRow,
   ChoiceRow,
   ChoiceTraitRow,
+  ItemWpaRow,
 } from './types.ts';
 
 const CUR = '15.22';
@@ -76,6 +77,7 @@ function data(overrides: Partial<BuildData> = {}): BuildData {
     championTraits: [traitsOf(CUR, 89, { physicalShare: 0.3, magicShare: 0.65 })],
     thresholds: [thresholds(CUR)],
     items,
+    itemWpa: [],
     names,
     ...overrides,
   };
@@ -368,92 +370,215 @@ describe('recommendBuild', () => {
     });
   });
 
-  describe('ranked item lists', () => {
-    test('every regular option, scored on all games without context', () => {
+  describe('item lists', () => {
+    const wpa = (
+      itemId: number,
+      stage: number,
+      purchases: number,
+      res: number,
+      kind: 'item' | 'boots' = 'item',
+      patch = CUR,
+    ): ItemWpaRow => ({ patch, kind, stage, itemId, purchases, resSum: Math.round(res * 1e6) });
+
+    test('without purchase data: the usual build from the mean slots, no flag, no number', () => {
       const b = recommendBuild(req(LEONA), data());
       expect(b?.items.starters.map((s) => s.itemIds)).toEqual([[2003, 2003, 3865]]);
-      // Equal records: the most bought first.
-      expect(b?.items.boots.map((x) => x.itemId)).toEqual([3047, 3111]);
-      expect(b?.items.boots[0]).toMatchObject({ avgPos: 1.2, share: 0.6, impact: 0 });
-      expect(b?.items.legendary.map((x) => x.itemId).sort()).toEqual(
-        [3011, 3050, 3065, 3075, 3109, 3190].sort(),
-      );
+      // Mean slot 1.4 → item 1, 1.6 → item 2, 3 → item 3, then 3.8 / 4.2 / 4 → item 4 by games.
+      expect(b?.items.legendary.map((x) => [x.itemId, x.usualStage])).toEqual([
+        [3190, 0],
+        [3050, 1],
+        [3109, 2],
+        [3075, 3],
+        [3065, 3],
+        [3011, 3],
+      ]);
+      // Boots: completed items before them, rounded; the most bought first.
+      expect(b?.items.boots.map((x) => [x.itemId, x.usualStage])).toEqual([
+        [3047, 1],
+        [3111, 1],
+      ]);
       for (const option of [...(b?.items.legendary ?? []), ...(b?.items.boots ?? [])]) {
-        expect(option.impact).toBe(option.delta);
-        expect(['base', 'popularity']).toContain(option.reasons.at(-1)?.kind ?? '');
+        expect(option).toMatchObject({ impact: 0, delta: 0 });
+        expect(option.flag).toBeUndefined();
+        expect(option.stageShare).toBeUndefined();
+        expect(option.adaptations).toBeUndefined();
+        expect(option.reasons).toHaveLength(1);
+        expect(option.reasons[0]?.kind).toBe('popularity');
         expect(option.confidence).toBeGreaterThan(0);
       }
+      expect(b?.items.legendary[1]?.reasons[0]?.label).toBe(
+        'Usually item 2, bought in 100.0% of games (1,000 games)',
+      );
+      expect(b?.items.boots[0]?.reasons[0]?.label).toBe(
+        'Usually after item 1, bought in 60.0% of games (600 games)',
+      );
     });
 
-    test('starters ranked vs both bot lane opponents', () => {
-      const m =
-        (opponentId: number, opponentPosition: 'UTILITY' | 'BOTTOM') =>
-        (choice: string, games: number, wins: number): ChoiceMatchupRow => ({
-          opponentId,
-          opponentPosition,
-          kind: 'starter',
-          choice,
-          games,
-          wins,
-        });
+    test('starters: the plain shrunk delta (k 1,000), no lane-opponent shift', () => {
       const b = recommendBuild(
-        req({
-          ...LEONA,
-          enemies: [
-            { championId: 412, role: 'UTILITY' },
-            { championId: 222, role: 'BOTTOM' },
-          ],
-        }),
+        req({ ...LEONA, enemies: [{ championId: 412, role: 'UTILITY' }] }),
         data({
           choices: [
             ...data().choices.filter((r) => r.kind !== 'starter'),
             c('starter', '2003,2003,3865', 800, 410),
             c('starter', '1054,2003,3865', 200, 90),
           ],
-          vs: [vs(CUR, 89, 412, 'UTILITY', 300, 150), vs(CUR, 89, 222, 'BOTTOM', 300, 150)],
+          vs: [vs(CUR, 89, 412, 'UTILITY', 300, 150)],
+          // The rare start wins far more vs Thresh: it no longer moves its number.
           choiceMatchups: [
-            m(412, 'UTILITY')('2003,2003,3865', 200, 90),
-            m(412, 'UTILITY')('1054,2003,3865', 100, 70),
-            m(222, 'BOTTOM')('2003,2003,3865', 200, 95),
-            m(222, 'BOTTOM')('1054,2003,3865', 100, 65),
+            {
+              opponentId: 412,
+              opponentPosition: 'UTILITY',
+              kind: 'starter',
+              choice: '1054,2003,3865',
+              games: 100,
+              wins: 80,
+            },
           ],
         }),
       );
       const starters = b?.items.starters ?? [];
-      expect(starters.map((s) => s.itemIds[0])).toEqual([1054, 2003]);
-      expect(starters[0]?.delta).toBeLessThan(0);
-      expect(starters[0]?.impact).toBeGreaterThan(0);
-      expect(
-        starters[0]?.reasons
-          .slice(0, 2)
-          .map((r) => r.championIds?.[0])
-          .sort(),
-      ).toEqual([222, 412]);
-      expect(starters[0]?.reasons[0]?.label).toMatch(
-        /^[+−]\d+\.\d% than usual vs \S+ \(.*games\)$/,
-      );
+      expect(starters.map((s) => s.itemIds[0])).toEqual([2003, 1054]);
+      // 51.25 % vs 50 % over 800 games, 45 % over 200.
+      expect(starters[0]?.delta).toBeCloseTo((0.0125 * 800) / 1800, 4);
+      expect(starters[1]?.delta).toBeCloseTo((-0.05 * 200) / 1200, 4);
+      for (const s of starters) {
+        expect(s.impact).toBe(s.delta);
+        expect(s.reasons.map((r) => r.kind)).toEqual(['base']);
+      }
     });
 
-    test('a legendary item doing better vs an active enemy trait ranks higher and says why', () => {
-      const t = (choice: string, games: number, wins: number): ChoiceTraitRow => ({
-        trait: 'HIGH_HEALING',
-        kind: 'item',
-        choice,
-        games,
-        wins,
+    test('flags where the win probability added is clear, in the usual build order', () => {
+      const b = recommendBuild(
+        req(LEONA),
+        data({
+          itemWpa: [
+            // Stage 0: Locket clearly above the other first items, Knight's Vow clearly below.
+            wpa(3190, 0, 6000, 150),
+            wpa(3109, 0, 4000, -150),
+            // Zeke's: no measurable difference.
+            wpa(3050, 1, 900, 2),
+            wpa(3075, 1, 100, -2),
+          ],
+        }),
+      );
+      const legendary = b?.items.legendary ?? [];
+      // Stage 0 by purchases there, then Zeke's and Thornmail (stage 1), then the others by
+      // their mean slot (no purchase rows).
+      expect(legendary.map((x) => x.itemId)).toEqual([3190, 3109, 3050, 3075, 3065, 3011]);
+      const [locket, vow, zekes] = legendary;
+      // Locket: U = 150, N = 6,000 → A = 150 / 6,500, T = (150 + 3,000 A) / 9,000.
+      const t = (150 + (3000 * 150) / 6500) / 9000;
+      expect(locket?.flag).toEqual({
+        kind: 'underrated',
+        points: Math.round(t * 1000) / 10,
+        uncertainty: expect.any(Number),
+        purchases: 6000,
       });
+      expect(locket).toMatchObject({ usualStage: 0, stageShare: 0.6 });
+      expect(locket?.impact).toBeCloseTo(t, 4);
+      expect(locket?.reasons[0]).toMatchObject({ kind: 'base', games: 6000 });
+      expect(locket?.reasons[0]?.label).toMatch(
+        /^Underrated as item 1: players who bought it then won 2\.4 points more often than their gold and experience at that moment predicted \(± 0\.\d points, 6,000 purchases\)$/,
+      );
+      expect(vow?.flag?.kind).toBe('avoid');
+      expect(vow?.flag?.points).toBeLessThan(-1);
+      expect(vow?.reasons[0]?.label).toMatch(/^Avoid as item 1: .* won 3\.6 points less often/);
+      // No flag: no number in the old fields either, only the shrunk value in `delta`.
+      expect(zekes?.flag).toBeUndefined();
+      expect(zekes?.impact).toBe(0);
+      expect(zekes?.delta).not.toBe(0);
+      expect(zekes?.reasons.map((r) => r.kind)).toEqual(['popularity']);
+      expect(zekes?.reasons[0]?.label).toBe(
+        'Usually item 2 (90.0% of the purchases there), bought in 100.0% of games (1,000 games)',
+      );
+      // Desktop ≤ 0.11.0 sorts by impact: the underrated item first, the avoid one last.
+      const old = [...legendary].sort((a, b) => b.impact - a.impact).map((x) => x.itemId);
+      expect(old[0]).toBe(3190);
+      expect(old.at(-1)).toBe(3109);
+    });
+
+    test('boots flags use their own table', () => {
+      const b = recommendBuild(
+        req(LEONA),
+        data({
+          itemWpa: [
+            wpa(3047, 1, 8000, -200, 'boots'),
+            wpa(3111, 1, 2000, 200, 'boots'),
+            // Legendary rows never count for boots.
+            wpa(3047, 1, 8000, 500),
+          ],
+        }),
+      );
+      const boots = b?.items.boots ?? [];
+      expect(boots.map((x) => x.itemId)).toEqual([3047, 3111]);
+      expect(boots[0]?.flag?.kind).toBe('avoid');
+      expect(boots[1]?.flag?.kind).toBe('underrated');
+      expect(boots[0]?.reasons[0]?.label).toMatch(/^Avoid after item 1: /);
+    });
+
+    test('the previous patch counts with the build weight', () => {
+      const prev = '15.21';
+      const rows = [wpa(3190, 0, 6000, 150, 'item', prev), wpa(3109, 0, 4000, -150, 'item', prev)];
+      const at = (previousWeight: number) =>
+        recommendBuild(
+          req(LEONA),
+          data({
+            previousPatch: prev,
+            patch: { patches: [CUR, prev], previousWeight, previousShare: 0.5, currentGames: 1000 },
+            itemWpa: rows,
+          }),
+        )?.items.legendary.find((x) => x.itemId === 3190);
+      expect(at(1)?.flag?.purchases).toBe(6000);
+      expect(at(0.5)?.stageShare).toBe(0.6);
+      expect(at(0)?.flag).toBeUndefined();
+      expect(at(0)?.stageShare).toBeUndefined();
+    });
+
+    describe('purchase adaptations', () => {
+      // 10,000 games; the enemy team is AD-heavy (Darius + Lee Sin), Thresh is the lane opponent.
       const body = req({
         ...LEONA,
         enemies: [
-          { championId: 16, role: 'UTILITY' },
-          { championId: 19, role: 'JUNGLE' },
+          { championId: 122, role: 'TOP' },
+          { championId: 64, role: 'JUNGLE' },
+          { championId: 412, role: 'UTILITY' },
         ],
       });
-      const context = {
+      const t = (kind: ChoiceKind, choice: string, games: number): ChoiceTraitRow => ({
+        trait: 'AD_HEAVY',
+        kind,
+        choice,
+        games,
+        wins: games / 2,
+      });
+      const m = (kind: ChoiceKind, choice: string, games: number): ChoiceMatchupRow => ({
+        opponentId: 412,
+        opponentPosition: 'UTILITY',
+        kind,
+        choice,
+        games,
+        wins: games / 2,
+      });
+      const base = {
+        baseline: { games: 10_000, wins: 5000 },
+        roleStats: [
+          ...data().roleStats,
+          role(CUR, 122, 'TOP', 1000, 500),
+          role(CUR, 64, 'JUNGLE', 1000, 500),
+        ],
+        choices: [
+          ...data().choices.filter((r) => r.kind !== 'boots' && r.kind !== 'item'),
+          c('boots', '3047', 3000, 1500, 1),
+          c('boots', '3111', 2000, 1000, 1),
+          c('item', '3190', 9000, 4500, 1.2),
+          c('item', '3075', 2000, 1000, 3),
+        ],
         championTraits: [
           traitsOf(CUR, 89),
-          traitsOf(CUR, 16, { healingPerMin: 120 }),
-          traitsOf(CUR, 19, { healingPerMin: 60 }),
+          traitsOf(CUR, 122, { physicalShare: 0.95, magicShare: 0.05 }),
+          traitsOf(CUR, 64, { physicalShare: 0.95, magicShare: 0.05 }),
+          traitsOf(CUR, 412, { physicalShare: 0.3, magicShare: 0.65 }),
         ],
         compTraits: [
           {
@@ -461,28 +586,85 @@ describe('recommendBuild', () => {
             position: 'UTILITY' as const,
             championId: 89,
             side: 'enemy' as const,
-            trait: 'HIGH_HEALING' as const,
-            games: 300,
-            wins: 150,
+            trait: 'AD_HEAVY' as const,
+            games: 2000,
+            wins: 1000,
           },
         ],
+        vs: [vs(CUR, 89, 412, 'UTILITY', 400, 200)],
+        itemWpa: [wpa(3190, 0, 9000, 0), wpa(3075, 2, 2000, 0)],
       };
-      const plain = recommendBuild(body, data(context));
-      const b = recommendBuild(
-        body,
-        data({
-          ...context,
-          choiceTraits: [t('3011', 60, 45), t('3109', 240, 110), t('3075', 200, 100)],
-        }),
-      );
-      const before = plain?.items.legendary.find((x) => x.itemId === 3011);
-      const after = b?.items.legendary.find((x) => x.itemId === 3011);
-      expect(after?.impact).toBeGreaterThan(before?.impact ?? 0);
-      expect(b?.items.legendary[0]?.itemId).toBe(3011);
-      expect(after?.reasons[0]).toMatchObject({
-        kind: 'vs_comp',
-        trait: 'HIGH_HEALING',
-        games: 60,
+
+      test('said as what players do, against the trait and the lane opponent', () => {
+        const b = recommendBuild(
+          body,
+          data({
+            ...base,
+            choiceTraits: [
+              t('boots', '3047', 1140),
+              t('boots', '3111', 200),
+              t('item', '3190', 1800),
+              t('item', '3075', 900),
+            ],
+            choiceMatchups: [
+              m('boots', '3047', 300),
+              m('boots', '3111', 80),
+              m('item', '3190', 360),
+              m('item', '3075', 100),
+            ],
+          }),
+        );
+        const steelcaps = b?.items.boots.find((x) => x.itemId === 3047);
+        expect(steelcaps?.adaptations?.map((x) => x.label)).toEqual([
+          // (3,000 − 300) / 9,600 = 28 %; (3,000 − 1,140) / 8,000 = 23 %.
+          'Bought in 75% of games against Thresh (28% otherwise)',
+          'Bought in 57% of games against AD-heavy teams (23% otherwise)',
+        ]);
+        expect(steelcaps?.adaptations?.[1]).toMatchObject({
+          kind: 'vs_comp',
+          trait: 'AD_HEAVY',
+          games: 2000,
+          share: 0.57,
+          otherShare: 0.233,
+        });
+        expect(steelcaps?.adaptations?.[0]).toMatchObject({ kind: 'matchup', championId: 412 });
+        expect(steelcaps?.reasons.map((r) => [r.kind, r.delta])).toEqual([
+          ['matchup', 0],
+          ['vs_comp', 0],
+          ['popularity', 0],
+        ]);
+        // Mercury's less often vs AD-heavy teams: 10 % vs 22.5 %.
+        expect(b?.items.boots.find((x) => x.itemId === 3111)?.adaptations?.[0]?.label).toBe(
+          'Bought in 10% of games against AD-heavy teams (23% otherwise)',
+        );
+        // Thornmail: 45 % vs 13.75 % vs AD-heavy teams; vs Thresh 25 % of 400 games but
+        // (2,000 − 100) / 9,600 = 19.8 % otherwise: too close.
+        const thornmail = b?.items.legendary.find((x) => x.itemId === 3075);
+        expect(thornmail?.adaptations?.map((x) => x.kind)).toEqual(['vs_comp']);
+        // Locket: 90 % either way.
+        expect(b?.items.legendary.find((x) => x.itemId === 3190)?.adaptations).toBeUndefined();
+        // Descriptive only: same order and numbers as without any context.
+        const plain = recommendBuild(req(LEONA), data(base));
+        for (const key of ['boots', 'legendary'] as const) {
+          expect(b?.items[key].map((x) => [x.itemId, x.impact, x.delta])).toEqual(
+            plain?.items[key].map((x) => [x.itemId, x.impact, x.delta]) ?? [],
+          );
+        }
+      });
+
+      test('not with too few games on either side', () => {
+        // Vs AD-heavy teams in 250 games only, no lane opponent.
+        const b = recommendBuild(
+          req({ ...LEONA, enemies: body.enemies.slice(0, 2) }),
+          data({
+            ...base,
+            compTraits: [
+              { ...base.compTraits[0], games: 250, wins: 125 },
+            ] as typeof base.compTraits,
+            choiceTraits: [t('boots', '3047', 200)],
+          }),
+        );
+        expect(b?.items.boots.find((x) => x.itemId === 3047)?.adaptations).toBeUndefined();
       });
     });
   });
