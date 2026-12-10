@@ -406,12 +406,8 @@ describe('recommendBuild', () => {
         expect(option.reasons[0]?.kind).toBe('popularity');
         expect(option.confidence).toBeGreaterThan(0);
       }
-      expect(b?.items.legendary[1]?.reasons[0]?.label).toBe(
-        'Usually item 2, bought in 100.0% of games (1,000 games)',
-      );
-      expect(b?.items.boots[0]?.reasons[0]?.label).toBe(
-        'Usually after item 1, bought in 60.0% of games (600 games)',
-      );
+      expect(b?.items.legendary[1]?.reasons[0]?.label).toBe('Usually item 2, in 100.0% of games');
+      expect(b?.items.boots[0]?.reasons[0]?.label).toBe('Usually after item 1, in 60.0% of games');
     });
 
     test('starters: the plain shrunk delta (k 1,000), no lane-opponent shift', () => {
@@ -490,7 +486,7 @@ describe('recommendBuild', () => {
       expect(zekes?.delta).not.toBe(0);
       expect(zekes?.reasons.map((r) => r.kind)).toEqual(['popularity']);
       expect(zekes?.reasons[0]?.label).toBe(
-        'Usually item 2 (90.0% of the purchases there), bought in 100.0% of games (1,000 games)',
+        'Usually item 2 (90.0% of the purchases there), in 100.0% of games',
       );
       // Desktop ≤ 0.11.0 sorts by impact: the underrated item first, the avoid one last.
       const old = [...legendary].sort((a, b) => b.impact - a.impact).map((x) => x.itemId);

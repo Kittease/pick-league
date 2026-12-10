@@ -738,7 +738,7 @@ function rankItemLists(
         }
         reasons.push({
           kind: 'popularity',
-          label: `${where ? `Usually ${where}${cell ? ` (${formatRate(cell.stageShare)} of the purchases there)` : ''}, b` : 'B'}ought in ${formatRate(shareOf(r.games))} of games (${formatGames(r.games)})`,
+          label: `${where ? `Usually ${where}${cell ? ` (${formatRate(cell.stageShare)} of the purchases there)` : ''}, in` : 'Bought in'} ${formatRate(shareOf(r.games))} of games`,
           delta: 0,
           games: r.games,
           itemId,
