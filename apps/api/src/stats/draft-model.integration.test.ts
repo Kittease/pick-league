@@ -159,7 +159,15 @@ describe.skipIf(!URL_)('draft pair model storage and job', () => {
   test('no earlier set and too few games: nothing stored', async () => {
     const file = join(dir, 'g1622.bin');
     await writeGamesFile(file, synthGames(3000, 1));
-    const r = await runScript(['--apply', '--patch', '16.22', '--games-file', file, ...TINY, ...SCRATCH_FROM]);
+    const r = await runScript([
+      '--apply',
+      '--patch',
+      '16.22',
+      '--games-file',
+      file,
+      ...TINY,
+      ...SCRATCH_FROM,
+    ]);
     expect(r.code).toBe(0);
     expect(r.result.outcome).toBe('nothing');
     expect(String(r.result.reason)).toContain('engine');
@@ -169,13 +177,38 @@ describe.skipIf(!URL_)('draft pair model storage and job', () => {
   test('enough games: from scratch from a games file; dry run by default', async () => {
     const file = join(dir, 'g1623.bin');
     await writeGamesFile(file, synthGames(6000, 2));
-    const dry = await runScript(['--patch', '16.23', '--games-file', file, ...TINY, ...SCRATCH_FROM]);
+    const dry = await runScript([
+      '--patch',
+      '16.23',
+      '--games-file',
+      file,
+      ...TINY,
+      ...SCRATCH_FROM,
+    ]);
     expect(dry.result.outcome).toBe('dry-run');
     expect(await listDraftModelSets(db)).toEqual([]);
-    const r = await runScript(['--apply', '--patch', '16.23', '--games-file', file, ...TINY, ...SCRATCH_FROM]);
+    const r = await runScript([
+      '--apply',
+      '--patch',
+      '16.23',
+      '--games-file',
+      file,
+      ...TINY,
+      ...SCRATCH_FROM,
+    ]);
     expect(r.code).toBe(0);
-    expect(r.result).toMatchObject({ outcome: 'stored', patch: '16.23', games: 6000, recipe: 'scratch' });
-    const h = r.result.holdout as { games: number; constant: number; scratch: number; previous: null };
+    expect(r.result).toMatchObject({
+      outcome: 'stored',
+      patch: '16.23',
+      games: 6000,
+      recipe: 'scratch',
+    });
+    const h = r.result.holdout as {
+      games: number;
+      constant: number;
+      scratch: number;
+      previous: null;
+    };
     expect(h.games).toBe(2000);
     expect(h.previous).toBeNull();
     // The planted effects are learnt: better than a constant on the held-out day.
@@ -193,7 +226,15 @@ describe.skipIf(!URL_)('draft pair model storage and job', () => {
     g.champions[0] = 99;
     const file = join(dir, 'g1624.bin');
     await writeGamesFile(file, g);
-    const r = await runScript(['--apply', '--patch', '16.24', '--games-file', file, ...TINY, ...SCRATCH_FROM]);
+    const r = await runScript([
+      '--apply',
+      '--patch',
+      '16.24',
+      '--games-file',
+      file,
+      ...TINY,
+      ...SCRATCH_FROM,
+    ]);
     expect(r.result).toMatchObject({ outcome: 'stored', recipe: 'finetune', basePatch: '16.23' });
     const h = r.result.holdout as { previous: number; finetune: number; scratch: null };
     expect(h.previous).toBeGreaterThan(0);
@@ -216,7 +257,10 @@ describe.skipIf(!URL_)('draft pair model storage and job', () => {
     expect(store.currentPairModel('16.22')).toBeNull();
     const model = own?.model;
     if (!model) throw new Error('no model');
-    const strong = draftLogit(model, { blue: [1, null, null, null, null], red: [2, null, null, null, null] });
+    const strong = draftLogit(model, {
+      blue: [1, null, null, null, null],
+      red: [2, null, null, null, null],
+    });
     expect(strong).toBeGreaterThan(model.constant);
     // Unchanged sets are not loaded again.
     await store.reload();
@@ -227,7 +271,12 @@ describe.skipIf(!URL_)('draft pair model storage and job', () => {
     await seedSyntheticPatch(db, { patch: '16.25', count: 300, seed: 5 });
     const r = await runScript(['--apply', ...TINY]);
     expect(r.code).toBe(0);
-    expect(r.result).toMatchObject({ outcome: 'stored', patch: '16.25', recipe: 'finetune', basePatch: '16.24' });
+    expect(r.result).toMatchObject({
+      outcome: 'stored',
+      patch: '16.25',
+      recipe: 'finetune',
+      basePatch: '16.24',
+    });
     // Remakes and matches without ten distinct (team, position) slots are left out.
     const [full] = await db<{ n: number }[]>`
       SELECT count(*)::int n FROM matches m
@@ -256,7 +305,10 @@ describe.skipIf(!URL_)('draft pair model storage and job', () => {
     const outcome = await refitter.maybeRefit();
     expect(outcome?.exitCode).toBe(0);
     expect(stored).toBe(1);
-    expect(lines.map((l) => l.msg)).toEqual(['draft model refit started', 'draft model refit done']);
+    expect(lines.map((l) => l.msg)).toEqual([
+      'draft model refit started',
+      'draft model refit done',
+    ]);
     expect(lines[1]).toMatchObject({ outcome: 'stored', patch: '16.25', recipe: 'finetune' });
     // Not due again before 24 h.
     expect(await refitter.maybeRefit()).toBeNull();
