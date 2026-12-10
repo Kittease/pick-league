@@ -205,25 +205,6 @@ export interface ItemSwapRow {
 }
 
 /**
- * Win probability added by completed-item purchases, for one champion + role, per patch: per
- * purchase, residual = (buyer won) − (the buyer's team win probability at purchase time, from the
- * champion-blind gold / XP model), summed per item and build stage. Every legendary and boots
- * purchase is in it, whatever the item's popularity.
- */
-export interface ItemWpaRow {
-  patch: PatchId;
-  /** Legendary (non-boots completed) items, or the first finished boots of the game. */
-  kind: 'item' | 'boots';
-  /** Legendary items completed before the purchase, 0..4 (boots: capped at 4). */
-  stage: number;
-  itemId: number;
-  /** Purchases of that item at that stage. */
-  purchases: number;
-  /** Σ residuals × 1e6 (integer). */
-  resSum: number;
-}
-
-/**
  * stats_champion_mastery (0018_mastery_curve.sql, pre-game masteries since 0035): games of
  * champion + role by the player's mastery points on the champion (`bucket` 0–6, see
  * `ENGINE_CONFIG.mastery.bucketEdges`).

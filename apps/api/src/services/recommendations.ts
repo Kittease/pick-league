@@ -225,6 +225,7 @@ export async function build(q: Queryable, req: BuildRequest): Promise<BuildRespo
     withRows,
     lanePhase,
     itemSwaps,
+    itemWpa,
     items,
     names,
   ] = await Promise.all([
@@ -240,6 +241,8 @@ export async function build(q: Queryable, req: BuildRequest): Promise<BuildRespo
     repo.loadLanePhaseOfChampion(q, patches, req.role, req.championId, opponentIds),
     // Both kept patches summed as they are (thin samples), whatever the build's patch weighting.
     repo.loadItemSwaps(q, ctx.patches, req.role, req.championId),
+    // Per patch: the engine centres each patch apart, then weights the previous one like the rows above.
+    repo.loadItemWpa(q, patches, req.role, req.championId),
     repo.loadItems(q, ctx.current),
     repo.loadNames(q, ctx.patches),
   ]);
@@ -263,8 +266,7 @@ export async function build(q: Queryable, req: BuildRequest): Promise<BuildRespo
     items,
     lanePhase,
     itemSwaps,
-    // Win probability added per item purchase: not loaded yet (the lists show the usual build).
-    itemWpa: [],
+    itemWpa,
     names,
   });
   if (!result)
