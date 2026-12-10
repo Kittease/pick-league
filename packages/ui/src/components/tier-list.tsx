@@ -21,6 +21,7 @@ import { ChampionIcon } from '@pick-league/ui/components/game-icon';
 import { Notice } from '@pick-league/ui/components/notice';
 import { DeltaText } from '@pick-league/ui/components/reasons';
 import { SwitchField } from '@pick-league/ui/components/switch-field';
+import { TierBadge as TierBadgeBase } from '@pick-league/ui/components/tier-badge';
 import { ChampionRelations } from '@pick-league/ui/components/tier-list-relations';
 import { Button } from '@pick-league/ui/components/ui/button';
 import { Input } from '@pick-league/ui/components/ui/input';
@@ -209,27 +210,10 @@ function useTierListFilters() {
   return [filters, update] as const;
 }
 
-const TIER_STYLE: Record<Tier, string> = {
-  S: 'bg-gold text-[#1b1406]',
-  A: 'bg-up text-[#06201a]',
-  B: 'bg-foreground/75 text-background',
-  C: 'bg-secondary text-foreground',
-  D: 'bg-down/25 text-down',
-};
+const TIER_STEP: Record<Tier, number> = { S: 0, A: 1, B: 2, C: 3, D: 4 };
 
 function TierBadge({ tier, size = 'md' }: { tier: Tier; size?: 'md' | 'lg' }) {
-  return (
-    <span
-      title={`Tier ${tier}`}
-      className={cn(
-        'grid shrink-0 place-items-center font-semibold',
-        size === 'md' ? 'size-6 text-xs' : 'size-8 text-base',
-        TIER_STYLE[tier],
-      )}
-    >
-      {tier}
-    </span>
-  );
+  return <TierBadgeBase label={tier} step={TIER_STEP[tier]} size={size} title={`Tier ${tier}`} />;
 }
 
 type SortKey = 'score' | 'name' | 'winRate' | 'games' | 'pickRate' | 'banRate' | 'confidence';
