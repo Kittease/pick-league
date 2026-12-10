@@ -82,14 +82,40 @@ function FlagBadge({ flag }: { flag: ItemFlag }) {
 const HEADER =
   'text-[10px] font-semibold tracking-wider text-muted-foreground uppercase border-b border-border pb-1';
 
-/** Fixed columns shared by every row of a list: rank, icon(s), name, then the figures. */
-const ITEM_GRID = 'grid grid-cols-[16px_32px_minmax(0,1fr)_52px_44px] items-center gap-x-2';
+/**
+ * Fixed columns shared by every row of a list: icon(s), name, then the figures. No row numbers:
+ * none of the lists is a ranking.
+ */
+const ITEM_GRID = 'grid grid-cols-[32px_minmax(0,1fr)_52px_44px] items-center gap-x-2';
+/** Legendary items grouped by usual stage: the group says the stage, no "Usually" column. */
+const GROUPED_GRID = 'grid grid-cols-[32px_minmax(0,1fr)_44px] items-center gap-x-2';
 const STARTER_GRID =
-  'grid grid-cols-[16px_minmax(84px,auto)_minmax(0,1fr)_56px_48px_44px_22px] items-center gap-x-2';
+  'grid grid-cols-[minmax(84px,auto)_minmax(0,1fr)_56px_48px_44px_22px] items-center gap-x-2';
+
+/** "Item 1", "Item 2"… (legendary items completed before + 1); "Other" when unknown. */
+export function stageGroupLabel(stage: number | null | undefined): string {
+  return stage === null || stage === undefined ? 'Other' : `Item ${stage + 1}`;
+}
+
+/**
+ * Legendary items by usual stage (earliest first, unknown last, empty stages absent), the most
+ * built first inside a stage.
+ */
+export function stageGroups(
+  options: readonly ItemOption[],
+): { stage: number | null; options: ItemOption[] }[] {
+  const groups = new Map<number | null, ItemOption[]>();
+  for (const o of options) {
+    const stage = o.usualStage ?? null;
+    groups.set(stage, [...(groups.get(stage) ?? []), o]);
+  }
+  return [...groups]
+    .sort(([a], [b]) => (a ?? Number.POSITIVE_INFINITY) - (b ?? Number.POSITIVE_INFINITY))
+    .map(([stage, list]) => ({ stage, options: list.sort((a, b) => b.share - a.share) }));
+}
 
 function OptionRow({
   grid,
-  rank,
   name,
   icons,
   badge,
@@ -98,7 +124,6 @@ function OptionRow({
   children,
 }: {
   grid: string;
-  rank: number;
   name: string;
   icons: React.ReactNode;
   /** Next to the name (an item's flag). */
@@ -117,7 +142,6 @@ function OptionRow({
             'w-full py-1 text-left outline-none hover:bg-accent/60 focus-visible:ring-1 focus-visible:ring-ring',
           )}
         >
-          <span className="num text-[10px] text-muted-foreground">{rank}</span>
           {icons}
           <span className="flex min-w-0 flex-col leading-tight">
             <span className="flex min-w-0 items-center gap-1.5">
@@ -149,7 +173,6 @@ export function StarterList({
   return (
     <div className="min-w-0">
       <div className={cn(STARTER_GRID, HEADER)}>
-        <span />
         <span className="col-span-2">Start</span>
         <span className="text-right" title="Win-rate points vs the other starts">
           Delta
@@ -162,14 +185,13 @@ export function StarterList({
         </span>
         <span />
       </div>
-      <ol aria-label="Starting items">
-        {starters.map((s, i) => {
+      <ul aria-label="Starting items">
+        {starters.map((s) => {
           const name = starterName(s.itemIds, lookup);
           return (
             <OptionRow
               key={s.itemIds.join(',')}
               grid={STARTER_GRID}
-              rank={i + 1}
               name={name}
               popover={<ReasonList reasons={s.reasons} />}
               icons={
@@ -197,7 +219,7 @@ export function StarterList({
             </OptionRow>
           );
         })}
-      </ol>
+      </ul>
     </div>
   );
 }
@@ -255,21 +277,47 @@ export function ItemOptionList({
   lookup: StaticLookup | null;
 }) {
   if (options.length === 0) return <p className="text-xs text-muted-foreground">—</p>;
+  // Legendary items in the usual build: one group per usual stage, which says the stage.
+  const grouped = kind === 'legendary' && sort === 'usual';
+  const grid = grouped ? GROUPED_GRID : ITEM_GRID;
+  const row = (o: ItemOption) => {
+    const item = lookup?.item(o.itemId);
+    const name = item?.name ?? `Item ${o.itemId}`;
+    return (
+      <OptionRow
+        key={o.itemId}
+        grid={grid}
+        name={name}
+        badge={o.flag && <FlagBadge flag={o.flag} />}
+        {...(o.adaptations?.[0] ? { detail: o.adaptations[0].label } : {})}
+        popover={<ItemDetails option={o} kind={kind} />}
+        icons={<GameIcon src={item?.iconUrl} alt={name} size={30} />}
+      >
+        {!grouped && (
+          <span className="num text-right text-[11px] text-muted-foreground">
+            {stageLabel(kind, o.usualStage)}
+          </span>
+        )}
+        <span className="num text-right text-[11px]">{percent(o.share, 0)}</span>
+      </OptionRow>
+    );
+  };
   return (
     <div className="min-w-0">
-      <div className={cn(ITEM_GRID, HEADER)}>
-        <span />
+      <div className={cn(grid, HEADER)}>
         <span className="col-span-2">{label}</span>
-        <span
-          className={cn('text-right', sort === 'usual' && 'text-foreground')}
-          title={
-            kind === 'legendary'
-              ? 'When most players complete it: item 2 = their second legendary item'
-              : 'Legendary items most players complete before them'
-          }
-        >
-          Usually
-        </span>
+        {!grouped && (
+          <span
+            className="text-right"
+            title={
+              kind === 'legendary'
+                ? 'When most players complete it: item 2 = their second legendary item'
+                : 'Legendary items most players complete before them'
+            }
+          >
+            Usually
+          </span>
+        )}
         <span
           className={cn('text-right', sort === 'popularity' && 'text-foreground')}
           title="Share of games where it is bought"
@@ -277,29 +325,32 @@ export function ItemOptionList({
           Built
         </span>
       </div>
-      <ol aria-label={label}>
-        {sortOptions(options, sort).map((o, i) => {
-          const item = lookup?.item(o.itemId);
-          const name = item?.name ?? `Item ${o.itemId}`;
-          return (
-            <OptionRow
-              key={o.itemId}
-              grid={ITEM_GRID}
-              rank={i + 1}
-              name={name}
-              badge={o.flag && <FlagBadge flag={o.flag} />}
-              {...(o.adaptations?.[0] ? { detail: o.adaptations[0].label } : {})}
-              popover={<ItemDetails option={o} kind={kind} />}
-              icons={<GameIcon src={item?.iconUrl} alt={name} size={30} />}
-            >
-              <span className="num text-right text-[11px] text-muted-foreground">
-                {stageLabel(kind, o.usualStage)}
-              </span>
-              <span className="num text-right text-[11px]">{percent(o.share, 0)}</span>
-            </OptionRow>
-          );
-        })}
-      </ol>
+      {grouped ? (
+        <ul aria-label={label}>
+          {stageGroups(options).map(({ stage, options: inStage }) => {
+            const title = stageGroupLabel(stage);
+            const id = `${label}-stage-${stage ?? 'other'}`.replace(/\W+/g, '-');
+            return (
+              <li key={stage ?? 'other'}>
+                <h4
+                  id={id}
+                  className="pt-2 pb-0.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
+                  title={
+                    stage === null
+                      ? 'Usual stage unknown'
+                      : `Items most players complete as their legendary item ${stage + 1}`
+                  }
+                >
+                  {title}
+                </h4>
+                <ul aria-labelledby={id}>{inStage.map(row)}</ul>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <ul aria-label={label}>{sortOptions(options, sort).map(row)}</ul>
+      )}
     </div>
   );
 }

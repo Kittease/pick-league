@@ -8,6 +8,8 @@ import {
   ItemSortControl,
   StarterList,
   sortOptions,
+  stageGroupLabel,
+  stageGroups,
   stageLabel,
   starterName,
 } from '@pick-league/ui/components/item-lists';
@@ -118,45 +120,69 @@ function Lists() {
   );
 }
 
-const rows = () =>
-  within(page().getByRole('list', { name: 'Legendary items' }))
-    .getAllByRole('listitem')
-    .map((li) => li.textContent ?? '');
+/** Each row's text, in order (rows are the popover triggers). */
+const rows = (name = 'Legendary items') =>
+  within(page().getByRole('list', { name }))
+    .getAllByRole('button')
+    .map((b) => b.textContent ?? '');
 
-test('rows: badges only on flagged items, the adaptation under the name, no score column', () => {
+test('usual build: one group per usual stage, the most built first inside it', () => {
+  expect(stageGroups(OPTIONS).map((g) => [g.stage, g.options.map((o) => o.itemId)])).toEqual([
+    [0, [902]],
+    [1, [903, 901]],
+  ]);
+  expect(stageGroupLabel(1)).toBe('Item 2');
+  expect(stageGroupLabel(null)).toBe('Other');
+  // Unknown stages last; stages nobody buys at have no group.
+  expect(stageGroups([option(1, null, 0.5), option(2, 3, 0.2)]).map((g) => g.stage)).toEqual([
+    3,
+    null,
+  ]);
+});
+
+test('rows: no numbers, badges only on flagged items, the adaptation under the name', () => {
   render(<Lists />);
-  const [plain, avoid, underrated] = rows();
-  expect(plain).toBe('1?Item 902item 170%');
-  expect(avoid).toBe('2?Item 901Avoid −2.4item 210%');
+  expect(within(page().getByRole('list', { name: 'Item 1' })).getAllByRole('button')).toHaveLength(
+    1,
+  );
+  expect(page().queryByRole('list', { name: 'Item 3' })).toBeNull();
+  const [plain, underrated, avoid] = rows();
+  // Icon fallback, name, built share: no rank, no "Usually" column inside the groups.
+  expect(plain).toBe('?Item 90270%');
+  expect(avoid).toBe('?Item 901Avoid −2.410%');
   expect(underrated).toContain('Underrated +1.9');
   expect(underrated).toContain('Bought in 57% of games against AD-heavy teams (24% otherwise)');
   expect(page().queryByText('Impact')).toBeNull();
-  expect(page().getByText('Usually')).toBeTruthy();
+  expect(page().queryByText('Usually')).toBeNull();
 });
 
-test('two sorts, "Usual build" first; the control reorders the list and renumbers it', async () => {
+test('two sorts, "Usual build" first: popularity has no groups and says the usual stage', async () => {
   render(<Lists />);
   const user = userEvent.setup();
-  const order = () =>
-    rows().map((r) =>
-      r
-        .match(/^(\d)\?Item (\d+)/)
-        ?.slice(1)
-        .join(':'),
-    );
+  const ids = () => rows().map((r) => r.match(/^\?Item (90\d)/)?.[1]);
   expect(
     page()
       .getAllByRole('radio')
       .map((r) => r.textContent),
   ).toEqual(['Usual build', 'Popularity']);
-  expect(order()).toEqual(['1:902', '2:901', '3:903']);
+  expect(ids()).toEqual(['902', '903', '901']);
   await user.click(page().getByRole('radio', { name: 'Popularity' }));
-  expect(order()).toEqual(['1:902', '2:903', '3:901']);
+  expect(page().queryByRole('heading', { name: 'Item 1' })).toBeNull();
+  expect(page().getByText('Usually')).toBeTruthy();
+  expect(rows()).toEqual([
+    '?Item 902item 170%',
+    expect.stringMatching(/^\?Item 903Underrated \+1\.9.*item 230%$/),
+    '?Item 901Avoid −2.4item 210%',
+  ]);
   await user.click(page().getByRole('radio', { name: 'Usual build' }));
-  expect(order()).toEqual(['1:902', '2:901', '3:903']);
+  expect(
+    page()
+      .getAllByRole('heading')
+      .map((h) => h.textContent),
+  ).toEqual(['Item 1', 'Item 2']);
 });
 
-test('boots say when they are usually bought', () => {
+test('boots: no groups, no numbers, they say when they are usually bought', () => {
   render(
     <ItemOptionList
       label="Boots"
@@ -166,11 +192,8 @@ test('boots say when they are usually bought', () => {
       lookup={null}
     />,
   );
-  expect(
-    within(page().getByRole('list', { name: 'Boots' }))
-      .getAllByRole('listitem')
-      .map((li) => li.textContent),
-  ).toEqual(['1?Item 3047after 160%', '2?Item 3111first30%']);
+  expect(page().queryAllByRole('heading')).toHaveLength(0);
+  expect(rows('Boots')).toEqual(['?Item 3047after 160%', '?Item 3111first30%']);
 });
 
 test('starters in the order the server ranked them, with their delta', () => {
