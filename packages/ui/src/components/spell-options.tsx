@@ -67,7 +67,9 @@ export function SpellOptionList({
           const o = next === null ? undefined : byKey.get(next);
           if (o) onSelect(o.spellIds);
         }}
-        className="flex flex-col"
+        // `relative`: keeps the radios' hidden (absolutely positioned) inputs inside the list,
+        // so they cannot stretch the page under a scrolling panel.
+        className="relative flex flex-col"
       >
         {options.map((o, i) => {
           const key = pairKey(o.spellIds);

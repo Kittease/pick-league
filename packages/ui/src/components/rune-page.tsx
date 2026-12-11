@@ -142,7 +142,9 @@ function CellRow({
       onValueChange={(next: string | null) => {
         if (next !== null) onChange(Number(next));
       }}
-      className="flex items-start justify-center gap-1"
+      // `relative`: the radios' hidden inputs are absolutely positioned; without a positioned
+      // ancestor inside the scrolling panel they escape it and make the whole page scroll.
+      className="relative flex items-start justify-center gap-1"
     >
       {children}
     </RadioGroup>

@@ -12,7 +12,7 @@ function RadioGroup({
 }: React.ComponentProps<typeof RadioGroupPrimitive>) {
   return (
     <RadioGroupPrimitive
-      className={cn("grid w-full gap-3", className)}
+      className={cn("relative grid w-full gap-3", className)}
       {...props}
     />
   )
