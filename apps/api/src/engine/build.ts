@@ -40,7 +40,7 @@ import {
   type TagRule,
   TRAIT_LABELS,
 } from './config.ts';
-import { adaptation, flagOf, type WpaKind, wpaTable } from './item-wpa.ts';
+import { adaptation, flagOf, type WpaCell, type WpaKind, wpaTable } from './item-wpa.ts';
 import { lanePhaseDiff, lanePhaseReason, lanePhaseRowsOf } from './lane-phase.ts';
 import { lateSwaps } from './late-swaps.ts';
 import {
@@ -561,9 +561,10 @@ const formatPurchases = (n: number) =>
 /**
  * Starters, boots and legendary items, each list holding every option the champion + role takes
  * regularly. No context of the game enters any number. Starters: by their shrunk delta vs the
- * other starts. Boots and legendary items: the usual build (usual stage, then the most bought
- * there), with a flag where the win probability added at that stage is clearly non-zero (see
- * `item-wpa.ts`) and, as reasons, what players adapt to this game's enemies (descriptive).
+ * other starts. Boots: each pair once, at its usual stage. Legendary items: slot by slot, the
+ * items players complete there. Both with a flag where the win probability added at that stage
+ * is clearly non-zero (see `item-wpa.ts`) and, as reasons, what players adapt to this game's
+ * enemies (descriptive).
  */
 function rankItemLists(
   input: ItemsInput & {
@@ -646,99 +647,160 @@ function rankItemLists(
       })
       .sort((a, b) => Math.abs(b.share - b.otherShare) - Math.abs(a.share - a.otherShare));
 
-  const list = (kind: WpaKind, rows: readonly ChoiceRow[], max: number): ItemOption[] => {
-    const table = wpaTable(data.itemWpa, kind, wpaPatches);
-    return [...rows]
+  const tables = {
+    boots: wpaTable(data.itemWpa, 'boots', wpaPatches),
+    item: wpaTable(data.itemWpa, 'item', wpaPatches),
+  };
+
+  /** One row: the item at one build stage, with its record there when the purchases are known. */
+  const optionOf = (
+    kind: WpaKind,
+    r: ChoiceRow,
+    stage: number | null,
+    cell: WpaCell | undefined,
+  ): ItemOption => {
+    const itemId = Number(r.choice);
+    const flagKind = flagOf(itemId, cell);
+    const flag: ItemFlag | undefined =
+      flagKind && cell
+        ? {
+            kind: flagKind,
+            points: points(cell.t),
+            uncertainty: points(cell.sd),
+            purchases: Math.round(cell.n),
+          }
+        : undefined;
+    const adaptations = adaptationsOf(kind, r);
+    const where = stage !== null ? stageText(kind, stage) : null;
+    const reasons: Reason[] = [];
+    if (flag && where) {
+      reasons.push({
+        kind: 'base',
+        label: `${flag.kind === 'avoid' ? 'Avoid' : 'Underrated'} ${kind === 'item' ? `as ${where}` : where}: players who bought it then won ${Math.abs(flag.points).toFixed(1)} points ${flag.points < 0 ? 'less' : 'more'} often than their gold and experience at that moment predicted (± ${flag.uncertainty.toFixed(1)} points, ${formatPurchases(flag.purchases)})`,
+        delta: round(cell?.t ?? 0),
+        games: flag.purchases,
+        itemId,
+      });
+    }
+    for (const x of adaptations) {
+      reasons.push({
+        kind: x.kind,
+        label: x.label,
+        delta: 0,
+        games: x.games,
+        itemId,
+        ...(x.trait ? { trait: x.trait } : {}),
+        ...(x.championId !== undefined ? { championIds: [x.championId] } : {}),
+      });
+    }
+    const overall = `${formatRate(shareOf(r.games))} of games`;
+    reasons.push({
+      kind: 'popularity',
+      label: !where
+        ? `Bought in ${overall}`
+        : !cell
+          ? `Usually ${where}, in ${overall}`
+          : kind === 'item'
+            ? `Chosen as ${where} by ${formatRate(cell.stageShare)} of the players who complete one (${formatPurchases(Math.round(cell.n))}); bought at some point in ${overall}`
+            : `Usually ${where} (${formatRate(cell.stageShare)} of the purchases there), in ${overall}`,
+      delta: 0,
+      games: r.games,
+      itemId,
+    });
+    return {
+      itemId,
+      avgPos: r.avgPos === null ? null : round(r.avgPos, 2),
+      stage,
+      usualStage: stage,
+      ...(cell
+        ? { stageShare: round(cell.stageShare, 3), stagePurchases: Math.round(cell.n) }
+        : {}),
+      games: r.games,
+      share: round(shareOf(r.games)),
+      winRate: round(winRate(r)),
+      delta: round(cell?.t ?? 0),
+      impact: flag ? round(cell?.t ?? 0) : 0,
+      confidence: confidence(r.games),
+      ...(flag ? { flag } : {}),
+      ...(adaptations.length > 0 ? { adaptations } : {}),
+      reasons,
+    };
+  };
+
+  /**
+   * Each item once, at its usual stage (from the purchases, else from its mean slot), in build
+   * order: the stage (unknown last), then the most bought there.
+   */
+  const usualRows = (kind: WpaKind, rows: readonly ChoiceRow[], max: number): ItemOption[] =>
+    [...rows]
       .sort((a, b) => b.games - a.games || byKey(a.choice, b.choice))
       .slice(0, max)
       .map((r) => {
-        const itemId = Number(r.choice);
-        const wpa = table.get(itemId);
-        // The usual stage from the purchases, else from the mean slot (items: 1 = stage 0).
-        const usualStage =
+        const wpa = tables[kind].get(Number(r.choice));
+        const stage =
           wpa?.usualStage ??
           (r.avgPos === null
             ? null
             : Math.max(0, Math.min(4, Math.round(r.avgPos) - (kind === 'item' ? 1 : 0))));
-        const cell = usualStage !== null ? wpa?.cells.get(usualStage) : undefined;
-        const flagKind = flagOf(itemId, cell);
-        const flag: ItemFlag | undefined =
-          flagKind && cell
-            ? {
-                kind: flagKind,
-                points: points(cell.t),
-                uncertainty: points(cell.sd),
-                purchases: Math.round(cell.n),
-              }
-            : undefined;
-        const adaptations = adaptationsOf(kind, r);
-        const where = usualStage !== null ? stageText(kind, usualStage) : null;
-        const reasons: Reason[] = [];
-        if (flag && where) {
-          reasons.push({
-            kind: 'base',
-            label: `${flag.kind === 'avoid' ? 'Avoid' : 'Underrated'} ${kind === 'item' ? `as ${where}` : where}: players who bought it then won ${Math.abs(flag.points).toFixed(1)} points ${flag.points < 0 ? 'less' : 'more'} often than their gold and experience at that moment predicted (± ${flag.uncertainty.toFixed(1)} points, ${formatPurchases(flag.purchases)})`,
-            delta: round(cell?.t ?? 0),
-            games: flag.purchases,
-            itemId,
-          });
-        }
-        for (const x of adaptations) {
-          reasons.push({
-            kind: x.kind,
-            label: x.label,
-            delta: 0,
-            games: x.games,
-            itemId,
-            ...(x.trait ? { trait: x.trait } : {}),
-            ...(x.championId !== undefined ? { championIds: [x.championId] } : {}),
-          });
-        }
-        reasons.push({
-          kind: 'popularity',
-          label: `${where ? `Usually ${where}${cell ? ` (${formatRate(cell.stageShare)} of the purchases there)` : ''}, in` : 'Bought in'} ${formatRate(shareOf(r.games))} of games`,
-          delta: 0,
-          games: r.games,
-          itemId,
-        });
-        const option: ItemOption = {
-          itemId,
-          avgPos: r.avgPos === null ? null : round(r.avgPos, 2),
-          usualStage,
-          ...(cell ? { stageShare: round(cell.stageShare, 3) } : {}),
-          games: r.games,
-          share: round(shareOf(r.games)),
-          winRate: round(winRate(r)),
-          delta: round(cell?.t ?? 0),
-          impact: flag ? round(cell?.t ?? 0) : 0,
-          confidence: confidence(r.games),
-          ...(flag ? { flag } : {}),
-          ...(adaptations.length > 0 ? { adaptations } : {}),
-          reasons,
-        };
-        // Build order: the usual stage (unknown last), then the most bought there.
+        const cell = stage !== null ? wpa?.cells.get(stage) : undefined;
         return {
-          option,
-          order: usualStage ?? Number.POSITIVE_INFINITY,
+          option: optionOf(kind, r, stage, cell),
+          order: stage ?? Number.POSITIVE_INFINITY,
           bought: cell?.n ?? r.games,
         };
       })
       .sort((a, b) => a.order - b.order || b.bought - a.bought || a.option.itemId - b.option.itemId)
       .map(({ option }) => option);
+
+  /**
+   * Legendary items slot by slot: for each slot (first legendary item, second…), the items
+   * players complete there, the most bought first. An item has one row per slot where it is a
+   * regular choice. The thresholds are relative to the slot's own purchases, so the later slots
+   * (fewer games get there) keep their options.
+   */
+  const slotRows = (rows: readonly ChoiceRow[]): ItemOption[] => {
+    const byItem = new Map(rows.map((r) => [Number(r.choice), r]));
+    const stages = new Set<number>();
+    for (const item of tables.item.values())
+      for (const stage of item.cells.keys()) stages.add(stage);
+    return [...stages]
+      .sort((a, b) => a - b)
+      .flatMap((stage) =>
+        [...tables.item.values()]
+          .flatMap((item) => {
+            const cell = item.cells.get(stage);
+            const r = byItem.get(item.itemId);
+            return cell &&
+              r &&
+              cell.stageShare >= L.legendary.minStageShare &&
+              cell.n >= L.legendary.minStagePurchases
+              ? [{ r, cell }]
+              : [];
+          })
+          .sort((a, b) => b.cell.n - a.cell.n || byKey(a.r.choice, b.r.choice))
+          .slice(0, L.legendary.maxPerStage)
+          .map(({ r, cell }) => optionOf('item', r, stage, cell)),
+      );
   };
 
-  const boots = list(
+  const boots = usualRows(
     'boots',
     byKind('boots').filter((r) => regular(r, L.boots.minShare)),
     L.boots.max,
   );
-  const legendary = list(
-    'item',
-    [...itemRow.values()]
-      .filter((r) => !input.isBoots(Number(r.choice)) && data.items.has(Number(r.choice)))
-      .filter((r) => regular(r, L.legendary.minShare)),
-    L.legendary.max,
+  const legendaryRows = [...itemRow.values()].filter(
+    (r) => !input.isBoots(Number(r.choice)) && data.items.has(Number(r.choice)),
   );
+  const slots = slotRows(legendaryRows);
+  // Without the purchases' table (a patch from before it): each item once, at its mean slot.
+  const legendary =
+    slots.length > 0
+      ? slots
+      : usualRows(
+          'item',
+          legendaryRows.filter((r) => regular(r, L.legendary.minShare)),
+          L.legendary.max,
+        );
 
   return { starters, boots, legendary };
 }

@@ -730,14 +730,20 @@ export interface ItemOption extends ItemOptionBase {
    */
   avgPos: number | null;
   /**
-   * Usual build stage: legendary items completed before it, the most frequent one (0 = bought as
-   * the first legendary item, shown "item 1"; boots: 0 = before the first item). From the
-   * purchases' table, else from `avgPos` rounded; null when unknown. Absent before 2026-12-09.
+   * Build stage this row describes: legendary items completed before the purchase (0 = bought as
+   * the first legendary item, shown "item 1"; boots: 0 = before the first item). A legendary item
+   * has one row per slot where it is a regular choice (since 2026-12-11; before, one row at its
+   * most frequent stage); boots have one row, at their most frequent stage. From the purchases'
+   * table, else from `avgPos` rounded; null when unknown.
    */
+  stage?: number | null;
+  /** Same value as `stage` (kept for desktop 0.12.0, which groups by it). */
   usualStage?: number | null;
-  /** Share of the purchases at `usualStage` that were this item, 0..1 (absent without the data). */
+  /** Share of the purchases at `stage` that were this item, 0..1 (absent without the data). */
   stageShare?: number;
-  /** Clear win-probability difference at `usualStage`; absent for most items. */
+  /** Purchases at `stage` behind `stageShare` (the previous patch weighted), rounded. */
+  stagePurchases?: number;
+  /** Clear win-probability difference at `stage`; absent for most items. */
   flag?: ItemFlag;
   /** Purchase adaptations to this game (largest difference first); absent when none is clear. */
   adaptations?: ItemAdaptation[];
@@ -750,15 +756,16 @@ export interface ItemsRecommendation {
    */
   starters: StarterOption[];
   /**
-   * Every pair of boots bought often enough, in the usual build order: `usualStage`, then the
-   * most bought at that stage. `flag` where the win probability added is clearly non-zero.
+   * Every pair of boots bought often enough, in the usual build order: `stage`, then the most
+   * bought at that stage. `flag` where the win probability added is clearly non-zero.
    */
   boots: ItemOption[];
   /**
-   * Every completed (non-boots) item the champion + role builds regularly, in the usual build
-   * order (`usualStage`, then the most bought at that stage); `flag` where the win probability
-   * added is clearly non-zero, `adaptations` where players clearly buy it more (or less) in a
-   * context of this game.
+   * The completed (non-boots) items slot by slot: for each slot (`stage`), the items players
+   * complete there, the most bought first (`stageShare` of the slot's purchases; an item appears
+   * in every slot where it is a regular choice). `flag` where the win probability added in that
+   * slot is clearly non-zero, `adaptations` where players clearly buy the item more (or less) in
+   * a context of this game.
    */
   legendary: ItemOption[];
   /** Starting purchase, e.g. [World Atlas, Health Potion x2] → item ids, duplicates allowed. */

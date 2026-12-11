@@ -466,7 +466,7 @@ describe('recommendBuild', () => {
       }
     });
 
-    test('flags where the win probability added is clear, in the usual build order', () => {
+    test('flags where the win probability added is clear, slot by slot', () => {
       const b = recommendBuild(
         req(LEONA),
         data({
@@ -481,9 +481,14 @@ describe('recommendBuild', () => {
         }),
       );
       const legendary = b?.items.legendary ?? [];
-      // Stage 0 by purchases there, then Zeke's and Thornmail (stage 1), then the others by
-      // their mean slot (no purchase rows).
-      expect(legendary.map((x) => x.itemId)).toEqual([3190, 3109, 3050, 3075, 3065, 3011]);
+      // Slot 1 by purchases there, then Zeke's and Thornmail (slot 2). The items without a
+      // purchase row are in no slot.
+      expect(legendary.map((x) => [x.itemId, x.stage])).toEqual([
+        [3190, 0],
+        [3109, 0],
+        [3050, 1],
+        [3075, 1],
+      ]);
       const [locket, vow, zekes] = legendary;
       // Locket: U = 150, N = 6,000 → A = 150 / 6,500, T = (150 + 3,000 A) / 9,000.
       const t = (150 + (3000 * 150) / 6500) / 9000;
@@ -493,7 +498,12 @@ describe('recommendBuild', () => {
         uncertainty: expect.any(Number),
         purchases: 6000,
       });
-      expect(locket).toMatchObject({ usualStage: 0, stageShare: 0.6 });
+      expect(locket).toMatchObject({
+        stage: 0,
+        usualStage: 0,
+        stageShare: 0.6,
+        stagePurchases: 6000,
+      });
       expect(locket?.impact).toBeCloseTo(t, 4);
       expect(locket?.reasons[0]).toMatchObject({ kind: 'base', games: 6000 });
       expect(locket?.reasons[0]?.label).toMatch(
@@ -508,12 +518,76 @@ describe('recommendBuild', () => {
       expect(zekes?.delta).not.toBe(0);
       expect(zekes?.reasons.map((r) => r.kind)).toEqual(['popularity']);
       expect(zekes?.reasons[0]?.label).toBe(
-        'Usually item 2 (90.0% of the purchases there), in 100.0% of games',
+        'Chosen as item 2 by 90.0% of the players who complete one (900 purchases); bought at some point in 100.0% of games',
       );
       // Desktop ≤ 0.11.0 sorts by impact: the underrated item first, the avoid one last.
       const old = [...legendary].sort((a, b) => b.impact - a.impact).map((x) => x.itemId);
       expect(old[0]).toBe(3190);
       expect(old.at(-1)).toBe(3109);
+    });
+
+    test('legendary items: one row per slot where the item is a regular choice', () => {
+      const b = recommendBuild(
+        req(LEONA),
+        data({
+          itemWpa: [
+            wpa(3190, 0, 900, 0),
+            wpa(3109, 0, 100, 0),
+            // Slot 2: Knight's Vow again, Zeke's; Thornmail under 5% of the slot.
+            wpa(3109, 1, 500, 0),
+            wpa(3050, 1, 460, 0),
+            wpa(3075, 1, 40, 0),
+            // Slot 4: few games get there. Thornmail (30 of 49) is listed, Spirit Visage is not
+            // (19 purchases, under the 20 needed).
+            wpa(3075, 3, 30, 0),
+            wpa(3065, 3, 19, 0),
+            // Slot 5: nothing with 20 purchases, no row.
+            wpa(3011, 4, 12, 0),
+          ],
+        }),
+      );
+      const legendary = b?.items.legendary ?? [];
+      expect(legendary.map((x) => [x.itemId, x.stage, x.stageShare])).toEqual([
+        [3190, 0, 0.9],
+        [3109, 0, 0.1],
+        [3109, 1, 0.5],
+        [3050, 1, 0.46],
+        [3075, 3, 0.612],
+      ]);
+      // The share of games is the item's, whatever the slot.
+      expect(legendary.filter((x) => x.itemId === 3109).map((x) => x.share)).toEqual([0.8, 0.8]);
+      // The shares of a slot never pass 100%.
+      for (const stage of [0, 1, 3]) {
+        const total = legendary
+          .filter((x) => x.stage === stage)
+          .reduce((t, x) => t + (x.stageShare ?? 0), 0);
+        expect(total).toBeLessThanOrEqual(1);
+      }
+    });
+
+    test('legendary items: at most six per slot, the most bought', () => {
+      const ids = [3190, 3109, 3050, 3075, 3065, 3011, 3222];
+      const b = recommendBuild(
+        req(LEONA),
+        data({
+          choices: [...data().choices, c('item', '3222', 300, 150, 2)],
+          items: new Map([
+            ...items,
+            [
+              3222,
+              {
+                id: 3222,
+                name: "Mikael's Blessing",
+                tags: ['SpellBlock'],
+                isBoots: false,
+                isCompleted: true,
+              },
+            ],
+          ]),
+          itemWpa: ids.map((id, i) => wpa(id, 2, 200 - i * 10, 0)),
+        }),
+      );
+      expect(b?.items.legendary.map((x) => x.itemId)).toEqual(ids.slice(0, 6));
     });
 
     test('boots flags use their own table', () => {

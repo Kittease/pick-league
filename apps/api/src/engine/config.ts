@@ -227,7 +227,20 @@ export const ENGINE_CONFIG = {
        */
       starters: { minShare: 0.003, max: 8, k: 1000 },
       boots: { minShare: 0.002, max: 8 },
-      legendary: { minShare: 0.01, max: 24 },
+      /**
+       * Legendary items, slot by slot: an item is listed in a slot from `minStageShare` of that
+       * slot's purchases and `minStagePurchases` purchases there (previous patch weighted), at
+       * most `maxPerStage` (the most bought). Relative to the slot, so the fourth and fifth items
+       * (few games get there) keep options. `minShare` and `max`: the list without the
+       * purchases' table (each item once, by its share of games).
+       */
+      legendary: {
+        minStageShare: 0.05,
+        minStagePurchases: 20,
+        maxPerStage: 6,
+        minShare: 0.01,
+        max: 24,
+      },
       /**
        * Win probability added (see `item-wpa.ts`): per purchase, (buyer won) − the team's win
        * probability at purchase time, centred per stage and patch, then shrunk twice: toward 0
