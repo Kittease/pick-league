@@ -25,6 +25,8 @@ import {
   migrate,
   upsertPatchStaticData,
 } from '@pick-league/db';
+import type { Position } from '@pick-league/shared';
+import { build } from '../services/recommendations.ts';
 import { resetApiTestDb, seedSyntheticPatch, withDatabase } from '../testing/seed.ts';
 import { syntheticStaticData } from '../testing/synthetic.ts';
 import { refreshStats, STATS_INCREMENTAL_TABLES, STATS_REFRESH_LOCK_KEY } from './refresh.ts';
@@ -576,5 +578,40 @@ describe.skipIf(!URL_)('incremental stats tables vs a full recomputation (Postgr
     expect(result.patchesReaggregated).toEqual([]);
     expect(result.matchesAggregated).toBe(0);
     expect(await sums()).toBe(before);
+  }, 120_000);
+
+  test('a build after a trim: its shares are over the games the choice sums count', async () => {
+    await refreshStats(db, { force: true });
+    const [stored] = await db<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM matches WHERE patch = '15.22'`;
+    await deleteOldestMatchesOfPatch(db, '15.22', Math.floor((stored?.n ?? 0) / 2));
+    await refreshStats(db, { force: true });
+    // The champion + role with the most games in the choice sums, and what the role stats
+    // (the matches still stored) say of it.
+    const [top] = await db<{ champion_id: number; position: Position; games: number }[]>`
+      SELECT champion_id, position, sum(games)::int AS games FROM stats_choices
+      WHERE patch = '15.22' AND kind = 'keystone' GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 1`;
+    if (!top) throw new Error('no keystone rows');
+    const [role] = await db<{ games: number }[]>`
+      SELECT games FROM stats_champion_roles
+      WHERE patch = '15.22' AND champion_id = ${top.champion_id} AND position = ${top.position}`;
+    expect(role?.games ?? 0).toBeLessThan(top.games * 0.8);
+
+    const b = await build(db, {
+      championId: top.champion_id,
+      role: top.position,
+      allies: [],
+      enemies: [],
+      patch: '15.22',
+    });
+    expect(b.games).toBeGreaterThanOrEqual(top.games);
+    // Every participant has one starting purchase at most: over the role's games these shares
+    // added up to far more than 100%.
+    const started = b.items.starters.reduce((t, s) => t + s.share, 0);
+    expect(started).toBeGreaterThan(0.5);
+    expect(started).toBeLessThanOrEqual(1.0001);
+    for (const o of [...b.items.boots, ...b.items.legendary]) {
+      expect(o.share).toBeLessThanOrEqual(1);
+    }
   }, 120_000);
 });

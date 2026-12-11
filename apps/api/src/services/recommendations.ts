@@ -217,8 +217,8 @@ export async function build(
   const games = Math.round(effective);
   // Wins scaled like the loaders' (same win rate on the rounded games).
   const weightedWins = (cur?.wins ?? 0) + w * (prev?.wins ?? 0);
-  const baseline = { games, wins: games > 0 ? (weightedWins * games) / effective : 0 };
-  if (baseline.games === 0) {
+  const roleBaseline = { games, wins: games > 0 ? (weightedWins * games) / effective : 0 };
+  if (roleBaseline.games === 0) {
     throw new ApiError('NO_DATA', `No games of champion ${req.championId} as ${req.role} yet`);
   }
   const previousShare = effective > 0 ? (w * prevGames) / effective : 0;
@@ -280,6 +280,15 @@ export async function build(
     repo.loadNames(q, ctx.patches),
   ]);
   const compTraits = sumWeighted(compTraitRows, weightOf, (r) => `${r.side}|${r.trait}`);
+  // The baseline from the choices' own sums (every participant has one keystone row). The role
+  // stats count the matches still stored; the choice sums also count those the disk guard
+  // deleted since, so a choice's share of the role's games could pass 100%.
+  const keystones = choices.filter((r) => r.kind === 'keystone');
+  const pooled = {
+    games: keystones.reduce((t, r) => t + r.games, 0),
+    wins: keystones.reduce((t, r) => t + r.wins, 0),
+  };
+  const baseline = pooled.games > 0 ? pooled : roleBaseline;
   const result = recommendBuild(req, {
     currentPatch: ctx.current,
     previousPatch: ctx.previous,
