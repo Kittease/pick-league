@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import type { RunesRecommendation, SpellOption } from '@pick-league/shared';
-import { heatStyle, RunePage } from '@pick-league/ui/components/rune-page';
+import type { ChoiceAdaptation, RunesRecommendation, SpellOption } from '@pick-league/shared';
+import { heatStyle, KeystoneAdaptations, RunePage } from '@pick-league/ui/components/rune-page';
 import { SpellOptionList } from '@pick-league/ui/components/spell-options';
 import { draftOf, type RuneDraft } from '@pick-league/ui/lib/rune-draft';
 import { runeLookup } from '@pick-league/ui/test/runes';
@@ -190,4 +190,83 @@ test('a spell pair shows its base value only: no context chip, whatever the API 
 test('a rune cell shows and is tinted by its base value, not a context-adjusted impact', () => {
   const shifted = { ...cell(1, 0.002), impact: 0.02 };
   expect(heatStyle(shifted)?.backgroundColor).toContain('--up) 12%');
+});
+
+const against = (
+  what: string,
+  share: number,
+  otherShare: number,
+  championId?: number,
+): ChoiceAdaptation => ({
+  kind: championId === undefined ? 'vs_comp' : 'matchup',
+  label: `Taken in ${Math.round(share * 100)}% of games against ${what} (${Math.round(otherShare * 100)}% otherwise)`,
+  share,
+  otherShare,
+  games: 1000,
+  ...(championId === undefined ? { trait: 'TANKY' as const } : { championId }),
+});
+
+test('a spell pair says under its name how often it is taken against both enemy bot laners', () => {
+  render(
+    <SpellOptionList
+      options={[
+        spell([4, 7], 0.004, 0.8),
+        {
+          ...spell([4, 1], -0.001, 0.1),
+          adaptations: [
+            against('Leona', 0.63, 0.08, 89),
+            against('tanky teams', 0.3, 0.1),
+            against('Ashe', 0.42, 0.1, 22),
+          ],
+        },
+      ]}
+      selected={[4, 7]}
+      recommended={[4, 7]}
+      onSelect={() => {}}
+      lookup={runeLookup()}
+    />,
+  );
+  const group = screen.getByRole('radiogroup', { name: 'Summoner spells' });
+  const [heal, cleanse] = within(group).getAllByRole('radio');
+  expect(heal?.textContent).not.toContain('Taken in');
+  // The clearest line, then the other lane opponent's; the team profile stays in the details.
+  expect(cleanse?.textContent).toContain('Taken in 63% of games against Leona (8% otherwise)');
+  expect(cleanse?.textContent).toContain('Taken in 42% of games against Ashe (10% otherwise)');
+  expect(within(cleanse as HTMLElement).queryByText(/tanky teams/)).toBeNull();
+  // The figures of the row are the pair's own: nothing moves with the lobby.
+  expect(within(cleanse as HTMLElement).getByText('10%')).toBeTruthy();
+});
+
+test('keystones in this game: one row per keystone with a clear difference, taken more first', () => {
+  const options = RUNES.options as NonNullable<RunesRecommendation['options']>;
+  const [conqueror, lethalTempo] = options.keystones;
+  const runes: RunesRecommendation = {
+    ...RUNES,
+    options: {
+      ...options,
+      keystones: [
+        {
+          ...(conqueror as (typeof options.keystones)[number]),
+          adaptations: [against('Vayne', 0.24, 0.73, 67)],
+        },
+        {
+          ...(lethalTempo as (typeof options.keystones)[number]),
+          adaptations: [against('Vayne', 0.76, 0.2, 67), against('tanky teams', 0.5, 0.3)],
+        },
+      ],
+    },
+  };
+  render(<KeystoneAdaptations runes={runes} lookup={runeLookup()} />);
+  const rows = within(screen.getByRole('list', { name: 'Keystones in this game' }))
+    .getAllByRole('listitem')
+    .map((li) => li.textContent);
+  expect(rows).toEqual([
+    'Rune 8008Taken in 76% of games against Vayne (20% otherwise)',
+    'Rune 8010Taken in 24% of games against Vayne (73% otherwise)',
+  ]);
+});
+
+test('keystones in this game: nothing without a clear difference', () => {
+  const { container } = render(<KeystoneAdaptations runes={RUNES} lookup={runeLookup()} />);
+  expect(container.textContent).toBe('');
 });

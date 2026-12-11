@@ -297,3 +297,75 @@ test('starters in the order the server ranked them, with their delta', () => {
   expect(list.textContent).toContain('Item 1055 + Item 2003');
   expect(list.textContent).toContain('+0.4');
 });
+
+test('a start says how it is taken against the lane opponent; an item names both enemy bot laners', () => {
+  const vsChampion = (name: string, championId: number, share: number) => ({
+    kind: 'matchup' as const,
+    label: `in ${share}% of games against ${name}`,
+    share: share / 100,
+    otherShare: 0.1,
+    games: 800,
+    championId,
+  });
+  render(
+    <>
+      <StarterList
+        lookup={null}
+        starters={[
+          {
+            itemIds: [1054, 2003],
+            games: 500,
+            share: 0.18,
+            winRate: 0.5,
+            delta: 0,
+            impact: 0,
+            confidence: 0.6,
+            adaptations: [
+              {
+                ...vsChampion('Vayne', 67, 51),
+                label: 'Started in 51% of games against Vayne (17% otherwise)',
+              },
+            ],
+            reasons: [],
+          },
+        ]}
+      />
+      <ItemOptionList
+        label="Legendary"
+        kind="legendary"
+        sort="popularity"
+        lookup={null}
+        options={[
+          {
+            ...option(3222, 1, 0.14),
+            adaptations: [
+              {
+                ...vsChampion('Ashe', 22, 29),
+                label: 'Bought in 29% of games against Ashe (13% otherwise)',
+              },
+              {
+                kind: 'vs_comp',
+                label: 'Bought in 25% of games against high-CC teams (12% otherwise)',
+                share: 0.25,
+                otherShare: 0.12,
+                games: 9000,
+                trait: 'HIGH_CC',
+              },
+              {
+                ...vsChampion('Leona', 89, 28),
+                label: 'Bought in 28% of games against Leona (12% otherwise)',
+              },
+            ],
+          },
+        ]}
+      />
+    </>,
+  );
+  expect(page().getByRole('list', { name: 'Starting items' }).textContent).toContain(
+    'Started in 51% of games against Vayne (17% otherwise)',
+  );
+  const item = page().getByRole('list', { name: 'Legendary' }).textContent;
+  expect(item).toContain('Bought in 29% of games against Ashe (13% otherwise)');
+  expect(item).toContain('Bought in 28% of games against Leona (12% otherwise)');
+  expect(item).not.toContain('high-CC');
+});

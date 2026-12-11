@@ -9,6 +9,7 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from '@pick-league/ui/components/ui/hover-card';
+import { visibleAdaptations } from '@pick-league/ui/lib/adaptations';
 import { percent } from '@pick-league/ui/lib/format';
 import type { StaticLookup } from '@pick-league/ui/lib/static-lookup';
 import { cn } from '@pick-league/ui/lib/utils';
@@ -23,9 +24,14 @@ const HEADER =
 /** Same pair, whatever the D/F order. */
 export const pairKey = (ids: readonly number[]) => [...ids].sort((a, b) => a - b).join(',');
 
+/** Kind labels of a pair's reasons: its record, then what players take in this game. */
+const SPELL_REASON_LABELS = { matchup: 'Vs lane opponent' } as const;
+
 /**
  * Every summoner spell pair taken regularly, in the API's order (best `delta` first), each with
- * its base value only; choosing a row picks the pair (`selected`, any D/F order).
+ * its base value and, under its name, how often players take it against this game's enemies
+ * (descriptive: no figure of the row reads it); choosing a row picks the pair (`selected`, any
+ * D/F order).
  */
 export function SpellOptionList({
   options,
@@ -102,13 +108,24 @@ export function SpellOptionList({
                   />
                 ))}
               </span>
-              <span className="truncate text-xs font-medium">
-                {name(o)}
-                {isRecommended && (
-                  <span className="ml-1.5 text-[9px] font-semibold tracking-wider text-primary uppercase">
-                    recommended
+              <span className="flex min-w-0 flex-col leading-tight">
+                <span className="truncate text-xs font-medium">
+                  {name(o)}
+                  {isRecommended && (
+                    <span className="ml-1.5 text-[9px] font-semibold tracking-wider text-primary uppercase">
+                      recommended
+                    </span>
+                  )}
+                </span>
+                {visibleAdaptations(o.adaptations).map((x) => (
+                  <span
+                    key={x.label}
+                    className="truncate text-[10px] font-normal text-muted-foreground"
+                    title={x.label}
+                  >
+                    {x.label}
                   </span>
-                )}
+                ))}
               </span>
               <DeltaText delta={o.delta} className="text-right text-xs font-semibold" />
               <span className="num text-right text-[11px]">{percent(o.share, 0)}</span>
@@ -129,7 +146,7 @@ export function SpellOptionList({
             return o ? (
               <div className="flex flex-col gap-2">
                 <span className="text-xs font-semibold">{name(o)}</span>
-                <ReasonList reasons={o.reasons} />
+                <ReasonList reasons={o.reasons} kindLabels={SPELL_REASON_LABELS} />
               </div>
             ) : null;
           }}

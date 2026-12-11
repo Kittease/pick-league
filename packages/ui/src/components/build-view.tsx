@@ -16,7 +16,7 @@ import {
 } from '@pick-league/ui/components/item-lists';
 import { Notice } from '@pick-league/ui/components/notice';
 import { DeltaText, LanePhaseLine, ReasonList } from '@pick-league/ui/components/reasons';
-import { RunePage } from '@pick-league/ui/components/rune-page';
+import { KeystoneAdaptations, RunePage } from '@pick-league/ui/components/rune-page';
 import { SpellOptionList } from '@pick-league/ui/components/spell-options';
 import { Button } from '@pick-league/ui/components/ui/button';
 import {
@@ -296,6 +296,7 @@ function RunesSection({
         onDraftChange={(runes) => onChoiceChange({ ...choice, runes })}
         lookup={lookup}
       />
+      <KeystoneAdaptations runes={r} lookup={lookup} className="mt-3" />
       <div className="mt-3">
         <ReasonList reasons={r.reasons} />
       </div>

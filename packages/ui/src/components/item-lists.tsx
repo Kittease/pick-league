@@ -14,6 +14,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@pick-league/ui/components/ui/popover';
+import { visibleAdaptations } from '@pick-league/ui/lib/adaptations';
 import { percent } from '@pick-league/ui/lib/format';
 import type { StaticLookup } from '@pick-league/ui/lib/static-lookup';
 import { cn } from '@pick-league/ui/lib/utils';
@@ -147,7 +148,7 @@ function OptionRow({
   name,
   icons,
   badge,
-  detail,
+  details = [],
   popover,
   children,
 }: {
@@ -156,8 +157,8 @@ function OptionRow({
   icons: React.ReactNode;
   /** Next to the name (an item's flag). */
   badge?: React.ReactNode;
-  /** Muted second line under the name. */
-  detail?: string;
+  /** Muted lines under the name (what players do in this game). */
+  details?: readonly string[];
   popover: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -176,7 +177,15 @@ function OptionRow({
               <span className="truncate text-xs font-medium">{name}</span>
               {badge}
             </span>
-            {detail && <span className="truncate text-[10px] text-muted-foreground">{detail}</span>}
+            {details.map((detail) => (
+              <span
+                key={detail}
+                className="truncate text-[10px] text-muted-foreground"
+                title={detail}
+              >
+                {detail}
+              </span>
+            ))}
           </span>
           {children}
         </PopoverTrigger>
@@ -188,6 +197,11 @@ function OptionRow({
     </li>
   );
 }
+
+const ITEM_REASON_LABELS: Partial<Record<Reason['kind'], string>> = {
+  matchup: 'Vs lane opponent',
+  popularity: 'Usual build',
+};
 
 /** Every starting purchase, the best record vs the other starts first. */
 export function StarterList({
@@ -221,7 +235,8 @@ export function StarterList({
               key={s.itemIds.join(',')}
               grid={STARTER_GRID}
               name={name}
-              popover={<ReasonList reasons={s.reasons} />}
+              details={visibleAdaptations(s.adaptations).map((x) => x.label)}
+              popover={<ReasonList reasons={s.reasons} kindLabels={ITEM_REASON_LABELS} />}
               icons={
                 <span className="flex gap-0.5">
                   {s.itemIds.map((id, j) => (
@@ -251,11 +266,6 @@ export function StarterList({
     </div>
   );
 }
-
-const ITEM_REASON_LABELS: Partial<Record<Reason['kind'], string>> = {
-  matchup: 'Vs lane opponent',
-  popularity: 'Usual build',
-};
 
 const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
 
@@ -317,7 +327,7 @@ export function ItemOptionList({
         grid={grid}
         name={name}
         badge={o.flag && <FlagBadge flag={o.flag} />}
-        {...(o.adaptations?.[0] ? { detail: o.adaptations[0].label } : {})}
+        details={visibleAdaptations(o.adaptations).map((x) => x.label)}
         popover={<ItemDetails option={o} kind={kind} />}
         icons={<GameIcon src={item?.iconUrl} alt={name} size={30} />}
       >

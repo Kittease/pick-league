@@ -10,6 +10,7 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from '@pick-league/ui/components/ui/hover-card';
+import { visibleAdaptations } from '@pick-league/ui/lib/adaptations';
 import { deltaPoints, percent } from '@pick-league/ui/lib/format';
 import {
   chooseKeystone,
@@ -364,7 +365,7 @@ export function RunePage({
                       <span className="num text-muted-foreground">{percent(c.winRate, 1)} win</span>
                       <ConfidencePips confidence={c.confidence} />
                     </div>
-                    <ReasonList reasons={c.reasons} />
+                    <ReasonList reasons={c.reasons} kindLabels={{ matchup: 'Vs lane opponent' }} />
                   </>
                 ) : (
                   <p className="text-[11px] text-muted-foreground">
@@ -376,6 +377,74 @@ export function RunePage({
           }}
         </HoverCardContent>
       </HoverCard>
+    </div>
+  );
+}
+
+/** Keystones listed under the page with what players take in this game, at most. */
+const MAX_KEYSTONE_LINES = 4;
+
+/**
+ * What players take in this game, keystone by keystone: how often each is taken against the lane
+ * opponent(s) and the enemy team's profile (the same lines as in a keystone's details), the
+ * keystones taken more in this game first. Descriptive: the page's tints do not read them.
+ * Nothing is rendered when no difference is clear.
+ */
+export function KeystoneAdaptations({
+  runes,
+  lookup,
+  className,
+}: {
+  runes: RunesRecommendation;
+  lookup: StaticLookup;
+  className?: string;
+}) {
+  // Taken more in this game first (the largest rise), then the ones taken less.
+  const rise = (x: { share: number; otherShare: number } | undefined) =>
+    x ? x.share - x.otherShare : 0;
+  const rows = (runes.options?.keystones ?? [])
+    .flatMap((keystone) => {
+      const lines = visibleAdaptations(keystone.adaptations);
+      return lines.length > 0 ? [{ keystone, lines }] : [];
+    })
+    .sort((a, b) => rise(b.lines[0]) - rise(a.lines[0]) || a.keystone.id - b.keystone.id)
+    .slice(0, MAX_KEYSTONE_LINES);
+  if (rows.length === 0) return null;
+  return (
+    <div className={className}>
+      <h4
+        className="mb-1 border-b border-border pb-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
+        title="How often players of this champion take each keystone against these enemies. It describes what they do: the tints above do not use it."
+      >
+        Keystones in this game
+      </h4>
+      <ul aria-label="Keystones in this game" className="flex flex-col">
+        {rows.map(({ keystone, lines }) => {
+          const rune = lookup.rune(keystone.id);
+          return (
+            <li
+              key={keystone.id}
+              className="grid grid-cols-[24px_minmax(0,1fr)] items-center gap-x-2 py-1"
+            >
+              <GameIcon src={rune?.iconUrl} alt="" size={24} round />
+              <span className="flex min-w-0 flex-col leading-tight">
+                <span className="truncate text-xs font-medium">
+                  {rune?.name ?? `Rune ${keystone.id}`}
+                </span>
+                {lines.map((x) => (
+                  <span
+                    key={x.label}
+                    className="truncate text-[10px] text-muted-foreground"
+                    title={x.label}
+                  >
+                    {x.label}
+                  </span>
+                ))}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
