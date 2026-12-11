@@ -686,6 +686,8 @@ export interface ItemOptionBase {
 /** A starting purchase, e.g. [Doran's Blade, Health Potion]: duplicates allowed. */
 export interface StarterOption extends ItemOptionBase {
   itemIds: number[];
+  /** How players start against this game's lane opponent(s); absent when none is clear. */
+  adaptations?: ChoiceAdaptation[];
 }
 
 /**
@@ -706,13 +708,16 @@ export interface ItemFlag {
 
 /**
  * What players of the champion + role do in one context of this game, e.g. "Bought in 57% of
- * games against AD-heavy teams (24% otherwise)". Describes, never a win effect.
+ * games against AD-heavy teams (24% otherwise)" or "Taken in 63% of games against Leona (8%
+ * otherwise)". Describes, never a win effect. Items, boots, starting purchases, keystones and
+ * summoner spell pairs carry them; in the bot lane each of the two enemy bot laners is a context
+ * of its own.
  */
-export interface ItemAdaptation {
+export interface ChoiceAdaptation {
   /** `vs_comp`: an enemy composition trait (`trait`); `matchup`: a lane opponent (`championId`). */
   kind: 'vs_comp' | 'matchup';
   label: string;
-  /** Share of the games in that context in which it was bought, 0..1. */
+  /** Share of the games in that context in which it was bought / taken, 0..1. */
   share: number;
   /** Share in the champion + role's other games, 0..1. */
   otherShare: number;
@@ -721,6 +726,9 @@ export interface ItemAdaptation {
   trait?: CompTrait;
   championId?: number;
 }
+
+/** The name before 2026-12-11, when only items carried adaptations. */
+export type ItemAdaptation = ChoiceAdaptation;
 
 export interface ItemOption extends ItemOptionBase {
   itemId: number;
@@ -746,7 +754,7 @@ export interface ItemOption extends ItemOptionBase {
   /** Clear win-probability difference at `stage`; absent for most items. */
   flag?: ItemFlag;
   /** Purchase adaptations to this game (largest difference first); absent when none is clear. */
-  adaptations?: ItemAdaptation[];
+  adaptations?: ChoiceAdaptation[];
 }
 
 export interface ItemsRecommendation {
@@ -809,7 +817,8 @@ export interface ItemsRecommendation {
  * its slot (see `RunePageOptions`), `delta` vs the other choices of that slot, on every game,
  * shrunk toward the same choice's record over every champion.
  * `impact` = `delta` since 2026-12-09 (no context of this game moves a rune any more; the field
- * stays for desktop 0.11.0, which tints by it), and `reasons` hold the base record only.
+ * stays for desktop 0.11.0, which tints by it). `reasons` hold the base record, then for a
+ * keystone what players take in this game (`KeystoneOption.adaptations`, descriptive).
  */
 export interface RuneCell extends ItemOptionBase {
   /** Rune, tree or shard id. */
@@ -823,6 +832,11 @@ export interface SecondaryTreeOption extends RuneCell {
 
 export interface KeystoneOption extends RuneCell {
   primaryTreeId: number;
+  /**
+   * How often the keystone is taken against this game's lane opponent(s) and enemy team profile
+   * (largest difference first); absent when none is clear. Also among `reasons`.
+   */
+  adaptations?: ChoiceAdaptation[];
   /** Primary minor runes taken with this keystone, any row (share of the keystone's games). */
   minors: RuneCell[];
   /** Secondary trees taken with this keystone (share of the keystone's games). */
@@ -860,11 +874,16 @@ export interface RunesRecommendation {
 
 /**
  * A pair of summoner spells scored on every game: `impact` = `delta` since 2026-12-09 (kept for
- * desktop 0.11.0), `reasons` the base record only.
+ * desktop 0.11.0), `reasons` the base record, then what players take in this game.
  */
 export interface SpellOption extends ItemOptionBase {
   /** Flash first when taken. */
   spellIds: [number, number];
+  /**
+   * How often the pair is taken against this game's lane opponent(s) and enemy team profile
+   * (largest difference first); absent when none is clear. Also among `reasons`.
+   */
+  adaptations?: ChoiceAdaptation[];
 }
 
 export interface SummonerSpellsRecommendation {
@@ -874,8 +893,9 @@ export interface SummonerSpellsRecommendation {
   winRate: number;
   reasons: Reason[];
   /**
-   * Every pair taken in at least 0.5 % of the games, ranked by delta (absent from APIs older
-   * than desktop 0.11.0).
+   * Every pair taken in at least 0.5 % of the games, and any rarer pair players clearly take
+   * more in this game (it has `adaptations`), ranked by delta (absent from APIs older than
+   * desktop 0.11.0).
    */
   options?: SpellOption[];
 }

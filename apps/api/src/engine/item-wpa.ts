@@ -146,29 +146,46 @@ export interface Adaptation {
   otherShare: number;
 }
 
+/** When a difference between a context and the other games is clear enough to be said. */
+export interface AdaptationRule {
+  /** Overall share of the choice, 0..1. */
+  minShare: number;
+  /** Games in the context, and in the other games. */
+  minGames: number;
+  /** Difference between the two shares, 0..1. */
+  minDiff: number;
+  /** Larger share / smaller share (1: not asked). */
+  minRatio: number;
+  /** Pooled two-proportion |z|. */
+  minZ: number;
+}
+
 /**
- * How much more (or less) often an item is bought in one context than in the champion + role's
- * other games, when that difference is clear: what players do, never a win effect.
- * `inContext` = games in the context where it was bought / games in the context; `overall` = the
- * same over every game of the champion + role.
+ * How much more (or less) often an item is bought (or a keystone, a spell pair, a start taken) in
+ * one context than in the champion + role's other games, when that difference is clear: what
+ * players do, never a win effect. `inContext` = games in the context where it was bought / games
+ * in the context; `overall` = the same over every game of the champion + role. `rule`: the items'
+ * by default.
  */
 export function adaptation(
   inContext: { bought: number; games: number },
   overall: { bought: number; games: number },
+  rule: AdaptationRule = AD,
 ): Adaptation | null {
   const n1 = inContext.games;
   const n2 = overall.games - inContext.games;
   const x1 = inContext.bought;
   const x2 = overall.bought - inContext.bought;
-  if (overall.games <= 0 || n1 < AD.minGames || n2 < AD.minGames || x1 < 0 || x2 < 0) return null;
-  if (overall.bought / overall.games < AD.minShare) return null;
+  if (overall.games <= 0 || n1 < rule.minGames || n2 < rule.minGames || x1 < 0 || x2 < 0)
+    return null;
+  if (overall.bought / overall.games < rule.minShare) return null;
   const p1 = Math.min(1, x1 / n1);
   const p2 = Math.min(1, x2 / n2);
-  if (Math.abs(p1 - p2) < AD.minDiff) return null;
+  if (Math.abs(p1 - p2) < rule.minDiff) return null;
   const [hi, lo] = p1 >= p2 ? [p1, p2] : [p2, p1];
-  if (hi < AD.minRatio * lo) return null;
+  if (hi < rule.minRatio * lo) return null;
   const p = (x1 + x2) / (n1 + n2);
   const se = Math.sqrt(p * (1 - p) * (1 / n1 + 1 / n2));
-  if (se <= 0 || Math.abs(p1 - p2) / se < AD.minZ) return null;
+  if (se <= 0 || Math.abs(p1 - p2) / se < rule.minZ) return null;
   return { share: p1, otherShare: p2 };
 }

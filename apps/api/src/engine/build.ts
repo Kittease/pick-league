@@ -11,9 +11,9 @@
 import type {
   BuildRequest,
   BuildResponse,
+  ChoiceAdaptation,
   CompTrait,
   CoreBuild,
-  ItemAdaptation,
   ItemFlag,
   ItemOption,
   ItemsRecommendation,
@@ -40,7 +40,14 @@ import {
   type TagRule,
   TRAIT_LABELS,
 } from './config.ts';
-import { adaptation, flagOf, type WpaCell, type WpaKind, wpaTable } from './item-wpa.ts';
+import {
+  type AdaptationRule,
+  adaptation,
+  flagOf,
+  type WpaCell,
+  type WpaKind,
+  wpaTable,
+} from './item-wpa.ts';
 import { lanePhaseDiff, lanePhaseReason, lanePhaseRowsOf } from './lane-phase.ts';
 import { lateSwaps } from './late-swaps.ts';
 import {
@@ -391,17 +398,26 @@ export function recommendBuild(req: BuildRequest, data: BuildData): BuildRespons
   const damage: 'physical' | 'magic' =
     (selfTraits?.physicalShare ?? 0.5) >= (selfTraits?.magicShare ?? 0.5) ? 'physical' : 'magic';
 
+  // The contexts whose choices are described, never scored: the enemy team's profiles, then
+  // every lane opponent (the bot lane has two: the enemy bot laner and the enemy support).
+  const adaptationContexts = [
+    ...traitContexts.filter(
+      (ctx) => ctx.trait && B.itemLists.adaptation.traits.includes(ctx.trait),
+    ),
+    ...matchupContexts,
+  ];
+
   const priors = data.priors ?? NO_PRIOR;
-  const runes = recommendRunes(byKind, priors, names, fallback);
-  const summonerSpells = recommendSpells(byKind, priors, names, fallback);
+  const runes = recommendRunes(byKind, priors, names, fallback, adaptationContexts);
+  const summonerSpells = recommendSpells(byKind, priors, names, fallback, adaptationContexts);
   const skillOrder = recommendSkills(byKind, primaryMatchup, fallback);
   const items = recommendItems({
     byKind,
     baseline,
     baseWr,
     primaryMatchup,
-    laneContexts: matchupContexts,
     traitContexts,
+    adaptationContexts,
     allyContexts: [...duoContexts, ...allyTraitContexts],
     enemyTraits,
     data,
@@ -528,6 +544,79 @@ function allyTraitContext(trait: CompTrait, data: BuildData): Context {
 }
 
 // ---------------------------------------------------------------------------
+// What players do in this game (descriptive, never scored)
+// ---------------------------------------------------------------------------
+
+/** 0.574 → "57%" (shares of games in an adaptation). */
+const formatShare = (x: number) => `${Math.round(x * 100)}%`;
+
+/**
+ * What players of the champion + role do with one choice in this game's contexts (the enemy
+ * team's profiles, then every lane opponent: both enemy bot laners in the bot lane), e.g.
+ * "Taken in 63% of games against Leona (8% otherwise)". Only the clear differences (`rule`),
+ * the largest first. Never a win effect: no score reads them.
+ */
+function describeAdaptations(input: {
+  contexts: readonly Context[];
+  kind: ChoiceKind;
+  choice: string;
+  /** Games with the choice / games it is a share of, over every game of the champion + role. */
+  overall: { bought: number; games: number };
+  /** The games a share is of in one context: every game there, or those with a choice of the kind. */
+  contextGames: (ctx: Context) => number;
+  /** "Bought" (items, boots), "Taken" (keystones, spell pairs), "Started" (starting purchases). */
+  verb: 'Bought' | 'Taken' | 'Started';
+  rule?: AdaptationRule;
+  names: NameLookup;
+}): ChoiceAdaptation[] {
+  const { contexts, kind, choice, overall, contextGames, verb, rule, names } = input;
+  return contexts
+    .flatMap((ctx): ChoiceAdaptation[] => {
+      const games = contextGames(ctx);
+      const inCtx = ctx.rows.find((x) => x.kind === kind && x.choice === choice);
+      const found = adaptation({ bought: inCtx?.games ?? 0, games }, overall, rule);
+      if (!found) return [];
+      const championId = ctx.kind === 'matchup' ? ctx.championIds?.[0] : undefined;
+      const against =
+        championId !== undefined
+          ? names.champion(championId)
+          : `${TRAIT_LABELS[ctx.trait as CompTrait]} teams`;
+      return [
+        {
+          kind: championId !== undefined ? 'matchup' : 'vs_comp',
+          label: `${verb} in ${formatShare(found.share)} of games against ${against} (${formatShare(found.otherShare)} otherwise)`,
+          share: round(found.share, 3),
+          otherShare: round(found.otherShare, 3),
+          games: Math.round(games),
+          ...(championId !== undefined ? { championId } : {}),
+          ...(championId === undefined && ctx.trait ? { trait: ctx.trait } : {}),
+        },
+      ];
+    })
+    .sort((a, b) => Math.abs(b.share - b.otherShare) - Math.abs(a.share - a.otherShare));
+}
+
+/** The adaptations as reasons (no delta: they describe), for clients that list `reasons`. */
+function adaptationReasons(
+  adaptations: readonly ChoiceAdaptation[],
+  extra: Partial<Reason> = {},
+): Reason[] {
+  return adaptations.map((x) => ({
+    kind: x.kind,
+    label: x.label,
+    delta: 0,
+    games: x.games,
+    ...extra,
+    ...(x.trait ? { trait: x.trait } : {}),
+    ...(x.championId !== undefined ? { championIds: [x.championId] } : {}),
+  }));
+}
+
+/** The games of a context in which a choice of `kind` was recorded (every game for spells). */
+const kindGames = (kind: ChoiceKind) => (ctx: Context) =>
+  ctx.rows.reduce((n, r) => (r.kind === kind ? n + r.games : n), 0);
+
+// ---------------------------------------------------------------------------
 // Ranked item lists
 // ---------------------------------------------------------------------------
 
@@ -551,9 +640,6 @@ function stageText(kind: WpaKind, stage: number): string {
 /** Points of win probability, one decimal: 0.0237 → 2.4. */
 const points = (x: number) => round(x * 100, 1);
 
-/** 0.574 → "57%" (shares of games in a purchase adaptation). */
-const formatShare = (x: number) => `${Math.round(x * 100)}%`;
-
 const purchaseFormat = new Intl.NumberFormat('en-US');
 const formatPurchases = (n: number) =>
   `${purchaseFormat.format(n)} ${n === 1 ? 'purchase' : 'purchases'}`;
@@ -572,7 +658,7 @@ function rankItemLists(
     isBoots: (id: number) => boolean;
   },
 ): Pick<ItemsRecommendation, 'starters' | 'boots' | 'legendary'> {
-  const { byKind, baseline, data, laneContexts, traitContexts, itemRow } = input;
+  const { byKind, baseline, data, adaptationContexts, itemRow } = input;
   const names = data.names;
   const L = B.itemLists;
   const confidence = (games: number) => round(sampleConfidence(games, B.confidenceK), 3);
@@ -590,62 +676,54 @@ function rankItemLists(
     })
     .sort((a, b) => b.delta - a.delta || b.r.games - a.r.games || byKey(a.r.choice, b.r.choice))
     .slice(0, L.starters.max)
-    .map(({ r, delta }) => ({
-      itemIds: parseIntList(r.choice),
-      games: r.games,
-      share: round(shareOf(r.games)),
-      winRate: round(winRate(r)),
-      delta: round(delta),
-      impact: round(delta),
-      confidence: confidence(r.games),
-      reasons: [
-        {
-          kind: 'base',
-          label: `Started in ${formatRate(shareOf(r.games))} of games, ${formatRate(winRate(r))} win rate, ${formatDelta(delta)} vs the other starts (${formatGames(r.games)})`,
-          delta: round(delta),
-          games: r.games,
-        },
-      ],
-    }));
+    .map(({ r, delta }) => {
+      // Lane opponents only: the starts are not recorded per enemy team profile.
+      const adaptations = describeAdaptations({
+        contexts: adaptationContexts,
+        kind: 'starter',
+        choice: r.choice,
+        overall: { bought: r.games, games: pooledStarts.games },
+        contextGames: kindGames('starter'),
+        verb: 'Started',
+        rule: B.choiceAdaptation,
+        names,
+      });
+      return {
+        itemIds: parseIntList(r.choice),
+        games: r.games,
+        share: round(shareOf(r.games)),
+        winRate: round(winRate(r)),
+        delta: round(delta),
+        impact: round(delta),
+        confidence: confidence(r.games),
+        ...(adaptations.length > 0 ? { adaptations } : {}),
+        reasons: [
+          {
+            kind: 'base' as const,
+            label: `Started in ${formatRate(shareOf(r.games))} of games, ${formatRate(winRate(r))} win rate, ${formatDelta(delta)} vs the other starts (${formatGames(r.games)})`,
+            delta: round(delta),
+            games: r.games,
+          },
+          ...adaptationReasons(adaptations),
+        ],
+      };
+    });
 
   const wpaPatches = {
     current: data.currentPatch,
     previous: data.previousPatch,
     previousWeight: data.patch.previousWeight,
   };
-  // Contexts whose purchases are described: the enemy's AD-heavy / AP-heavy traits, then the
-  // lane opponent(s).
-  const adaptationContexts = [
-    ...traitContexts.filter((ctx) => ctx.trait && L.adaptation.traits.includes(ctx.trait)),
-    ...laneContexts,
-  ];
-  const adaptationsOf = (kind: WpaKind, r: ChoiceRow): ItemAdaptation[] =>
-    adaptationContexts
-      .flatMap((ctx): ItemAdaptation[] => {
-        const inCtx = ctx.rows.find((x) => x.kind === kind && x.choice === r.choice);
-        const found = adaptation(
-          { bought: inCtx?.games ?? 0, games: ctx.total.games },
-          { bought: r.games, games: baseline.games },
-        );
-        if (!found) return [];
-        const championId = ctx.kind === 'matchup' ? ctx.championIds?.[0] : undefined;
-        const against =
-          championId !== undefined
-            ? names.champion(championId)
-            : `${TRAIT_LABELS[ctx.trait as CompTrait]} teams`;
-        return [
-          {
-            kind: championId !== undefined ? 'matchup' : 'vs_comp',
-            label: `Bought in ${formatShare(found.share)} of games against ${against} (${formatShare(found.otherShare)} otherwise)`,
-            share: round(found.share, 3),
-            otherShare: round(found.otherShare, 3),
-            games: Math.round(ctx.total.games),
-            ...(championId !== undefined ? { championId } : {}),
-            ...(championId === undefined && ctx.trait ? { trait: ctx.trait } : {}),
-          },
-        ];
-      })
-      .sort((a, b) => Math.abs(b.share - b.otherShare) - Math.abs(a.share - a.otherShare));
+  const adaptationsOf = (kind: WpaKind, r: ChoiceRow): ChoiceAdaptation[] =>
+    describeAdaptations({
+      contexts: adaptationContexts,
+      kind,
+      choice: r.choice,
+      overall: { bought: r.games, games: baseline.games },
+      contextGames: (ctx) => ctx.total.games,
+      verb: 'Bought',
+      names,
+    });
 
   const tables = {
     boots: wpaTable(data.itemWpa, 'boots', wpaPatches),
@@ -682,17 +760,7 @@ function rankItemLists(
         itemId,
       });
     }
-    for (const x of adaptations) {
-      reasons.push({
-        kind: x.kind,
-        label: x.label,
-        delta: 0,
-        games: x.games,
-        itemId,
-        ...(x.trait ? { trait: x.trait } : {}),
-        ...(x.championId !== undefined ? { championIds: [x.championId] } : {}),
-      });
-    }
+    reasons.push(...adaptationReasons(adaptations, { itemId }));
     const overall = `${formatRate(shareOf(r.games))} of games`;
     reasons.push({
       kind: 'popularity',
@@ -859,6 +927,7 @@ function recommendRunes(
   priors: PriorLookup,
   names: NameLookup,
   fallback: Reason[],
+  adaptationContexts: readonly Context[],
 ): RunesRecommendation {
   const pages = byKind('rune_page').flatMap((row): RunePageRow[] => {
     const page = parseRunePage(row.choice);
@@ -903,7 +972,23 @@ function recommendRunes(
     games: keystone?.row.games ?? 0,
     winRate: round(winRate(keystone?.row)),
     reasons,
-    options: runePageOptions(pages, keystoneRows, priors, names),
+    options: runePageOptions(pages, keystoneRows, priors, names, (id) => {
+      // From the keystones' own rows (one per game), as their rows per context are.
+      const taken = byKind('keystone');
+      return describeAdaptations({
+        contexts: adaptationContexts,
+        kind: 'keystone',
+        choice: String(id),
+        overall: {
+          bought: taken.find((r) => r.choice === String(id))?.games ?? 0,
+          games: sumStats(taken).games,
+        },
+        contextGames: kindGames('keystone'),
+        verb: 'Taken',
+        rule: B.choiceAdaptation,
+        names,
+      });
+    }),
   };
 }
 
@@ -1023,13 +1108,15 @@ export function shardK(row: number): number {
 
 /**
  * The heatmap of the rune page (see `RunePageOptions`). Every cell is scored on every game: its
- * `impact` is its `delta`, kept for clients that read it.
+ * `impact` is its `delta`, kept for clients that read it. A keystone also says how often it is
+ * taken in this game's contexts (`adaptationsOf`, descriptive).
  */
 function runePageOptions(
   pages: readonly RunePageRow[],
   keystoneRows: readonly ChoiceRow[],
   priors: PriorLookup,
   names: NameLookup,
+  adaptationsOf: (keystoneId: number) => ChoiceAdaptation[],
 ): RunePageOptions {
   const R = B.runeLists;
   const all = sumStats(pages.map((p) => p.row));
@@ -1049,6 +1136,7 @@ function runePageOptions(
         kOf('keystone'),
         priors('keystone', key),
       );
+      const adaptations = adaptationsOf(id);
       const cell: RuneCell = {
         id,
         games: r.games,
@@ -1064,6 +1152,7 @@ function runePageOptions(
             delta: round(delta),
             games: r.games,
           },
+          ...adaptationReasons(adaptations),
         ],
       };
       const treeGames = (t: number) =>
@@ -1072,6 +1161,7 @@ function runePageOptions(
       return {
         ...cell,
         primaryTreeId: treeId,
+        ...(adaptations.length > 0 ? { adaptations } : {}),
         minors: heatCells(
           mine,
           (p) => p.runeIds.slice(1, 4),
@@ -1124,12 +1214,16 @@ function runePageOptions(
 
 const FLASH = 4;
 
-/** The most successful pair on every game (no context moves it), and every regular pair. */
+/**
+ * The most successful pair on every game (no context moves it), and every regular pair, each
+ * saying how often it is taken in this game's contexts.
+ */
 function recommendSpells(
   byKind: (k: ChoiceKind) => ChoiceRow[],
   priors: PriorLookup,
   names: NameLookup,
   fallback: Reason[],
+  adaptationContexts: readonly Context[],
 ): SummonerSpellsRecommendation {
   const rows = byKind('spells');
   const base = bestChoice(rows, kOf('spells'), undefined, (choice) => priors('spells', choice));
@@ -1148,31 +1242,54 @@ function recommendSpells(
     games: base?.row.games ?? 0,
     winRate: round(winRate(base?.row)),
     reasons,
-    options: spellOptions(rows, priors),
+    options: spellOptions(rows, priors, (r, total) =>
+      describeAdaptations({
+        contexts: adaptationContexts,
+        kind: 'spells',
+        choice: r.choice,
+        overall: { bought: r.games, games: total },
+        contextGames: kindGames('spells'),
+        verb: 'Taken',
+        rule: B.choiceAdaptation,
+        names,
+      }),
+    ),
   };
 }
 
 const flashFirst = (ids: readonly number[]) =>
   ids.includes(FLASH) ? [FLASH, ...ids.filter((i) => i !== FLASH)] : [...ids];
 
-/** Every spell pair taken regularly, scored on every game: `impact` = `delta` (see `SpellOption`). */
-function spellOptions(rows: readonly ChoiceRow[], priors: PriorLookup): SpellOption[] {
+/**
+ * Every spell pair taken regularly, scored on every game: `impact` = `delta` (see `SpellOption`).
+ * A rarer pair is listed too when players clearly take it more in this game (`adaptationsOf`): a
+ * pair taken against one opponent only would otherwise never be seen. The cap keeps the best
+ * `max` and every pair with something to say about this game.
+ */
+function spellOptions(
+  rows: readonly ChoiceRow[],
+  priors: PriorLookup,
+  adaptationsOf: (row: ChoiceRow, totalGames: number) => ChoiceAdaptation[],
+): SpellOption[] {
   const R = B.runeLists;
   const pooled = sumStats(rows);
   if (pooled.games === 0) return [];
-  return finishOptions(
-    rows
-      .filter((r) => r.games >= B.minChoiceGames && r.games / pooled.games >= R.spells.minShare)
-      .map((r) => {
-        const delta = shrinkToward(
-          winRate(r) - winRate(pooled),
-          r.games,
-          kOf('spells'),
-          priors('spells', r.choice),
-        );
-        const ids = flashFirst(parseIntList(r.choice));
-        const share = r.games / pooled.games;
-        return {
+  const options = rows
+    .filter((r) => r.games >= B.minChoiceGames)
+    .flatMap((r) => {
+      const share = r.games / pooled.games;
+      const adaptations = adaptationsOf(r, pooled.games);
+      const moreHere = adaptations.some((x) => x.share > x.otherShare);
+      if (share < R.spells.minShare && !moreHere) return [];
+      const delta = shrinkToward(
+        winRate(r) - winRate(pooled),
+        r.games,
+        kOf('spells'),
+        priors('spells', r.choice),
+      );
+      const ids = flashFirst(parseIntList(r.choice));
+      return [
+        {
           key: r.choice,
           spellIds: [ids[0] ?? 0, ids[1] ?? 0] as [number, number],
           games: r.games,
@@ -1181,6 +1298,7 @@ function spellOptions(rows: readonly ChoiceRow[], priors: PriorLookup): SpellOpt
           delta: round(delta),
           impact: round(delta),
           confidence: round(sampleConfidence(r.games, B.confidenceK), 3),
+          ...(adaptations.length > 0 ? { adaptations } : {}),
           reasons: [
             {
               kind: 'base' as const,
@@ -1188,10 +1306,13 @@ function spellOptions(rows: readonly ChoiceRow[], priors: PriorLookup): SpellOpt
               delta: round(delta),
               games: r.games,
             },
+            ...adaptationReasons(adaptations),
           ],
-        };
-      }),
-    R.spells.max,
+        },
+      ];
+    });
+  return finishOptions(options, options.length).filter(
+    (o, i) => i < R.spells.max || (o.adaptations?.length ?? 0) > 0,
   );
 }
 
@@ -1269,9 +1390,12 @@ interface ItemsInput {
   baseline: GamesWins;
   baseWr: number;
   primaryMatchup: Context | undefined;
-  /** Every lane opponent (two in bot lane), the primary one first. */
-  laneContexts: readonly Context[];
   traitContexts: readonly Context[];
+  /**
+   * The contexts whose choices are described (see `describeAdaptations`): the enemy team's
+   * profiles, then every lane opponent (two in the bot lane).
+   */
+  adaptationContexts: readonly Context[];
   /** Duo partner(s), then active ally traits: data-backed situational items only. */
   allyContexts: readonly Context[];
   enemyTraits: readonly CompTrait[];

@@ -15,7 +15,7 @@
  * `apps/api/scripts/calibrate.ts` (statistics from the earlier matches of a patch, the latest
  * ones scored).
  */
-import { type CompTrait, PICK_TIER_WIDTH, type Position } from '@pick-league/shared';
+import { COMP_TRAITS, type CompTrait, PICK_TIER_WIDTH, type Position } from '@pick-league/shared';
 
 export const ENGINE_CONFIG = {
   /**
@@ -266,19 +266,34 @@ export const ENGINE_CONFIG = {
       },
       /**
        * What players adapt (descriptive, never scored): an item bought more often in one context
-       * of this game (enemy AD-heavy / AP-heavy, the lane opponent) than in the champion + role's
-       * other games. Shown when the item's overall share is at least `minShare`, both sides have
-       * `minGames` games, the shares differ by `minDiff` and by a factor `minRatio`, with a
-       * pooled two-proportion |z| of at least `minZ`.
+       * of this game (an enemy team profile of `traits`, a lane opponent: both enemy bot laners
+       * in the bot lane) than in the champion + role's other games. Shown when the item's overall
+       * share is at least `minShare`, both sides have `minGames` games, the shares differ by
+       * `minDiff` and by a factor `minRatio`, with a pooled two-proportion |z| of at least `minZ`.
        */
       adaptation: {
-        traits: ['AD_HEAVY', 'AP_HEAVY'] as readonly CompTrait[],
+        traits: COMP_TRAITS as readonly CompTrait[],
         minShare: 0.01,
         minGames: 300,
         minDiff: 0.08,
         minRatio: 1.5,
         minZ: 4,
       },
+    },
+    /**
+     * The same description for the choices made before the game: keystones, summoner spell pairs
+     * and starting purchases, in the same contexts. A few options with large shares each, so no
+     * ratio is asked (Barrier in 77 % of games against Caitlyn, 65 % otherwise, is worth saying)
+     * and the shares must be `minDiff` apart instead. On 16.23 + 16.24, 18 % of the lane
+     * opponents with enough games give a spell line; ADCs take Cleanse in 40 to 64 % of games
+     * against a Leona support and 4 to 13 % otherwise.
+     */
+    choiceAdaptation: {
+      minShare: 0,
+      minGames: 300,
+      minDiff: 0.1,
+      minRatio: 1,
+      minZ: 4,
     },
     /**
      * Rune page heatmap and summoner spell list (`RunePageOptions`, `SpellOption`): a keystone

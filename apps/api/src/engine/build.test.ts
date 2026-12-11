@@ -761,6 +761,244 @@ describe('recommendBuild', () => {
     });
   });
 
+  describe('what players take in this game', () => {
+    // Leona support, 10,000 games; Thresh is the lane opponent in 400 of them.
+    const m = (
+      kind: ChoiceKind,
+      choice: string,
+      games: number,
+      opponentId = 412,
+      opponentPosition: 'UTILITY' | 'BOTTOM' = 'UTILITY',
+    ): ChoiceMatchupRow => ({ opponentId, opponentPosition, kind, choice, games, wins: games / 2 });
+    const choices = [
+      ...data().choices.filter(
+        (r) => !['rune_page', 'keystone', 'spells', 'starter'].includes(r.kind),
+      ),
+      c('rune_page', PAGE_AFTERSHOCK, 7000, 3500),
+      c('rune_page', PAGE_GLACIAL, 3000, 1500),
+      c('keystone', '8439', 7000, 3500),
+      c('keystone', '8351', 3000, 1500),
+      c('spells', '4,14', 6960, 3480),
+      c('spells', '3,4', 3000, 1500),
+      c('spells', '1,4', 40, 20),
+      c('starter', '2003,2003,3865', 8000, 4000),
+      c('starter', '2003,3865', 2000, 1000),
+    ];
+    const base = {
+      baseline: { games: 10_000, wins: 5000 },
+      choices,
+      vs: [vs(CUR, 89, 412, 'UTILITY', 400, 200)],
+    };
+    const vsThresh = req({ ...LEONA, enemies: [{ championId: 412, role: 'UTILITY' }] });
+    const spell = (b: ReturnType<typeof recommendBuild>, key: string) =>
+      b?.summonerSpells.options?.find(
+        (o) => [...o.spellIds].sort((x, y) => x - y).join(',') === key,
+      );
+
+    test('spells, keystones and starts say how often they are taken against the lane opponent', () => {
+      const b = recommendBuild(
+        vsThresh,
+        data({
+          ...base,
+          choiceMatchups: [
+            m('spells', '3,4', 240),
+            m('spells', '4,14', 160),
+            m('keystone', '8351', 200),
+            m('keystone', '8439', 200),
+            m('starter', '2003,3865', 200),
+            m('starter', '2003,2003,3865', 200),
+          ],
+        }),
+      );
+      // Exhaust: 240 / 400 against Thresh, (3,000 − 240) / 9,600 otherwise.
+      expect(spell(b, '3,4')?.adaptations).toEqual([
+        {
+          kind: 'matchup',
+          label: 'Taken in 60% of games against Thresh (29% otherwise)',
+          share: 0.6,
+          otherShare: 0.288,
+          games: 400,
+          championId: 412,
+        },
+      ]);
+      expect(spell(b, '4,14')?.adaptations?.[0]?.label).toBe(
+        'Taken in 40% of games against Thresh (71% otherwise)',
+      );
+      // Also among the reasons, without a delta: clients that only list reasons show them.
+      expect(spell(b, '3,4')?.reasons.map((r) => [r.kind, r.delta, r.championIds])).toEqual([
+        ['base', expect.any(Number), undefined],
+        ['matchup', 0, [412]],
+      ]);
+      const keystone = (id: number) => b?.runes.options?.keystones.find((k) => k.id === id);
+      expect(keystone(8351)?.adaptations?.map((x) => x.label)).toEqual([
+        'Taken in 50% of games against Thresh (29% otherwise)',
+      ]);
+      expect(keystone(8439)?.adaptations?.map((x) => x.label)).toEqual([
+        'Taken in 50% of games against Thresh (71% otherwise)',
+      ]);
+      expect(keystone(8351)?.reasons.map((r) => r.kind)).toEqual(['base', 'matchup']);
+      const start = (key: string) => b?.items.starters.find((x) => x.itemIds.join(',') === key);
+      expect(start('2003,3865')?.adaptations?.map((x) => x.label)).toEqual([
+        'Started in 50% of games against Thresh (19% otherwise)',
+      ]);
+      expect(start('2003,3865')?.reasons.map((r) => r.kind)).toEqual(['base', 'matchup']);
+
+      // Descriptive only: the recommended page and pair, and every figure, as without a lobby.
+      const plain = recommendBuild(req(LEONA), data(base));
+      expect(b?.runes.selectedPerkIds).toEqual(plain?.runes.selectedPerkIds ?? []);
+      expect(b?.summonerSpells.spellIds).toEqual(plain?.summonerSpells.spellIds ?? [0, 0]);
+      expect(
+        b?.summonerSpells.options?.map((o) => [o.spellIds, o.delta, o.impact, o.share]),
+      ).toEqual(
+        plain?.summonerSpells.options?.map((o) => [o.spellIds, o.delta, o.impact, o.share]) ?? [],
+      );
+      expect(b?.runes.options?.keystones.map((k) => [k.id, k.delta, k.share])).toEqual(
+        plain?.runes.options?.keystones.map((k) => [k.id, k.delta, k.share]) ?? [],
+      );
+      expect(b?.items.starters.map((x) => [x.itemIds, x.delta])).toEqual(
+        plain?.items.starters.map((x) => [x.itemIds, x.delta]) ?? [],
+      );
+      for (const o of plain?.summonerSpells.options ?? []) expect(o.adaptations).toBeUndefined();
+    });
+
+    test('bot lane: each of the two enemy bot laners is a context of its own', () => {
+      // Jinx against Caitlyn (500 games) and Leona (400): Cleanse is the answer to both.
+      const b = recommendBuild(
+        req({
+          championId: 222,
+          role: 'BOTTOM',
+          enemies: [
+            { championId: 51, role: 'BOTTOM' },
+            { championId: 89, role: 'UTILITY' },
+          ],
+        }),
+        data({
+          baseline: { games: 10_000, wins: 5000 },
+          choices: [
+            ...choices.filter((r) => r.kind !== 'spells'),
+            c('spells', '4,7', 9000, 4500),
+            c('spells', '1,4', 1000, 500),
+          ],
+          vs: [
+            vs(CUR, 222, 51, 'BOTTOM', 500, 250, 'BOTTOM'),
+            vs(CUR, 222, 89, 'UTILITY', 400, 200, 'BOTTOM'),
+          ],
+          choiceMatchups: [
+            m('spells', '1,4', 200, 51, 'BOTTOM'),
+            m('spells', '4,7', 300, 51, 'BOTTOM'),
+            m('spells', '1,4', 240, 89, 'UTILITY'),
+            m('spells', '4,7', 160, 89, 'UTILITY'),
+          ],
+        }),
+      );
+      // The clearest difference first: (1,000 − 240) / 9,600 and (1,000 − 200) / 9,500 otherwise.
+      expect(spell(b, '1,4')?.adaptations?.map((x) => [x.label, x.championId])).toEqual([
+        ['Taken in 60% of games against Leona (8% otherwise)', 89],
+        ['Taken in 40% of games against Caitlyn (8% otherwise)', 51],
+      ]);
+      expect(spell(b, '4,7')?.adaptations?.map((x) => x.championId)).toEqual([89, 51]);
+    });
+
+    test('a pair too rare for the list is listed when players clearly take it more in this game', () => {
+      // Cleanse: 40 games of 10,000 (under 0.5 %), 36 of them among the 300 against Thresh.
+      const lobby = data({
+        ...base,
+        vs: [vs(CUR, 89, 412, 'UTILITY', 300, 150)],
+        choiceMatchups: [m('spells', '1,4', 36), m('spells', '4,14', 264)],
+      });
+      const b = recommendBuild(vsThresh, lobby);
+      expect(spell(b, '1,4')?.adaptations?.[0]?.label).toBe(
+        'Taken in 12% of games against Thresh (0% otherwise)',
+      );
+      expect(spell(recommendBuild(req(LEONA), lobby), '1,4')).toBeUndefined();
+    });
+
+    test('nothing said under 10 points of difference, or with under 300 games on a side', () => {
+      // Exhaust in 38 % of the games against Thresh, 29.7 % otherwise.
+      const close = recommendBuild(
+        vsThresh,
+        data({ ...base, choiceMatchups: [m('spells', '3,4', 152), m('spells', '4,14', 248)] }),
+      );
+      expect(spell(close, '3,4')?.adaptations).toBeUndefined();
+      expect(spell(close, '3,4')?.reasons.map((r) => r.kind)).toEqual(['base']);
+      // 60 % against Thresh, but in 250 games only.
+      const few = recommendBuild(
+        vsThresh,
+        data({
+          ...base,
+          vs: [vs(CUR, 89, 412, 'UTILITY', 250, 125)],
+          choiceMatchups: [m('spells', '3,4', 150), m('spells', '4,14', 100)],
+        }),
+      );
+      expect(spell(few, '3,4')?.adaptations).toBeUndefined();
+    });
+
+    test('against an enemy team profile too: heal-heavy, tanky, high-CC…', () => {
+      // Soraka + Warwick: a heal-heavy team, met in 2,000 of the 10,000 games.
+      const t = (kind: ChoiceKind, choice: string, games: number): ChoiceTraitRow => ({
+        trait: 'HIGH_HEALING',
+        kind,
+        choice,
+        games,
+        wins: games / 2,
+      });
+      const b = recommendBuild(
+        req({
+          ...LEONA,
+          enemies: [
+            { championId: 16, role: 'UTILITY' },
+            { championId: 19, role: 'JUNGLE' },
+          ],
+        }),
+        data({
+          ...base,
+          choices: [...choices.filter((r) => r.kind !== 'item'), c('item', '3075', 2000, 1000, 3)],
+          itemWpa: [],
+          vs: [vs(CUR, 89, 16, 'UTILITY', 100, 50)],
+          championTraits: [
+            traitsOf(CUR, 89),
+            traitsOf(CUR, 16, { healingPerMin: 120 }),
+            traitsOf(CUR, 19, { healingPerMin: 60 }),
+          ],
+          compTraits: [
+            {
+              patch: CUR,
+              position: 'UTILITY',
+              championId: 89,
+              side: 'enemy',
+              trait: 'HIGH_HEALING',
+              games: 2000,
+              wins: 1000,
+            },
+          ],
+          choiceTraits: [
+            t('keystone', '8351', 1000),
+            t('keystone', '8439', 1000),
+            t('spells', '4,14', 1800),
+            t('spells', '3,4', 200),
+            t('item', '3075', 900),
+          ],
+        }),
+      );
+      expect(
+        b?.runes.options?.keystones.find((k) => k.id === 8351)?.adaptations?.[0],
+      ).toMatchObject({
+        kind: 'vs_comp',
+        trait: 'HIGH_HEALING',
+        label: 'Taken in 50% of games against heal-heavy teams (25% otherwise)',
+        games: 2000,
+      });
+      // Ignite: 1,800 / 2,000 against them, (6,960 − 1,800) / 8,000 otherwise.
+      expect(spell(b, '4,14')?.adaptations?.[0]?.label).toBe(
+        'Taken in 90% of games against heal-heavy teams (65% otherwise)',
+      );
+      // Items too (only AD-heavy and AP-heavy teams before): 900 / 2,000 against 1,100 / 8,000.
+      expect(b?.items.legendary.find((x) => x.itemId === 3075)?.adaptations?.[0]?.label).toBe(
+        'Bought in 45% of games against heal-heavy teams (14% otherwise)',
+      );
+    });
+  });
+
   describe('rune page heatmap and ranked spells', () => {
     const healers = {
       championTraits: [
