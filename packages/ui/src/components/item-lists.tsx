@@ -30,11 +30,31 @@ const SORT_LABEL: Record<ItemSort, string> = {
   popularity: 'Popularity',
 };
 
-/** Options in the chosen order: the API's (the usual build) or the most built first. */
+/** The build stage a row describes (`usualStage`: API responses before 2026-12-11). */
+export function stageOf(option: ItemOption): number | null {
+  return option.stage ?? option.usualStage ?? null;
+}
+
+/**
+ * Each item once (a legendary item has one row per slot where it is a regular choice): its row
+ * at the slot where it is bought most.
+ */
+export function uniqueItems(options: readonly ItemOption[]): ItemOption[] {
+  const best = new Map<number, ItemOption>();
+  for (const o of options) {
+    const seen = best.get(o.itemId);
+    if (!seen || (o.stagePurchases ?? 0) > (seen.stagePurchases ?? 0)) best.set(o.itemId, o);
+  }
+  return [...best.values()];
+}
+
+/**
+ * Options in the chosen order: the API's (the usual build) or each item once, the most built
+ * first.
+ */
 export function sortOptions(options: readonly ItemOption[], sort: ItemSort): ItemOption[] {
-  const list = [...options];
-  if (sort === 'popularity') return list.sort((a, b) => b.share - a.share);
-  return list;
+  if (sort === 'popularity') return uniqueItems(options).sort((a, b) => b.share - a.share);
+  return [...options];
 }
 
 /** "Doran's Blade + Health Potion ×2" from a starting purchase's item ids. */
@@ -87,7 +107,7 @@ const HEADER =
  * none of the lists is a ranking.
  */
 const ITEM_GRID = 'grid grid-cols-[32px_minmax(0,1fr)_52px_44px] items-center gap-x-2';
-/** Legendary items grouped by usual stage: the group says the stage, no "Usually" column. */
+/** Legendary items slot by slot: the group says the slot, no "Usually" column. */
 const GROUPED_GRID = 'grid grid-cols-[32px_minmax(0,1fr)_44px] items-center gap-x-2';
 const STARTER_GRID =
   'grid grid-cols-[minmax(84px,auto)_minmax(0,1fr)_56px_48px_44px_22px] items-center gap-x-2';
@@ -97,21 +117,29 @@ export function stageGroupLabel(stage: number | null | undefined): string {
   return stage === null || stage === undefined ? 'Other' : `Item ${stage + 1}`;
 }
 
+/** Share shown for a row of a slot: of that slot's purchases, else (no such data) of games. */
+export function slotShare(option: ItemOption): number {
+  return option.stageShare ?? option.share;
+}
+
 /**
- * Legendary items by usual stage (earliest first, unknown last, empty stages absent), the most
- * built first inside a stage.
+ * Legendary items slot by slot (earliest first, unknown last, empty slots absent), the most
+ * chosen first inside a slot.
  */
 export function stageGroups(
   options: readonly ItemOption[],
 ): { stage: number | null; options: ItemOption[] }[] {
   const groups = new Map<number | null, ItemOption[]>();
   for (const o of options) {
-    const stage = o.usualStage ?? null;
+    const stage = stageOf(o);
     groups.set(stage, [...(groups.get(stage) ?? []), o]);
   }
   return [...groups]
     .sort(([a], [b]) => (a ?? Number.POSITIVE_INFINITY) - (b ?? Number.POSITIVE_INFINITY))
-    .map(([stage, list]) => ({ stage, options: list.sort((a, b) => b.share - a.share) }));
+    .map(([stage, list]) => ({
+      stage,
+      options: list.sort((a, b) => slotShare(b) - slotShare(a)),
+    }));
 }
 
 function OptionRow({
@@ -254,7 +282,7 @@ function ItemDetails({ option, kind }: { option: ItemOption; kind: ItemListKind 
       {option.flag && (
         <p className="flex items-start gap-2 text-xs text-foreground/90">
           <FlagBadge flag={option.flag} />
-          <span>{flagSentence(kind, option.usualStage, option.flag)}</span>
+          <span>{flagSentence(kind, stageOf(option), option.flag)}</span>
         </p>
       )}
       <ReasonList reasons={rest} kindLabels={ITEM_REASON_LABELS} />
@@ -277,7 +305,7 @@ export function ItemOptionList({
   lookup: StaticLookup | null;
 }) {
   if (options.length === 0) return <p className="text-xs text-muted-foreground">—</p>;
-  // Legendary items in the usual build: one group per usual stage, which says the stage.
+  // Legendary items in the usual build: one group per slot, with each item's share of that slot.
   const grouped = kind === 'legendary' && sort === 'usual';
   const grid = grouped ? GROUPED_GRID : ITEM_GRID;
   const row = (o: ItemOption) => {
@@ -285,7 +313,7 @@ export function ItemOptionList({
     const name = item?.name ?? `Item ${o.itemId}`;
     return (
       <OptionRow
-        key={o.itemId}
+        key={`${o.itemId}-${stageOf(o) ?? 'other'}`}
         grid={grid}
         name={name}
         badge={o.flag && <FlagBadge flag={o.flag} />}
@@ -295,10 +323,12 @@ export function ItemOptionList({
       >
         {!grouped && (
           <span className="num text-right text-[11px] text-muted-foreground">
-            {stageLabel(kind, o.usualStage)}
+            {stageLabel(kind, stageOf(o))}
           </span>
         )}
-        <span className="num text-right text-[11px]">{percent(o.share, 0)}</span>
+        <span className="num text-right text-[11px]">
+          {percent(grouped ? slotShare(o) : o.share, 0)}
+        </span>
       </OptionRow>
     );
   };
@@ -320,9 +350,13 @@ export function ItemOptionList({
         )}
         <span
           className={cn('text-right', sort === 'popularity' && 'text-foreground')}
-          title="Share of games where it is bought"
+          title={
+            grouped
+              ? 'Of the players who complete an item in that slot, the share who chose this one'
+              : 'Share of games where it is bought'
+          }
         >
-          Built
+          {grouped ? 'Chosen' : 'Built'}
         </span>
       </div>
       {grouped ? (
@@ -337,8 +371,8 @@ export function ItemOptionList({
                   className="pt-2 pb-0.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
                   title={
                     stage === null
-                      ? 'Usual stage unknown'
-                      : `Items most players complete as their legendary item ${stage + 1}`
+                      ? 'Slot unknown'
+                      : `What players complete as their legendary item ${stage + 1}`
                   }
                 >
                   {title}

@@ -7,10 +7,12 @@ import {
   type ItemSort,
   ItemSortControl,
   StarterList,
+  slotShare,
   sortOptions,
   stageGroupLabel,
   stageGroups,
   stageLabel,
+  stageOf,
   starterName,
 } from '@pick-league/ui/components/item-lists';
 import { page } from '@pick-league/ui/test/dom';
@@ -180,6 +182,76 @@ test('two sorts, "Usual build" first: popularity has no groups and says the usua
       .getAllByRole('heading')
       .map((h) => h.textContent),
   ).toEqual(['Item 1', 'Item 2']);
+});
+
+/** A row of a slot as the API sends it now: the item's share of that slot's purchases. */
+const slot = (
+  itemId: number,
+  stage: number,
+  stageShare: number,
+  stagePurchases: number,
+  share: number,
+): ItemOption => ({ ...option(itemId, stage, share), stage, stageShare, stagePurchases });
+
+// Item 903 is a regular choice in two slots.
+const SLOTS: ItemOption[] = [
+  slot(902, 0, 0.9, 900, 0.7),
+  slot(903, 0, 0.1, 100, 0.6),
+  slot(903, 1, 0.55, 500, 0.6),
+  slot(901, 1, 0.45, 410, 0.45),
+];
+
+test('slot rows: each slot shows its own shares, an item once per slot', () => {
+  expect(
+    stageGroups(SLOTS).map((g) => [g.stage, g.options.map((o) => [o.itemId, slotShare(o)])]),
+  ).toEqual([
+    [
+      0,
+      [
+        [902, 0.9],
+        [903, 0.1],
+      ],
+    ],
+    [
+      1,
+      [
+        [903, 0.55],
+        [901, 0.45],
+      ],
+    ],
+  ]);
+  render(
+    <ItemOptionList
+      label="Legendary items"
+      kind="legendary"
+      options={SLOTS}
+      sort="usual"
+      lookup={null}
+    />,
+  );
+  // The shares of a slot add up to 100% at most: they are shares of that slot, not of games.
+  expect(rows()).toEqual(['?Item 90290%', '?Item 90310%', '?Item 90355%', '?Item 90145%']);
+  expect(page().getByText('Chosen')).toBeTruthy();
+  expect(page().queryByText('Built')).toBeNull();
+});
+
+test('slot rows by popularity: each item once, at its most bought slot, by share of games', () => {
+  expect(sortOptions(SLOTS, 'popularity').map((o) => [o.itemId, stageOf(o)])).toEqual([
+    [902, 0],
+    [903, 1],
+    [901, 1],
+  ]);
+  render(
+    <ItemOptionList
+      label="Legendary items"
+      kind="legendary"
+      options={SLOTS}
+      sort="popularity"
+      lookup={null}
+    />,
+  );
+  expect(rows()).toEqual(['?Item 902item 170%', '?Item 903item 260%', '?Item 901item 245%']);
+  expect(page().getByText('Built')).toBeTruthy();
 });
 
 test('boots: no groups, no numbers, they say when they are usually bought', () => {
