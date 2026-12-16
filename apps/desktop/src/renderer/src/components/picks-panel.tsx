@@ -308,7 +308,9 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
         />
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {/* `relative`: keeps the rows' absolutely positioned sr-only labels inside the list (see
+          scroll-containers.test.ts), else they stretch the window under it. */}
+      <div className="relative min-h-0 flex-1 overflow-y-auto">
         {!data && picks.status === 'loading' && (
           <div className="flex flex-col gap-2 p-3">
             {Array.from({ length: 6 }, (_, i) => (

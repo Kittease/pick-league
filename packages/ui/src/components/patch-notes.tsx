@@ -788,7 +788,7 @@ export function PatchNotesPage({
           )}
         </div>
       </div>
-      <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+      <div ref={scroller} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
         {notes.status === 'error' && (
           <Notice
             tone={notes.code === 'NOT_FOUND' ? 'warn' : 'bad'}

@@ -106,7 +106,7 @@ export function SettingsContent({ state }: { state: AppState }) {
         <SheetDescription>Saved on this computer.</SheetDescription>
       </SheetHeader>
       {/* Scrolls under the fixed header when zoomed in or on a short window. */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
         <Field invalid={!urlValid}>
           <Label>API address</Label>
           <Hint>

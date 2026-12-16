@@ -141,7 +141,7 @@ export function ChampSelectBoard({
       <aside
         aria-label="Game"
         className={cn(
-          'flex w-[744px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-border p-3',
+          'relative flex w-[744px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-border p-3',
           'max-[1319px]:w-auto max-[1319px]:overflow-visible max-[1319px]:border-r-0 max-[1319px]:border-b',
           'tall:w-auto tall:overflow-visible tall:border-r-0 tall:border-b',
         )}
@@ -190,7 +190,7 @@ export function ChampSelectBoard({
   const mine = [...view.allies, view.me].sort((a, b) => a.cellId - b.cellId);
   return (
     // Portrait window: a band across the top, both teams side by side, the picks / build below.
-    <aside className="flex w-[248px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-border p-3 tall:grid tall:w-auto tall:grid-cols-2 tall:gap-x-8 tall:overflow-visible tall:border-r-0 tall:border-b">
+    <aside className="relative flex w-[248px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-border p-3 tall:grid tall:w-auto tall:grid-cols-2 tall:gap-x-8 tall:overflow-visible tall:border-r-0 tall:border-b">
       <div className="flex items-baseline justify-between px-1 tall:col-span-2">
         <span className="text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
           {PHASE_LABEL[view.phase] ?? view.phase}

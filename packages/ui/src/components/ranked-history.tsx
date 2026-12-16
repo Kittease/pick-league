@@ -305,7 +305,7 @@ export function RankedHistoryPage({
   return (
     // The page is a container: from 880 px the rank cards are a sticky column beside the games,
     // below it they sit side by side above them. `min-w-0` all the way down: never a sideways scroll.
-    <div className="@container/page flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
+    <div className="@container/page relative flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
       <header className="flex flex-wrap items-baseline gap-x-2 gap-y-1 px-4 pt-3">
         <h1 className="text-lg font-semibold">
           {player.gameName}

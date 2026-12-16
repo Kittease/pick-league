@@ -463,7 +463,7 @@ function DetailPanel({
           <XIcon />
         </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="relative min-h-0 flex-1 overflow-y-auto">
         <div className="flex max-w-5xl flex-col gap-5 p-4">
           <div className="grid grid-cols-3 gap-x-3 gap-y-3 @xl:grid-cols-6">
             <Stat label="Win rate" value={percent(entry.winRate)} />
@@ -569,7 +569,7 @@ function GenericBuild({
           action={{ label: 'Retry', onClick: () => setNonce((n) => n + 1) }}
         />
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="relative min-h-0 flex-1 overflow-y-auto">
         {state.status === 'loading' && (
           <div className="grid grid-cols-4 gap-3 p-4">
             {Array.from({ length: 8 }, (_, i) => (
@@ -827,7 +827,7 @@ export function TierListPage({
               count={data ? championCount : null}
             />
           )}
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="relative min-h-0 flex-1 overflow-y-auto">
             {tl.status === 'loading' && (
               <div className="flex flex-col gap-1.5 p-3">
                 {Array.from({ length: 10 }, (_, i) => (

@@ -336,7 +336,7 @@ function TeamColumn({
   return (
     <aside
       className={cn(
-        'flex w-[200px] shrink-0 flex-col gap-3 overflow-y-auto border-border py-2',
+        'relative flex w-[200px] shrink-0 flex-col gap-3 overflow-y-auto border-border py-2',
         // Phones: both teams side by side above the champion grid, the page scrolls.
         'max-md:w-auto max-md:overflow-visible max-md:border-b',
         // Portrait window: the same, but only the grid or build below scrolls.
@@ -902,7 +902,7 @@ export function DraftPlanner({
         />
       </div>
 
-      <div className="flex min-h-0 flex-1 max-md:grid max-md:grid-cols-2 max-md:content-start max-md:overflow-y-auto tall:grid tall:grid-cols-2 tall:grid-rows-[auto_minmax(0,1fr)]">
+      <div className="relative flex min-h-0 flex-1 max-md:grid max-md:grid-cols-2 max-md:content-start max-md:overflow-y-auto tall:grid tall:grid-cols-2 tall:grid-rows-[auto_minmax(0,1fr)]">
         <TeamColumn
           team="blue"
           draft={draft}
@@ -1044,7 +1044,7 @@ export function DraftPlanner({
                 />
               )}
 
-              <div className="min-h-0 flex-1 overflow-y-auto max-md:flex-none max-md:overflow-visible">
+              <div className="relative min-h-0 flex-1 overflow-y-auto max-md:flex-none max-md:overflow-visible">
                 {!lookup ? (
                   <GridSkeleton />
                 ) : (

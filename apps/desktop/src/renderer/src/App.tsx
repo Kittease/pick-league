@@ -107,7 +107,7 @@ function ChampSelect({ state, lookup }: { state: AppState; lookup: StaticLookup 
     // In game: no tabs. The board holds the game; the build (kept from champion select) fills
     // the rest. Stacked, the whole column scrolls so a short window still reaches the build.
     return (
-      <div className="flex min-h-0 flex-1 max-[1319px]:flex-col max-[1319px]:overflow-y-auto tall:flex-col tall:overflow-y-auto">
+      <div className="relative flex min-h-0 flex-1 max-[1319px]:flex-col max-[1319px]:overflow-y-auto tall:flex-col tall:overflow-y-auto">
         {board}
         <main className="flex min-h-0 min-w-0 flex-1 flex-col max-[1319px]:min-h-[480px] tall:min-h-[480px]">
           <BuildPanel state={state} lookup={lookup} />

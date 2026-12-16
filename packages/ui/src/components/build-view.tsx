@@ -517,7 +517,7 @@ export function BuildView({
         />
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="relative min-h-0 flex-1 overflow-y-auto">
         {!data && build.status === 'loading' && (
           <div className="grid grid-cols-4 gap-3 p-4">
             {Array.from({ length: 8 }, (_, i) => (
