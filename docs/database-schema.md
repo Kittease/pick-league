@@ -126,6 +126,7 @@ CREATE TABLE runes (
   id      smallint NOT NULL,                 -- 8005 Press the Attack, ...
   tree_id smallint NOT NULL,
   row     smallint NOT NULL,                 -- 0 = keystone row
+  col     smallint NOT NULL,                 -- position in the row, left to right as in the client
   name    text     NOT NULL,
   icon    text     NOT NULL,
   PRIMARY KEY (patch, id),

@@ -885,10 +885,12 @@ export function syntheticStaticData(patch: string, ddragonVersion = `${patch}.1`
     })),
     items,
     runeTrees: RUNE_TREES,
-    runes: RUNES.map(([id, treeId, row, name]) => ({
+    runes: RUNES.map(([id, treeId, row, name], i) => ({
       id,
       treeId,
       row,
+      // Position in the row: the list's order among the runes of the same tree and row.
+      col: RUNES.slice(0, i).filter(([, t, r]) => t === treeId && r === row).length,
       name,
       icon: `perk-images/Styles/${name.replace(/\W/g, '')}.png`,
     })),

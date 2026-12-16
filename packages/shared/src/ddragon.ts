@@ -210,7 +210,7 @@ export function normaliseItems(file: DdragonItemFile): StaticItem[] {
     .sort((a, b) => a.id - b.id);
 }
 
-/** runesReforged.json → trees + runes (row 0 = keystones). */
+/** runesReforged.json → trees + runes (row 0 = keystones; col = position in the row). */
 export function normaliseRunes(file: DdragonRunesFile): {
   runeTrees: StaticRuneTree[];
   runes: StaticRune[];
@@ -220,9 +220,9 @@ export function normaliseRunes(file: DdragonRunesFile): {
   for (const tree of file) {
     runeTrees.push({ id: tree.id, name: tree.name, icon: tree.icon });
     tree.slots.forEach((slot, row) => {
-      for (const r of slot.runes) {
-        runes.push({ id: r.id, treeId: tree.id, row, name: r.name, icon: r.icon });
-      }
+      slot.runes.forEach((r, col) => {
+        runes.push({ id: r.id, treeId: tree.id, row, col, name: r.name, icon: r.icon });
+      });
     });
   }
   runeTrees.sort((a, b) => a.id - b.id);

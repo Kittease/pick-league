@@ -58,11 +58,19 @@ export interface StaticRuneTree {
   icon: string;
 }
 
+/**
+ * Rune trees in the League client's order (Precision, Domination, Sorcery, Resolve, Inspiration),
+ * which is neither by id nor Data Dragon's. A tree missing here goes after them, by id.
+ */
+export const RUNE_TREE_ORDER: readonly number[] = [8000, 8100, 8200, 8400, 8300];
+
 export interface StaticRune {
   id: number;
   treeId: number;
   /** 0 = keystone row, 1..3 = minor rows. */
   row: number;
+  /** Position in its row, left to right as in the client (Data Dragon's slot order). */
+  col: number;
   name: string;
   icon: string;
 }

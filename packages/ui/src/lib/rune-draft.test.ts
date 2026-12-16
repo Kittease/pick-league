@@ -94,7 +94,7 @@ describe('rune draft', () => {
   test('a keystone of the secondary tree without data moves the secondary tree away', () => {
     const d = chooseKeystone(base, 8437, OPTIONS, lookup);
     expect(d).toMatchObject({ primaryTreeId: 8400, keystoneId: 8437 });
-    expect(d.minorIds).toEqual([8401, 8429, 8242]);
+    expect(d.minorIds).toEqual([8446, 8429, 8451]);
     expect(d.secondaryTreeId).not.toBe(8400);
     expect(draftComplete(d)).toBe(true);
   });

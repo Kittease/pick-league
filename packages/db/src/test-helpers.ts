@@ -61,7 +61,7 @@ export function staticPatch(patch: string, ddragonVersion = `${patch}.1`): Stati
       },
     ],
     runeTrees: [{ id: 8000, name: 'Precision', icon: 'p.png' }],
-    runes: [{ id: 8005, treeId: 8000, row: 0, name: 'Press the Attack', icon: 'pta.png' }],
+    runes: [{ id: 8005, treeId: 8000, row: 0, col: 0, name: 'Press the Attack', icon: 'pta.png' }],
     summonerSpells: [{ id: 4, name: 'Flash', image: 'SummonerFlash.png' }],
   };
 }

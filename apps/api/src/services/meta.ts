@@ -102,8 +102,9 @@ export async function staticData(q: Queryable, patchParam: string): Promise<Stat
       FROM items WHERE patch = ${patch.id} ORDER BY id`,
     q<{ id: number; name: string; icon: string }[]>`
       SELECT id, name, icon FROM rune_trees WHERE patch = ${patch.id} ORDER BY id`,
-    q<{ id: number; tree_id: number; row: number; name: string; icon: string }[]>`
-      SELECT id, tree_id, row, name, icon FROM runes WHERE patch = ${patch.id} ORDER BY tree_id, row, id`,
+    q<{ id: number; tree_id: number; row: number; col: number; name: string; icon: string }[]>`
+      SELECT id, tree_id, row, col, name, icon FROM runes WHERE patch = ${patch.id}
+      ORDER BY tree_id, row, col, id`,
     q<{ id: number; name: string; image: string }[]>`
       SELECT id, name, image FROM summoner_spells WHERE patch = ${patch.id} ORDER BY id`,
   ]);
@@ -156,6 +157,7 @@ export async function staticData(q: Queryable, patchParam: string): Promise<Stat
       id: r.id,
       treeId: r.tree_id,
       row: r.row,
+      col: r.col,
       name: r.name,
       icon: r.icon,
       iconUrl: ddragonRuneIconUrl(r.icon),

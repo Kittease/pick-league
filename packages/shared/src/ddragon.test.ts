@@ -116,6 +116,26 @@ describe('normaliseRunes', () => {
     expect(list.find((r) => r.id === 9101)).toMatchObject({ treeId: 8000, row: 1 });
     expect(list.find((r) => r.id === 8439)).toMatchObject({ treeId: 8400, row: 0 });
   });
+
+  test("keeps each rune's place in its row, not sorted by id", () => {
+    const rune = (id: number) => ({ id, key: `R${id}`, icon: `${id}.png`, name: `Rune ${id}` });
+    const file: DdragonRunesFile = [
+      {
+        id: 8300,
+        key: 'T',
+        icon: 't.png',
+        name: 'Tree',
+        slots: [{ runes: [rune(8351)] }, { runes: [rune(8347), rune(8410), rune(8316)] }],
+      },
+    ];
+    const cols = normaliseRunes(file).runes.map((r) => [r.id, r.row, r.col]);
+    expect(cols).toEqual([
+      [8316, 1, 2],
+      [8347, 1, 0],
+      [8351, 0, 0],
+      [8410, 1, 1],
+    ]);
+  });
 });
 
 describe('normaliseSummonerSpells', () => {

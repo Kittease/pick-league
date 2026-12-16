@@ -70,6 +70,7 @@ export async function upsertPatchStaticData(q: Queryable, data: StaticPatchData)
           id: r.id,
           tree_id: r.treeId,
           row: r.row,
+          col: r.col,
           name: r.name,
           icon: r.icon,
         })),
