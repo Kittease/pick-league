@@ -18,23 +18,62 @@ import {
 import { ApiError } from '../errors.ts';
 import { pickStatsPatches, statsPatches } from './stats-patches.ts';
 
-export async function health(q: Queryable): Promise<HealthResponse> {
+interface MatchCounts {
+  /** Every stored match. */
+  n: number;
+  /** The matches of the patch the stats are served from. */
+  onPatch: number;
+}
+
+async function countMatches(q: Queryable, patch: string | null): Promise<MatchCounts> {
+  const [row] = await q<MatchCounts[]>`
+    SELECT count(*)::int AS n,
+           count(*) FILTER (WHERE patch = ${patch ?? ''})::int AS "onPatch"
+    FROM matches`;
+  return { n: row?.n ?? 0, onPatch: row?.onPatch ?? 0 };
+}
+
+/** How long /health shows the same match counts. */
+export const HEALTH_COUNTS_TTL_MS = 60_000;
+
+/**
+ * The match counts /health shows, read at most once a minute per patch: they count every match,
+ * which takes seconds on a busy database, and Docker asks for /health every 30 s. Concurrent
+ * callers share one query; a failed one is not kept.
+ */
+export class HealthCounts {
+  private memo: { patch: string | null; at: number; counts: Promise<MatchCounts> } | null = null;
+
+  constructor(
+    private readonly ttlMs = HEALTH_COUNTS_TTL_MS,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  get(q: Queryable, patch: string | null): Promise<MatchCounts> {
+    const at = this.now();
+    const memo = this.memo;
+    if (memo && memo.patch === patch && at - memo.at < this.ttlMs) return memo.counts;
+    const fresh = { patch, at, counts: countMatches(q, patch) };
+    this.memo = fresh;
+    fresh.counts.catch(() => {
+      if (this.memo === fresh) this.memo = null;
+    });
+    return fresh.counts;
+  }
+}
+
+/**
+ * The database is checked at each call (the patch list read); the match counts come from `counts`
+ * when given (kept a minute), else are read now.
+ */
+export async function health(q: Queryable, counts?: HealthCounts): Promise<HealthResponse> {
   try {
     const kept = (await listPatches(q)).map((p) => p.id);
     // The stats views being unreadable must not make the API unhealthy: the newest patch then.
     const stats = await statsPatches(q, kept).catch(() => pickStatsPatches(kept, []));
     const current = stats?.current ?? null;
-    const [row] = await q<{ n: number; onPatch: number }[]>`
-      SELECT count(*)::int AS n,
-             count(*) FILTER (WHERE patch = ${current ?? ''})::int AS "onPatch"
-      FROM matches`;
-    return {
-      ok: true,
-      db: true,
-      latestPatch: current,
-      matchCount: row?.n ?? 0,
-      patchMatchCount: row?.onPatch ?? 0,
-    };
+    const { n, onPatch } = await (counts ? counts.get(q, current) : countMatches(q, current));
+    return { ok: true, db: true, latestPatch: current, matchCount: n, patchMatchCount: onPatch };
   } catch {
     return { ok: false, db: false, latestPatch: null, matchCount: 0, patchMatchCount: 0 };
   }

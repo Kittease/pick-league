@@ -251,8 +251,10 @@ export function createApp(deps: AppDeps): Hono<Env> {
     return c.body(value as string);
   };
 
+  // The match counts are read at most once a minute: Docker's health check calls this every 30 s.
+  const healthCounts = new meta.HealthCounts();
   app.get(API_ROUTES.health, async (c) => {
-    const h = await meta.health(db);
+    const h = await meta.health(db, healthCounts);
     return c.json(h, h.ok ? 200 : 503);
   });
   app.get(API_ROUTES.patches, (c) => cached(c, 'patches', () => meta.patches(db)));
