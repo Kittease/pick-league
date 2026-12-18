@@ -46,9 +46,6 @@ export function encodeItemEvent(e: Pick<ParsedItemEvent, 'type' | 'itemId' | 'un
     : { type: 'U', itemId: e.itemId };
 }
 
-/** Postgres type OIDs of the array elements bound below. */
-const OID = { char: 18, int2: 21, int4: 23 } as const;
-
 /**
  * Stores a parsed match in one transaction:
  * 1. `players` rows for all 10 participants (Riot ID from the payload; the name is only
@@ -202,9 +199,9 @@ export async function insertParsedMatch(
           summoner_spell_2: p.summonerSpell2,
           rune_primary_tree: p.runePrimaryTree,
           rune_secondary_tree: p.runeSecondaryTree,
-          runes: tx.array(p.runes, OID.int2),
-          stat_shards: tx.array(p.statShards, OID.int2),
-          final_items: tx.array(p.finalItems, OID.int4),
+          runes: p.runes,
+          stat_shards: p.statShards,
+          final_items: p.finalItems,
           damage_to_champions: p.damageToChampions,
           physical_damage_to_champions: p.physicalDamageToChampions,
           magic_damage_to_champions: p.magicDamageToChampions,
@@ -213,9 +210,9 @@ export async function insertParsedMatch(
           damage_self_mitigated: p.damageSelfMitigated,
           healing_done: p.healingDone,
           cc_time_on_others_s: p.ccTimeOnOthersS,
-          gold_by_minute: tx.array(p.goldByMinute, OID.int4),
-          xp_by_minute: tx.array(p.xpByMinute, OID.int4),
-          cs_by_minute: tx.array(p.csByMinute, OID.int2),
+          gold_by_minute: p.goldByMinute,
+          xp_by_minute: p.xpByMinute,
+          cs_by_minute: p.csByMinute,
           pre_game_mastery_points: preGame.get(`${p.puuid}:${p.championId}`) ?? null,
         })),
       )}`;
@@ -238,22 +235,10 @@ export async function insertParsedMatch(
         eventRows.map((row) => ({
           match_id: m.id,
           participant_id: row.participantId,
-          item_types: tx.array(
-            row.items.map((e) => e.type),
-            OID.char,
-          ),
-          item_ids: tx.array(
-            row.items.map((e) => e.itemId),
-            OID.int4,
-          ),
-          item_at_ms: tx.array(
-            row.items.map((e) => e.atMs),
-            OID.int4,
-          ),
-          skill_slots: tx.array(
-            row.skills.map((e) => e.skillSlot),
-            OID.int2,
-          ),
+          item_types: row.items.map((e) => e.type),
+          item_ids: row.items.map((e) => e.itemId),
+          item_at_ms: row.items.map((e) => e.atMs),
+          skill_slots: row.skills.map((e) => e.skillSlot),
         })),
       )}`;
     }

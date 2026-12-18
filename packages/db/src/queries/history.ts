@@ -7,9 +7,6 @@ import type { SoloRankInput } from '../types.ts';
 // their own. Nothing here writes the crawler's matches / participants / players.
 // ---------------------------------------------------------------------------
 
-/** Postgres type OID of the array elements bound below. */
-const INT2_OID = 21;
-
 export interface HistoryMatchInput {
   matchId: string;
   platform: Platform;
@@ -88,7 +85,7 @@ export async function storeHistoryMatch(
           keystone_id: p.keystoneId,
           primary_style_id: p.primaryStyleId,
           sub_style_id: p.subStyleId,
-          items: tx.array(p.items, INT2_OID),
+          items: p.items,
           kills: p.kills,
           deaths: p.deaths,
           assists: p.assists,

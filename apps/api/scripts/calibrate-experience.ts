@@ -131,9 +131,9 @@ try {
           FROM g
         )
         SELECT e.started_at >= ${cut.cutoff} AS test, e.position, e.champion_id,
-               width_bucket(e.prior, ${tx.array([...E.bucketEdges])}::int[])::int AS exp_bucket,
+               width_bucket(e.prior, ${[...E.bucketEdges]}::int[])::int AS exp_bucket,
                CASE WHEN cm.last_played_at < e.started_at
-                    THEN width_bucket(cm.points, ${tx.array([...MASTERY_EDGES])}::int[])::int END
+                    THEN width_bucket(cm.points, ${[...MASTERY_EDGES]}::int[])::int END
                  AS mastery_bucket,
                count(*)::int AS games, count(*) FILTER (WHERE e.win)::int AS wins
         FROM e

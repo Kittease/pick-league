@@ -4,6 +4,8 @@ import postgres from 'postgres';
 export type Db = postgres.Sql;
 /** A pool or an open transaction: every query function accepts either. */
 export type Queryable = postgres.Sql | postgres.TransactionSql;
+/** Also a connection reserved from the pool (`db.reserve()`), which opens no transaction itself. */
+export type SqlRunner = Queryable | postgres.ReservedSql;
 
 export interface CreateDbOptions {
   /** Pool size (default 10). */

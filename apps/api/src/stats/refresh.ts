@@ -17,7 +17,7 @@
  *   longer current.
  * A Postgres advisory lock keeps several API instances from refreshing at the same time.
  */
-import type { Db, Queryable } from '@pick-league/db';
+import type { Db, Queryable, SqlRunner } from '@pick-league/db';
 import type { StatsStatusResponse } from '@pick-league/shared';
 import { readCollectionStatus } from './collection.ts';
 import { DEFAULT_FREEZE_AFTER_HOURS, freezeOldPatches } from './freeze.ts';
@@ -312,7 +312,7 @@ export class StatsRefreshError extends Error {
 
 /** Match count + newest fetch time: changes whenever matches are added or deleted. */
 /** False for a materialized view created WITH NO DATA and never refreshed since. */
-export async function isPopulated(db: Queryable, view: string): Promise<boolean> {
+export async function isPopulated(db: SqlRunner, view: string): Promise<boolean> {
   const [row] = await db<{ populated: boolean }[]>`
     SELECT ispopulated AS populated FROM pg_matviews
     WHERE schemaname = current_schema() AND matviewname = ${view}`;
@@ -415,7 +415,7 @@ const NOTHING_DONE: Omit<RefreshResult, 'reason' | 'matchCount' | 'views'> = {
  * table. With `rebuild`, the tables are emptied first.
  */
 async function fillIncrementalTables(
-  conn: Queryable,
+  conn: SqlRunner,
   views: Record<string, number>,
   options: RefreshOptions,
 ): Promise<{ computed: number; recomputed: number }> {
@@ -462,7 +462,7 @@ async function fillIncrementalTables(
  * transaction. The durations are added to `views`, per table.
  */
 async function fillAggregateTables(
-  conn: Queryable,
+  conn: SqlRunner,
   views: Record<string, number>,
   options: RefreshOptions,
 ): Promise<{ aggregated: number; reaggregated: string[] }> {
@@ -509,7 +509,7 @@ async function fillAggregateTables(
  * the step: the next refresh goes on. The durations are added to `views`, per step.
  */
 async function fillPowerTables(
-  conn: Queryable,
+  conn: SqlRunner,
   views: Record<string, number>,
   options: RefreshOptions,
 ): Promise<{ powered: number; repowered: string[] }> {
@@ -561,7 +561,7 @@ async function fillPowerTables(
  * patch is emptied, then filled in batches; emptied twice in one refresh, it ends the step).
  */
 async function fillItemWpaTables(
-  conn: Queryable,
+  conn: SqlRunner,
   views: Record<string, number>,
   options: RefreshOptions,
 ): Promise<{ added: number; refilled: string[] }> {

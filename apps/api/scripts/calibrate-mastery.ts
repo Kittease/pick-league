@@ -107,7 +107,7 @@ try {
     >`
       SELECT m.started_at >= ${cut.cutoff} AS test, pg.points IS NOT NULL AS pre,
              p.position, p.champion_id,
-             width_bucket(coalesce(pg.points, cm.points), ${tx.array([...M.bucketEdges])}::int[])::int AS bucket,
+             width_bucket(coalesce(pg.points, cm.points), ${[...M.bucketEdges]}::int[])::int AS bucket,
              count(*)::int AS games, count(*) FILTER (WHERE p.win)::int AS wins
       FROM participants p
       JOIN matches m ON m.id = p.match_id

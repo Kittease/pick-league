@@ -4,6 +4,7 @@ export {
   type Db,
   inTransaction,
   type Queryable,
+  type SqlRunner,
 } from './client.ts';
 export {
   listMigrationFiles,

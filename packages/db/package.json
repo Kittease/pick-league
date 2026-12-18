@@ -13,6 +13,6 @@
   },
   "dependencies": {
     "@pick-league/shared": "workspace:*",
-    "postgres": "3.4.9"
+    "postgres": "4.3.0"
   }
 }
