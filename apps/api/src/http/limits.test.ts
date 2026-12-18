@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { type PicksRequest, picksRequestSchema } from '@pick-league/shared';
-import { buildCacheKey, picksCacheKey, TtlCache, tierListCacheKey } from './cache.ts';
+import { answerBytes, buildCacheKey, picksCacheKey, TtlCache, tierListCacheKey } from './cache.ts';
 import { TokenBucketLimiter } from './rate-limit.ts';
 
 describe('TtlCache', () => {
@@ -17,6 +17,64 @@ describe('TtlCache', () => {
     const r = await cache.getOrCompute('d', async () => 4);
     expect(r).toEqual({ value: 4, hit: false });
     expect(await cache.getOrCompute('d', async () => 5)).toEqual({ value: 4, hit: true });
+  });
+
+  describe('byte budget', () => {
+    const budget = () =>
+      new TtlCache<string>(1000, 2000, Date.now, { maxBytes: 100, sizeOf: (s) => s.length });
+
+    test('evicts the oldest entries while over the budget', () => {
+      const cache = budget();
+      cache.set('a', 'x'.repeat(40));
+      cache.set('b', 'y'.repeat(40));
+      cache.set('c', 'z'.repeat(40));
+      expect(cache.get('a')).toBeUndefined();
+      expect(cache.get('b')).toBe('y'.repeat(40));
+      expect(cache.get('c')).toBe('z'.repeat(40));
+      expect(cache.size).toBe(2);
+      expect(cache.bytes).toBe(80);
+    });
+
+    test('replacing a key adjusts the total', () => {
+      const cache = budget();
+      cache.set('a', 'x'.repeat(40));
+      cache.set('a', 'x'.repeat(10));
+      expect(cache.bytes).toBe(10);
+      expect(cache.size).toBe(1);
+    });
+
+    test('a value larger than the whole budget is not stored and evicts nothing', () => {
+      const cache = budget();
+      cache.set('a', 'x'.repeat(40));
+      cache.set('big', 'x'.repeat(150));
+      expect(cache.get('big')).toBeUndefined();
+      expect(cache.get('a')).toBe('x'.repeat(40));
+      expect(cache.bytes).toBe(40);
+    });
+
+    test('expired entries, deleteWhere and clear() keep the total right', () => {
+      let now = 0;
+      const cache = new TtlCache<string>(1000, 2000, () => now, {
+        maxBytes: 100,
+        sizeOf: (s) => s.length,
+      });
+      cache.set('a', 'x'.repeat(30));
+      cache.set('b', 'y'.repeat(20));
+      cache.deleteWhere((k) => k === 'b');
+      expect(cache.bytes).toBe(30);
+      now = 1500;
+      expect(cache.get('a')).toBeUndefined();
+      expect(cache.bytes).toBe(0);
+      cache.set('c', 'z'.repeat(50));
+      cache.clear();
+      expect(cache.bytes).toBe(0);
+      expect(cache.size).toBe(0);
+    });
+  });
+
+  test('answerBytes: 2 bytes per character of the serialized answer', () => {
+    expect(answerBytes('abc')).toBe(6);
+    expect(answerBytes({ a: 1 })).toBe(2 * '{"a":1}'.length);
   });
 
   /** A compute the test resolves (or rejects) by hand. */

@@ -1,42 +1,77 @@
 import { experienceBucket, experienceGames } from '../engine/experience.ts';
 import { masteryBucket, masteryPoints } from '../engine/mastery.ts';
 
+/** A byte budget: entries are evicted oldest first while their sizes add up to more. */
+export interface CacheByteLimit<T> {
+  maxBytes: number;
+  sizeOf: (value: T) => number;
+}
+
 /**
- * In-memory TTL cache with a size cap (oldest entries evicted first).
+ * Size in memory of a cached answer: the HTTP caches hold serialized answers, and JavaScript
+ * strings take 2 bytes per character (any other value is counted by its JSON).
+ */
+export function answerBytes(value: unknown): number {
+  return 2 * (typeof value === 'string' ? value : (JSON.stringify(value) ?? '')).length;
+}
+
+/** A byte budget for a cache of serialized answers. */
+export const answerBudget = (maxBytes: number): CacheByteLimit<unknown> => ({
+  maxBytes,
+  sizeOf: answerBytes,
+});
+
+/**
+ * In-memory TTL cache with a size cap and an optional byte budget (oldest entries evicted
+ * first; a value larger than the whole budget is not stored).
  *
  * `getOrCompute` runs one compute per key at a time (concurrent callers share it) and only stores
  * its result if the cache was not cleared meanwhile: `clear()` starts a new generation, so a
  * response computed from the stats as they were before a refresh is never stored after it.
  */
 export class TtlCache<T> {
-  private readonly entries = new Map<string, { value: T; expiresAt: number }>();
+  private readonly entries = new Map<string, { value: T; expiresAt: number; bytes: number }>();
   private readonly pending = new Map<string, { generation: number; promise: Promise<T> }>();
   private generation = 0;
+  private totalBytes = 0;
 
   constructor(
     private readonly ttlMs: number,
     private readonly maxEntries = 2000,
     private readonly now: () => number = Date.now,
+    private readonly limits?: CacheByteLimit<T>,
   ) {}
 
   get(key: string): T | undefined {
     const e = this.entries.get(key);
     if (!e) return undefined;
     if (e.expiresAt <= this.now()) {
-      this.entries.delete(key);
+      this.remove(key);
       return undefined;
     }
     return e.value;
   }
 
   set(key: string, value: T): void {
-    this.entries.delete(key);
-    this.entries.set(key, { value, expiresAt: this.now() + this.ttlMs });
-    while (this.entries.size > this.maxEntries) {
+    const bytes = this.limits ? this.limits.sizeOf(value) : 0;
+    // Storing it would evict everything and still be over the budget.
+    if (this.limits && bytes > this.limits.maxBytes) return;
+    this.remove(key);
+    this.entries.set(key, { value, expiresAt: this.now() + this.ttlMs, bytes });
+    this.totalBytes += bytes;
+    const maxBytes = this.limits?.maxBytes ?? Number.POSITIVE_INFINITY;
+    while (this.entries.size > this.maxEntries || this.totalBytes > maxBytes) {
       const oldest = this.entries.keys().next().value;
       if (oldest === undefined) break;
-      this.entries.delete(oldest);
+      this.remove(oldest);
     }
+  }
+
+  private remove(key: string): void {
+    const e = this.entries.get(key);
+    if (!e) return;
+    this.entries.delete(key);
+    this.totalBytes -= e.bytes;
   }
 
   /**
@@ -70,7 +105,7 @@ export class TtlCache<T> {
   /** Drops the entries whose key matches (computes already running may still store theirs). */
   deleteWhere(match: (key: string) => boolean): void {
     for (const key of [...this.entries.keys()]) {
-      if (match(key)) this.entries.delete(key);
+      if (match(key)) this.remove(key);
     }
   }
 
@@ -79,10 +114,16 @@ export class TtlCache<T> {
     this.generation++;
     this.entries.clear();
     this.pending.clear();
+    this.totalBytes = 0;
   }
 
   get size(): number {
     return this.entries.size;
+  }
+
+  /** The sizes of the entries held, by the budget's `sizeOf` (0 without a budget). */
+  get bytes(): number {
+    return this.totalBytes;
   }
 }
 

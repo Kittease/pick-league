@@ -286,3 +286,56 @@ describe('request log', () => {
     );
   });
 });
+
+describe('response cache', () => {
+  /** The two queries of `/patches`, answered from memory. */
+  const patchesDb = () => {
+    let queries = 0;
+    const db = ((strings: TemplateStringsArray) => {
+      queries++;
+      if (strings.join('?').includes('FROM patches'))
+        return Promise.resolve([
+          {
+            id: '16.24',
+            ddragon_version: '16.24.1',
+            detected_at: new Date('2026-12-01T00:00:00Z'),
+          },
+        ]);
+      return Promise.resolve([{ patch: '16.24', platform: 'EUW1', n: 3 }]);
+    }) as unknown as Db;
+    return { db, queries: () => queries };
+  };
+
+  test('a repeated request is a hit: the same body, byte for byte, and the same JSON header', async () => {
+    const lines: Record<string, unknown>[] = [];
+    const { db, queries } = patchesDb();
+    const app = createApp({
+      db,
+      cache: new TtlCache(60_000),
+      limiter: null,
+      log: createLogger('info', (line) => lines.push(JSON.parse(line))),
+    });
+    const first = await app.request('/patches');
+    const second = await app.request('/patches');
+    expect([first.status, second.status]).toEqual([200, 200]);
+    // What `c.json` sends.
+    expect(first.headers.get('content-type')).toBe('application/json');
+    expect(second.headers.get('content-type')).toBe('application/json');
+    const body = await first.text();
+    expect(await second.text()).toBe(body);
+    expect(JSON.parse(body).patches[0]).toMatchObject({ patch: '16.24', matchCount: 3 });
+    expect(lines.filter((l) => l.msg === 'request').map((l) => l.cache)).toEqual(['miss', 'hit']);
+    expect(queries()).toBe(2);
+  });
+
+  test('the cache holds the serialized answer, counted in bytes', async () => {
+    const cache = new TtlCache<unknown>(60_000, 2000, Date.now, {
+      maxBytes: 1024 * 1024,
+      sizeOf: (v) => (v as string).length * 2,
+    });
+    const app = createApp({ db: patchesDb().db, cache, limiter: null, log: silentLogger });
+    const body = await (await app.request('/patches')).text();
+    expect(cache.get('patches')).toBe(body);
+    expect(cache.bytes).toBe(body.length * 2);
+  });
+});

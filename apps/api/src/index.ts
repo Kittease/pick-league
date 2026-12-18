@@ -4,7 +4,7 @@
 import { createDb, listDraftModelSets, migrate } from '@pick-league/db';
 import { loadConfig } from './config.ts';
 import { createApp } from './http/app.ts';
-import { TtlCache } from './http/cache.ts';
+import { answerBudget, TtlCache } from './http/cache.ts';
 import { TokenBucketLimiter } from './http/rate-limit.ts';
 import { createLogger } from './logger.ts';
 import { BuildPriors, dbPriorSource } from './services/build-priors.ts';
@@ -26,7 +26,13 @@ const db = createDb(config.databaseUrl, { max: 10 });
 const { applied } = await migrate(db, { log: (m) => log.info(m) });
 log.info('migrations ok', { applied: applied.length });
 
-const cache = new TtlCache<unknown>(config.cacheTtlMs);
+// Tier lists and static data are large: the byte budget, not the entry count, bounds the cache.
+const cache = new TtlCache<unknown>(
+  config.cacheTtlMs,
+  undefined,
+  undefined,
+  answerBudget(config.cacheMaxBytes),
+);
 // The build's cross-champion prior sums: loaded in the background now and after every refresh,
 // never by a request (a load reads every rune page of a patch: seconds to tens of seconds).
 const buildPriors = new BuildPriors(dbPriorSource(db), (err, patch) =>

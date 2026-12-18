@@ -8,6 +8,8 @@ export interface ApiConfig {
   logLevel: LogLevel;
   /** Response cache TTL. */
   cacheTtlMs: number;
+  /** The response cache's byte budget (`CACHE_MAX_MB`, default 128): the container has 1 GB. */
+  cacheMaxBytes: number;
   /** Token bucket per client IP; 0 disables rate limiting. */
   rateLimitPerMinute: number;
   rateLimitBurst: number;
@@ -66,6 +68,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     databaseUrl,
     logLevel: ['debug', 'info', 'warn', 'error'].includes(level) ? level : 'info',
     cacheTtlMs: int(env, 'CACHE_TTL_SECONDS', 600) * 1000,
+    cacheMaxBytes: int(env, 'CACHE_MAX_MB', 128) * 1024 * 1024,
     rateLimitPerMinute: int(env, 'RATE_LIMIT_PER_MINUTE', 120),
     rateLimitBurst: int(env, 'RATE_LIMIT_BURST', 30),
     gatewayReadsPerMinute: int(env, 'GATEWAY_READS_PER_MINUTE', 600),

@@ -41,6 +41,7 @@ import * as reco from '../services/recommendations.ts';
 import * as tiers from '../services/tierlist.ts';
 import type { StatsRefresher } from '../stats/refresh.ts';
 import {
+  answerBudget,
   buildCacheKey,
   draftCacheKey,
   picksCacheKey,
@@ -91,6 +92,8 @@ export interface AppDeps {
  * sync progress at each poll.
  */
 export const HISTORY_CACHE_TTL_MS = 60_000;
+/** The ranked history cache's byte budget (its answers are kept a minute only). */
+export const HISTORY_CACHE_MAX_BYTES = 32 * 1024 * 1024;
 
 interface BunServerLike {
   requestIP?: (req: Request) => { address: string } | null;
@@ -214,7 +217,16 @@ export function createApp(deps: AppDeps): Hono<Env> {
   });
   app.use('*', (c, next) => (c.req.method === 'POST' ? limitBody(c, next) : next()));
 
-  const historyCache = deps.historyCache ?? new TtlCache<unknown>(HISTORY_CACHE_TTL_MS);
+  const historyCache =
+    deps.historyCache ??
+    new TtlCache<unknown>(
+      HISTORY_CACHE_TTL_MS,
+      undefined,
+      undefined,
+      answerBudget(HISTORY_CACHE_MAX_BYTES),
+    );
+  // The caches hold the serialized answer: its size is known (for the byte budget), and a hit is
+  // sent as it is, without serializing it again.
   const cached = async <T>(
     c: Context<Env>,
     key: string,
@@ -222,13 +234,21 @@ export function createApp(deps: AppDeps): Hono<Env> {
     from: TtlCache<unknown> = cache,
     keep?: (value: T) => boolean,
   ) => {
+    // Set by this call's own compute (a joined or cached one never asks `keep`).
+    let kept = true;
     const { value, hit } = await from.getOrCompute(
       key,
-      compute,
-      keep as ((value: unknown) => boolean) | undefined,
+      async () => {
+        const answer = await compute();
+        kept = keep?.(answer) ?? true;
+        return JSON.stringify(answer);
+      },
+      () => kept,
     );
     c.set('cache', hit ? 'hit' : 'miss');
-    return c.json(value as T);
+    // The header `c.json` sends.
+    c.header('Content-Type', 'application/json');
+    return c.body(value as string);
   };
 
   app.get(API_ROUTES.health, async (c) => {

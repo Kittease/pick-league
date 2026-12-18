@@ -59,3 +59,13 @@ describe('GATEWAY_READS_PER_MINUTE', () => {
     expect(loadConfig(env('1200')).gatewayReadsPerMinute).toBe(1200);
   });
 });
+
+describe('CACHE_MAX_MB', () => {
+  const env = (value?: string) => ({ DATABASE_URL: 'postgres://x', CACHE_MAX_MB: value });
+
+  test('128 MB by default, in bytes', () => {
+    expect(loadConfig(env()).cacheMaxBytes).toBe(128 * 1024 * 1024);
+    expect(loadConfig(env('')).cacheMaxBytes).toBe(128 * 1024 * 1024);
+    expect(loadConfig(env('64')).cacheMaxBytes).toBe(64 * 1024 * 1024);
+  });
+});
