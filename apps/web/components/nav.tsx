@@ -19,7 +19,7 @@ export function viewOf(pathname: string): WebView {
   const path = pathname.replace(/\/+$/, '');
   if (path === VIEW_HREF.draft) return 'draft';
   if (path === VIEW_HREF.patches) return 'patches';
-  // The search and every player's page (`/history/<platform>/<riotId>`).
+  // The search and every player's page (`/history/<platform>/<gameName>/<tagLine>`).
   if (path === VIEW_HREF.history || path.startsWith(`${VIEW_HREF.history}/`)) return 'history';
   return 'tierlist';
 }

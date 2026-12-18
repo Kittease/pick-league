@@ -92,7 +92,7 @@ describe('HistorySearch', () => {
       'Fake Me#TEST',
     );
     await submit();
-    expect(went).toEqual(['/history/na1/Fake%20Me-TEST']);
+    expect(went).toEqual(['/history/NA1/Fake%20Me/TEST']);
   });
 
   test('an input that is not a Riot ID says why under the field and goes nowhere', async () => {
