@@ -113,7 +113,10 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 60s
+      # The API applies migrations before it listens: failed checks do not count during the start
+      # period and the first answered check ends it, so a normal start is healthy within seconds
+      # while a migration gets 10 minutes before the watchdog may restart the API.
+      start_period: 600s
 
   # TLS reverse proxy, the only service reachable from the internet (ports 80 + 443).
   caddy:

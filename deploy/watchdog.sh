@@ -3,6 +3,9 @@
 # Restarts a running service that is unhealthy (the API no longer answers /health) with
 # `docker compose restart`, since `up -d` leaves a running container alone; but never Postgres:
 # an unhealthy database is only reported (crash recovery and long migrations must not be cut).
+# An API still starting (migrations) is left alone for its health check's start period (10 min);
+# a longer migration needs the timer stopped (`systemctl stop pickleague-watchdog.timer`), as for
+# the worker.
 # Restarts the worker when it has not heartbeated for 5 min.
 # Runs every 2 minutes (pickleague-watchdog.timer); what it does lands in the journal.
 set -uo pipefail
