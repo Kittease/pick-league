@@ -34,7 +34,7 @@ export function historyStateOf(result: ApiResult<unknown>): HistoryState {
 
 /**
  * The ranked history page: the look-up on top in every state, under it the search screen, or
- * the player of the URL (`/history/<platform>/<gameName>-<tagLine>`).
+ * the player of the URL (`/history/<platform>/<gameName>/<tagLine>`).
  */
 export function HistoryView({
   pathname,
