@@ -157,6 +157,59 @@ describe('RiotClient', () => {
     expect(redactPuuid('nothing to hide', puuid)).toBe('nothing to hide');
   });
 
+  test('the Riot ID of an account lookup never reaches an error message or a log line', async () => {
+    const lines: string[] = [];
+    const urls: string[] = [];
+    const lookup = async (fail: 'http' | 'network') => {
+      const clock = new FakeClock();
+      const client = new RiotClient({
+        apiKey: KEY,
+        clock,
+        log: createLogger('debug', {}, (line) => lines.push(line)),
+        limiter: { marginMs: 0 },
+        fetch: async (url) => {
+          urls.push(url);
+          if (fail === 'network') throw new TypeError(`Unable to connect: ${url}`);
+          return new Response('', { status: 500 });
+        },
+      });
+      let error: unknown;
+      const done = client
+        .getAccountByRiotId('EUW1', 'Fake Name', 'EUW', PRIORITY.LOBBY)
+        .catch((e) => {
+          error = e;
+        });
+      for (let i = 0; i < 10; i++) await clock.advance(10_000);
+      await done;
+      return error as Error;
+    };
+    const http = await lookup('http');
+    const network = await lookup('network');
+    expect(http).toBeInstanceOf(RiotHttpError);
+    expect((http as RiotHttpError).status).toBe(500);
+    expect((http as RiotHttpError).path).toBe('/riot/account/v1/accounts/by-riot-id/<riot-id>');
+    expect(network).toBeInstanceOf(RiotNetworkError);
+    expect((network as RiotNetworkError).path).toContain('by-riot-id/<riot-id>');
+    // The request itself still asks for the real account.
+    expect(urls[0]).toBe(
+      'https://europe.api.riotgames.com/riot/account/v1/accounts/by-riot-id/Fake%20Name/EUW',
+    );
+    expect(lines.length).toBeGreaterThan(0);
+    for (const error of [http, network]) {
+      expect(error.message).toContain('by-riot-id/<riot-id>');
+    }
+    for (const text of [
+      http.message,
+      (http as RiotHttpError).path,
+      network.message,
+      (network as RiotNetworkError).path,
+      ...lines,
+    ]) {
+      expect(text).not.toContain('Fake');
+      expect(text).not.toContain('EUW');
+    }
+  });
+
   test('404 resolves to null', async () => {
     const { client } = setup(() => new Response('{}', { status: 404 }));
     expect(await client.getMatch('EUW1', 'EUW1_1')).toBeNull();

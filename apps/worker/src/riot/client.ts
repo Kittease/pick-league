@@ -101,6 +101,14 @@ export function redactPuuid(message: string, puuid: string): string {
   return out;
 }
 
+/**
+ * Replaces the Riot ID (`gameName/tagLine`) of an account lookup path in a message: it names a
+ * player as surely as a puuid does, and error texts reach the public status endpoint.
+ */
+export function redactRiotId(message: string): string {
+  return message.replace(/(by-riot-id\/)[^\s)]+/g, '$1<riot-id>');
+}
+
 export class RiotHttpError extends Error {
   override name = 'RiotHttpError';
   constructor(
@@ -433,7 +441,10 @@ export class RiotClient implements RiotApi {
     return res;
   }
 
-  /** `puuid`: the player the path names, redacted from every error and log line. */
+  /**
+   * `puuid`: the player the path names, redacted from every error and log line (as is the Riot
+   * ID of an account lookup).
+   */
   private async request<T>(
     platform: Platform,
     baseUrl: string,
@@ -443,7 +454,7 @@ export class RiotClient implements RiotApi {
     signal?: AbortSignal,
     puuid?: string,
   ): Promise<T | null> {
-    const redact = (message: string) => (puuid ? redactPuuid(message, puuid) : message);
+    const redact = (message: string) => redactRiotId(puuid ? redactPuuid(message, puuid) : message);
     const shownPath = redact(path);
     const limiter = this.limiterFor(baseUrl);
     const counters = this.hostCounters.get(limiter.host) as {
