@@ -1,0 +1,15 @@
+# Grafana's only data source. The dashboards refer to it by its uid.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: pickleague-prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      # The scrape interval: $__rate_interval is computed from it.
+      timeInterval: 30s
+      httpMethod: POST

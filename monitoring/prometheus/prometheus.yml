@@ -1,0 +1,26 @@
+# What Prometheus scrapes (monitoring/README.md). `api` and `worker` are the product's services,
+# reached on its network (pick-league_default); their metrics are listed in docs/monitoring.md.
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  evaluation_interval: 30s
+
+# Alert rules would go here (rule_files) with an Alertmanager; there are none: the dashboards are
+# read by a person.
+
+scrape_configs:
+  - job_name: api
+    static_configs:
+      - targets: ["api:9464"]
+
+  - job_name: worker
+    static_configs:
+      - targets: ["worker:9464"]
+
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

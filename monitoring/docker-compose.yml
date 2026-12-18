@@ -1,0 +1,98 @@
+# PickLeague monitoring: Prometheus + node exporter + Grafana, a Compose project of its own so
+# that stopping or breaking it never touches the product (monitoring/README.md).
+#   cp monitoring/.env.example monitoring/.env   # then set GRAFANA_ADMIN_PASSWORD
+#   docker compose -f monitoring/docker-compose.yml up -d
+# The product stack (the root docker-compose.yml, project `pick-league`) must be up first:
+# Prometheus joins its network to scrape the API and the worker.
+name: pick-league-monitoring
+
+# Same rotation as the product: 3 files of 10 MB per container.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+# The whole stack stays under 800 MB (400 + 64 + 300 = 764 MB): the host has 11.6 GB, no swap,
+# and the product's containers may take 8.8 GB of it.
+services:
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 400m
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # Whichever comes first: the disk is shared with a database that grows.
+      - --storage.tsdb.retention.time=180d
+      - --storage.tsdb.retention.size=3GB
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    # `product` reaches api:9464 and worker:9464, which the product only exposes on its own
+    # network. No published port: only Grafana reads Prometheus.
+    networks:
+      - default
+      - product
+
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 64m
+    pid: host
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/rootfs
+      # Docker's and containerd's own mounts would list every container's layers.
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|run|sys|var/lib/docker/.+|var/lib/containerd/.+|snap/.+)($|/)
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro,rslave
+    # Only on the monitoring network, no published port: Prometheus is its only reader.
+    networks:
+      - default
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 300m
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # Read at Grafana's first start only (it then lives in the grafana-data volume); there is
+      # no default: the stack refuses to start without it.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in monitoring/.env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      # No call home: no usage reports, update checks or news feed.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      # The address people open Grafana at (links it builds); the SSH tunnel's by default.
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3001/}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      # Loopback only: Docker-published ports bypass ufw. Reach it through an SSH tunnel.
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    networks:
+      - default
+
+networks:
+  default: {}
+  product:
+    name: pick-league_default
+    external: true
+
+volumes:
+  prometheus-data:
+  grafana-data:

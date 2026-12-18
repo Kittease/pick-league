@@ -1,0 +1,15 @@
+# The dashboards are the JSON files of monitoring/grafana/dashboards, read-only in Grafana:
+# change a file and Grafana reloads it within a minute.
+apiVersion: 1
+
+providers:
+  - name: pickleague
+    folder: PickLeague
+    folderUid: pickleague
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /etc/grafana/dashboards
+      foldersFromFilesStructure: false
