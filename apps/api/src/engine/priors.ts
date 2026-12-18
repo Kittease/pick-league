@@ -18,13 +18,7 @@ import { shrink } from './math.ts';
  * (`<row>:<shard id>`, row 0–2, vs every page) and `spells` (the pair as stored, vs every game).
  */
 export type PriorSlot =
-  | 'keystone'
-  | 'minor'
-  | 'secondaryTree'
-  | 'secondaryPage'
-  | 'secondaryRune'
-  | 'shard'
-  | 'spells';
+  'keystone' | 'minor' | 'secondaryTree' | 'secondaryPage' | 'secondaryRune' | 'shard' | 'spells';
 
 /** One patch's sums for a choice: Σ games × (its win rate − its group's), and Σ games. */
 export interface PriorSum {

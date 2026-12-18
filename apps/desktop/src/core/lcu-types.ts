@@ -36,11 +36,7 @@ export interface LcuChampSelectAction {
 }
 
 export type LcuChampSelectPhase =
-  | 'PLANNING'
-  | 'BAN_PICK'
-  | 'FINALIZATION'
-  | 'GAME_STARTING'
-  | string;
+  'PLANNING' | 'BAN_PICK' | 'FINALIZATION' | 'GAME_STARTING' | string;
 
 export interface LcuChampSelectSession {
   gameId: number;

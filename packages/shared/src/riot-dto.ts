@@ -342,10 +342,7 @@ export interface OtherTimelineEventDto extends EventBase {
 }
 
 export type KnownTimelineEventDto =
-  | ItemPurchasedEventDto
-  | ItemSoldEventDto
-  | ItemUndoEventDto
-  | SkillLevelUpEventDto;
+  ItemPurchasedEventDto | ItemSoldEventDto | ItemUndoEventDto | SkillLevelUpEventDto;
 
 export type TimelineEventDto = KnownTimelineEventDto | OtherTimelineEventDto;
 

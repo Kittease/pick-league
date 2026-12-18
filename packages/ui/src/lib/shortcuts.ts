@@ -61,11 +61,7 @@ export type SearchFocus = 'none' | 'empty' | 'filled';
 export type TierListLayer = 'list' | 'details' | 'build';
 
 export type EscapeAction =
-  | 'clear-search'
-  | 'blur-search'
-  | 'close-build'
-  | 'close-details'
-  | 'show-tier-list';
+  'clear-search' | 'blur-search' | 'close-build' | 'close-details' | 'show-tier-list';
 
 /**
  * What Escape does, one step per press: in the search field it clears the text, then leaves the

@@ -238,12 +238,7 @@ export interface SweptRankInput {
 
 /** Outcome of a check of an outside Master (`recordOutsideMasterCheck`). */
 export type OutsideMasterCheck =
-  | 'unchanged'
-  | 'played'
-  | 'first'
-  | 'first-listing'
-  | 'left'
-  | 'gone';
+  'unchanged' | 'played' | 'first' | 'first-listing' | 'left' | 'gone';
 
 /** The outside Masters of a platform (`outsideMasterStats`). */
 export interface OutsideMasterStats {

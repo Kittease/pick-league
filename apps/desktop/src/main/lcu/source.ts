@@ -2,8 +2,7 @@ import type { LcuChampSelectSession, LcuGameflowPhase } from '../../core/lcu-typ
 import type { LcuApi } from './api.ts';
 
 export type LcuConnectionStatus =
-  | { state: 'searching'; message: string }
-  | { state: 'connected'; api: LcuApi };
+  { state: 'searching'; message: string } | { state: 'connected'; api: LcuApi };
 
 export interface LcuListener {
   onStatus(status: LcuConnectionStatus): void;

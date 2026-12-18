@@ -64,11 +64,7 @@ export interface StatsItemWpaStep {
 }
 
 export type StatsRefreshStep =
-  | StatsViewStep
-  | StatsIncrementalStep
-  | StatsAggregateStep
-  | StatsPowerStep
-  | StatsItemWpaStep;
+  StatsViewStep | StatsIncrementalStep | StatsAggregateStep | StatsPowerStep | StatsItemWpaStep;
 
 /**
  * The tables `pl_stats_fill` adds the new matches to, in the order it reports them:

@@ -1316,13 +1316,7 @@ export interface PatchNoteChange {
 
 /** Overall verdict of a champion or an item. */
 export type PatchNoteVerdict =
-  | 'buff'
-  | 'nerf'
-  | 'mixed'
-  | 'adjusted'
-  | 'reworked'
-  | 'new'
-  | 'removed';
+  'buff' | 'nerf' | 'mixed' | 'adjusted' | 'reworked' | 'new' | 'removed';
 
 export interface PatchNoteVerdictSummary {
   verdict: PatchNoteVerdict;

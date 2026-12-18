@@ -40,9 +40,7 @@ export function parseHistoryPath(
 
 /** What a pathname under `/history` asks for: the search, a player, or a URL naming no one. */
 export type HistoryTarget =
-  | { kind: 'search' }
-  | { kind: 'player'; player: HistoryPlayer }
-  | { kind: 'invalid' };
+  { kind: 'search' } | { kind: 'player'; player: HistoryPlayer } | { kind: 'invalid' };
 
 /** `pathname` as the address bar has it: its segments are still URL-encoded. */
 export function historyTargetOf(pathname: string): HistoryTarget {

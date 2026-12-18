@@ -2,8 +2,7 @@
 
 /** Result of a one-off API call (errors are plain data, never thrown across the boundary). */
 export type ApiResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; code: string | null; message: string };
+  { ok: true; data: T } | { ok: false; code: string | null; message: string };
 
 export type Loadable<T> =
   | { status: 'idle' }

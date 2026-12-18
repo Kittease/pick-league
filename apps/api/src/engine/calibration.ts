@@ -22,12 +22,7 @@ import { DUO_ROLES, LANE_ROLES } from './config.ts';
 
 /** Component kinds of the picks score that can be rebuilt from picks alone. */
 export type CalibrationKind =
-  | 'base'
-  | 'lane'
-  | 'laneSecondary'
-  | 'otherEnemy'
-  | 'duo'
-  | 'otherAlly';
+  'base' | 'lane' | 'laneSecondary' | 'otherEnemy' | 'duo' | 'otherAlly';
 
 export const CALIBRATION_KINDS: readonly CalibrationKind[] = [
   'base',
