@@ -118,3 +118,47 @@ worker started (they restart at 0 with it).
 
 The worker's heartbeat and a rejected Riot key come from the API (`worker_status`, above): the
 worker's own progress does not hold them.
+
+## The dashboard stack (`monitoring/`)
+
+Prometheus, node exporter (the host) and Grafana run as a second Compose project,
+`pick-league-monitoring`, apart from the product: stopping or breaking it never touches the
+product, and the product's watchdog does not look at it. Commands, upgrades and the optional
+exposure through Caddy: [monitoring/README.md](../monitoring/README.md).
+
+- **Start**: with the product running, `cp monitoring/.env.example monitoring/.env`, set
+  `GRAFANA_ADMIN_PASSWORD` (`openssl rand -base64 24`; without it the stack refuses to start),
+  then `sudo docker compose -f monitoring/docker-compose.yml up -d`. Prometheus joins the
+  product's network (`pick-league_default`) to scrape `api:9464` and `worker:9464` every 30 s.
+- **Reach**: Grafana is published on `127.0.0.1:3001` only; from a computer,
+  `ssh -L 3001:127.0.0.1:3001 <server>` then `http://localhost:3001` (user `admin`). Prometheus
+  and node exporter publish nothing. Grafana makes no call home (no usage report, update check
+  or news feed), has no sign-up and no anonymous access.
+- **Stop**: `sudo docker compose -f monitoring/docker-compose.yml down` (data kept); add `-v` to
+  remove the data as well.
+- **Memory**: `mem_limit` Prometheus 400 MB, node exporter 64 MB, Grafana 300 MB: 764 MB in all,
+  besides the product's 8.8 GB on a host of 11.6 GB without swap.
+- **Disk**: Prometheus keeps 180 days or 3 GB, whichever comes first (plus a write-ahead log of a
+  few hours); Grafana's database is a few tens of MB. Both are Docker volumes on the disk the
+  product's database uses.
+- **Dashboards** (folder "PickLeague", files in `monitoring/grafana/dashboards`, read-only in
+  Grafana, UTC):
+  - *Usage* (7 days): am I the only user? Distinct desktop and web visitors today and per day
+    (the day's maximum of the gauges: `max_over_time(…[1d])`, a lower bound on a day the API
+    restarted), Riot accounts seen today, registered and active players, page views per day,
+    requests by client and route, desktop versions, countries, registered players by tier and
+    platform, cache hit ratio, 429 answers, p50/p95 time to answer.
+  - *Crawler* (24 hours, `platform` filter): is the collection healthy? Time since each
+    platform's heartbeat, a rejected key (platform paused), latest patch live, patches collected,
+    the stats refresh (running, duration, time since the last one) and the draft model's last
+    fit, scrape status, matches stored / players listed / matches given up per hour, the share of
+    listings skipped, queues, matches stored, tracked players by group against the whole Master
+    tier, Diamond target against tracked, Riot requests and errors by host, API and worker memory
+    and uptime.
+  - *Host* (24 hours): is the VPS short of something? Memory available (red under 1 GB) and used,
+    disk free on `/` (red under 10 GB) and used, CPU by mode, load, uptime, and Prometheus's
+    storage size. Network traffic is not shown: node exporter runs in its own network namespace
+    (it publishes no port and is not on the host's network), where it only sees its own
+    interface.
+- **Metric names are an interface**: a renamed metric or label empties its panels without an
+  error. Check the dashboards' queries against the tables above when either changes.

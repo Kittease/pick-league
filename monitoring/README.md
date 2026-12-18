@@ -1,0 +1,106 @@
+# PickLeague monitoring
+
+Prometheus, node exporter and Grafana, as a Compose project of its own (`pick-league-monitoring`):
+starting, stopping or breaking it never touches the product. What the dashboards show and the
+metrics behind them: [docs/monitoring.md](../docs/monitoring.md).
+
+| Service | Image | Memory limit | Published |
+|---|---|---|---|
+| `prometheus` | `prom/prometheus:v3.17.0` | 400 MB | no (joins the product's network to scrape `api:9464` and `worker:9464`) |
+| `node-exporter` | `prom/node-exporter:v1.13.1` | 64 MB | no (reads the host's `/proc`, `/sys` and `/`, read-only) |
+| `grafana` | `grafana/grafana:13.4.0` (OSS) | 300 MB | `127.0.0.1:3001` only |
+
+764 MB in all. Every 30 s Prometheus scrapes the API, the worker, node exporter and itself.
+
+## Start
+
+The product stack must be running first (`docker compose up -d` at the root), with its metrics
+on: `METRICS_PORT` is 9464 by default in Docker. Prometheus joins its network,
+`pick-league_default`, and does not start without it.
+
+```sh
+cp monitoring/.env.example monitoring/.env
+openssl rand -base64 24        # put it in monitoring/.env as GRAFANA_ADMIN_PASSWORD
+sudo docker compose -f monitoring/docker-compose.yml up -d
+```
+
+Without `GRAFANA_ADMIN_PASSWORD` the stack refuses to start. Grafana reads it at its first start
+only, when it creates its database; to change it later:
+`sudo docker compose -f monitoring/docker-compose.yml exec grafana grafana cli admin reset-admin-password '<new>'`.
+
+Check that every target is scraped (`"health":"up"` four times):
+
+```sh
+sudo docker compose -f monitoring/docker-compose.yml ps
+sudo docker compose -f monitoring/docker-compose.yml exec prometheus \
+  wget -qO- http://localhost:9090/api/v1/targets | grep -o '"health":"[a-z]*"'
+```
+
+## Reach Grafana
+
+Grafana listens on `127.0.0.1:3001` of the server only (`GRAFANA_PORT`). From your computer:
+
+```sh
+ssh -L 3001:127.0.0.1:3001 <user>@<server>
+```
+
+then open `http://localhost:3001` and sign in as `admin`. The dashboards are in the folder
+"PickLeague": Usage, Crawler, Host. They are files (`grafana/dashboards/*.json`), read-only in
+Grafana: change a file and Grafana reloads it within a minute (save a changed copy from the UI
+with "Save as" to experiment, then copy its JSON back into the file).
+
+## Stop, remove, upgrade
+
+- Stop (the data stays): `sudo docker compose -f monitoring/docker-compose.yml down`.
+- Remove with its data: `sudo docker compose -f monitoring/docker-compose.yml down -v`.
+- Upgrade an image: change its tag in `docker-compose.yml` (an exact version, never `latest`),
+  then `sudo docker compose -f monitoring/docker-compose.yml up -d`. The dashboards and the data
+  source are provisioned from files: nothing to migrate.
+- While Prometheus runs it holds an endpoint on `pick-league_default`: a `docker compose down` of
+  the product then warns that it cannot remove that network. Harmless (the next `up` reuses it);
+  stop the monitoring first to avoid it. Deploys (`docker compose up -d --build`) are not affected.
+
+## Where the data lives
+
+- `pick-league-monitoring_prometheus-data`: the metrics, kept 180 days or 3 GB, whichever comes
+  first (`--storage.tsdb.retention.*`), plus a write-ahead log of the last few hours. At a 30 s
+  scrape of a few hundred series the size cap is not expected to be reached.
+- `pick-league-monitoring_grafana-data`: Grafana's own database (users, preferences), a few tens
+  of MB.
+
+Both are Docker volumes on the host's disk, which the product's database shares.
+
+## Optional: Grafana on the internet through Caddy
+
+Not set up: the default is the SSH tunnel. To open Grafana on its own HTTPS port, the trade-off is
+a login page on the internet (Grafana locks a user out for a few minutes after repeated failed
+logins, but the password is the only defence: keep it long and random). The steps:
+
+1. In `monitoring/docker-compose.override.yml` (git-ignored), put Grafana on the product's network
+   as well, and set `GRAFANA_ROOT_URL=https://<PUBLIC_HOST>:3443/` in `monitoring/.env`:
+   ```yaml
+   services:
+     grafana:
+       networks: [default, product]
+   ```
+   and add `-f monitoring/docker-compose.override.yml` after the first `-f` in every command above.
+2. In the root `docker-compose.override.yml` (git-ignored), publish `3443:3443` on `caddy`, and
+   add a second site block to `deploy/Caddyfile` (the certificate of `PUBLIC_HOST` serves it):
+   ```
+   {$PUBLIC_HOST}:3443 {
+   	tls {
+   		issuer acme {
+   			profile shortlived
+   		}
+   	}
+   	reverse_proxy grafana:3000
+   }
+   ```
+3. `ufw allow 3443/tcp` is not needed (Docker-published ports bypass ufw), which is exactly why
+   this is a decision: once published, the port is open to everyone.
+
+## Alerts
+
+There are none: the dashboards are read by a person. Alert rules would go in a `rule_files`
+entry of `prometheus/prometheus.yml` with an Alertmanager service, or in Grafana's alerting with a
+contact point; both need a way to reach someone (mail, chat), which this stack does not have.

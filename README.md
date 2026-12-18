@@ -134,6 +134,14 @@ Worker settings (in `.env`, applied with `docker compose up -d worker`):
 - **Metrics**: `api` and `worker` serve aggregate counts at `GET /metrics` on port 9464, inside the
   Docker network only ([docs/monitoring.md](docs/monitoring.md)); `METRICS_PORT=` in `.env` turns them off.
 
+### Monitoring
+
+Prometheus and Grafana, with dashboards for usage, the crawler and the host, run as a separate
+Compose project in `monitoring/` (764 MB of memory at most; Grafana on `127.0.0.1:3001`, reached
+through an SSH tunnel): `cp monitoring/.env.example monitoring/.env`, set its password, then
+`docker compose -f monitoring/docker-compose.yml up -d` once the product runs. See
+[monitoring/README.md](monitoring/README.md) and [docs/monitoring.md](docs/monitoring.md).
+
 ## Web app (Vercel)
 
 Vercel project with root directory `apps/web`, framework Next.js, install command
