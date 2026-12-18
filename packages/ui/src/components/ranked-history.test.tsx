@@ -565,3 +565,40 @@ test("another player's game just played is not shown", async () => {
   expect(placeholder() === null).toBe(true);
   expect(document.querySelector('[role="status"]') === null).toBe(true);
 });
+
+/** A host where anyone looks a player up (the web): reads only, no registration. */
+function visitorView(data: PickLeagueData) {
+  const { registerRankedHistory: _, ...reads } = data;
+  return (
+    <PickLeagueDataProvider value={reads}>
+      <RankedHistoryPage player={PLAYER} lookup={null} dataKey="k" pollMs={POLL_MS} own={false} />
+    </PickLeagueDataProvider>
+  );
+}
+
+test("someone else's history polls a sync by itself and never says 'your'", async () => {
+  const { host, data } = liveData();
+  host.registered = true;
+  host.sync = { state: 'first_page', games: 0, seasonGames: 70 };
+  render(visitorView(data));
+  await page().findByRole('progressbar', { name: 'Fetching the ranked games…' });
+  expect(document.body.textContent).not.toMatch(/\byour\b/i);
+
+  host.games = [game(1)];
+  host.sync = DONE;
+  const games = await page().findByRole('list', { name: 'Games' });
+  await waitFor(() => expect(games.children).toHaveLength(1));
+  expect(host.calls.register).toBe(0);
+});
+
+test("someone else's empty history and unknown Riot ID speak of the player", async () => {
+  const { host, data } = liveData();
+  const { unmount } = render(visitorView(data));
+  await page().findByText('This player does not use PickLeague.');
+  unmount();
+
+  host.registered = true;
+  render(visitorView(data));
+  await page().findByText('Ranked games appear here after the next game.');
+  expect(document.body.textContent).not.toMatch(/\byour\b|\byou\b/i);
+});

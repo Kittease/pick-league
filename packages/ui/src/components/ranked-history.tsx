@@ -257,6 +257,7 @@ export function RankedHistoryPage({
   pendingGame = null,
   pendingPollMs = PENDING_GAME_POLL_MS,
   pendingMaxMs = PENDING_GAME_POLL_MAX_MS,
+  own = true,
 }: {
   /** The account whose history is shown; null while none is known. */
   player: HistoryPlayer | null;
@@ -276,6 +277,11 @@ export function RankedHistoryPage({
   /** How often, and how long, the pending game is looked for (tests shorten them). */
   pendingPollMs?: number;
   pendingMaxMs?: number;
+  /**
+   * The history is the viewer's own (the desktop's account). False where anyone may look a player
+   * up (the web): the texts then speak of the player, not of "your" games.
+   */
+  own?: boolean;
 }) {
   const api = usePickLeagueData();
   const [queue, setQueue] = useState<HistoryQueue>('420');
@@ -322,6 +328,7 @@ export function RankedHistoryPage({
           dataKey={readsKey}
           fetching={fetching}
           onSync={setSync}
+          own={own}
         />
         <section aria-label="Match History" className="flex min-w-0 flex-1 flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -352,6 +359,7 @@ export function RankedHistoryPage({
             fetching={fetching}
             onSync={setSync}
             pollMs={pollMs}
+            own={own}
           />
         </section>
       </div>
@@ -428,6 +436,7 @@ function RankColumn({
   dataKey,
   fetching,
   onSync,
+  own,
 }: {
   api: PickLeagueData;
   player: HistoryPlayer;
@@ -435,6 +444,7 @@ function RankColumn({
   /** A registration or a sync is under way: no rank yet means one may still come. */
   fetching: boolean;
   onSync: (sync: HistorySync) => void;
+  own: boolean;
 }) {
   const getRanks = api.getRankedHistoryRanks;
   const { result } = useApiCall(
@@ -462,6 +472,7 @@ function RankColumn({
           queueId={queueId}
           ranks={queues?.find((q) => q.queueId === queueId) ?? null}
           loading={result.status === 'loading' || result.status === 'idle' || fetching}
+          own={own}
         />
       ))}
     </aside>
@@ -472,10 +483,12 @@ function RankCard({
   queueId,
   ranks,
   loading,
+  own,
 }: {
   queueId: number;
   ranks: HistoryQueueRanks | null;
   loading: boolean;
+  own: boolean;
 }) {
   const name = HISTORY_QUEUE_NAME[queueId] ?? `Queue ${queueId}`;
   const current = ranks?.current ?? null;
@@ -526,7 +539,9 @@ function RankCard({
           <LpChart queueName={name} series={ranks.series} />
         ) : (
           !loading && (
-            <p className="text-xs text-muted-foreground">The LP graph fills in as you play.</p>
+            <p className="text-xs text-muted-foreground">
+              {own ? 'The LP graph fills in as you play.' : 'The LP graph fills in with new games.'}
+            </p>
           )
         )}
       </CollapsibleContent>
@@ -828,7 +843,8 @@ function useHistoryPages(
 }
 
 /** Why there is no history to show for a Riot ID the server does not know. */
-function unregisteredText(registration: Registration): string {
+function unregisteredText(registration: Registration, own: boolean): string {
+  if (!own) return 'This player does not use PickLeague.';
   switch (registration) {
     case 'refused':
       return 'Too many new accounts were registered from this network today. Try again tomorrow.';
@@ -853,6 +869,7 @@ function GameList({
   fetching,
   onSync,
   pollMs,
+  own,
 }: {
   api: PickLeagueData;
   player: HistoryPlayer;
@@ -867,6 +884,7 @@ function GameList({
   fetching: boolean;
   onSync: (sync: HistorySync) => void;
   pollMs: number;
+  own: boolean;
 }) {
   const { pages, more, retry } = useHistoryPages(
     api,
@@ -888,6 +906,8 @@ function GameList({
     return () => observer.disconnect();
   }, [more]);
 
+  const fetchingText = own ? 'Fetching your ranked games…' : 'Fetching the ranked games…';
+
   // Until the list holds the game just played; replaced in place by its card when it does.
   const placeholder =
     pending &&
@@ -899,10 +919,10 @@ function GameList({
   if (pages.games.length === 0 && !placeholder) {
     if (pages.status === 'error' && pages.code === 'NOT_FOUND') {
       // Not registered (yet): a state of its own, not a failure.
-      if (fetching) return <Fetching label="Fetching your ranked games…" />;
+      if (fetching) return <Fetching label={fetchingText} />;
       return (
         <p className="border border-border bg-card p-6 text-center text-sm text-muted-foreground">
-          {unregisteredText(registration)}
+          {unregisteredText(registration, own)}
         </p>
       );
     }
@@ -919,11 +939,13 @@ function GameList({
     }
     if (pages.status === 'ok') {
       if (fetching || pages.sync?.state === 'season') {
-        return <Fetching label="Fetching your ranked games…" />;
+        return <Fetching label={fetchingText} />;
       }
       return (
         <p className="border border-border bg-card p-6 text-center text-sm text-muted-foreground">
-          Your ranked games appear here after your next game.
+          {own
+            ? 'Your ranked games appear here after your next game.'
+            : 'Ranked games appear here after the next game.'}
         </p>
       );
     }
