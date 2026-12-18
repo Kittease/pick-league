@@ -33,7 +33,7 @@ export interface GatewayRoute {
 const GET_ROUTES: Record<string, number> = {
   [API_ROUTES.health]: REVALIDATE.health,
   [API_ROUTES.patches]: REVALIDATE.patches,
-  [API_ROUTES.statsStatus]: REVALIDATE.statsStatus,
+  [API_ROUTES.statsStatus]: REVALIDATE.statsStatusPolled,
   [TIER_LIST_ROUTE]: REVALIDATE.tierList,
   [TIER_LIST_CHAMPION_ROUTE]: REVALIDATE.tierListChampion,
   [PATCH_CHANGES_INDEX_ROUTE]: REVALIDATE.patchNotes,

@@ -6,6 +6,11 @@
 export const REVALIDATE = {
   health: 60,
   statsStatus: 60,
+  /**
+   * The stats status at the gateway (CDN only): the desktop polls it every 2 s while a refresh
+   * runs, to fetch again when it ends.
+   */
+  statsStatusPolled: 5,
   patches: 3600,
   static: 6 * 3600,
   tierList: 600,

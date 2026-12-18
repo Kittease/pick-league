@@ -115,6 +115,14 @@ describe('gatewayAnswer', () => {
     );
   });
 
+  test('keeps the stats status 5 s, for the desktop polling it during a refresh', () => {
+    const status = gatewayRoute('GET', seg('stats/status'), '');
+    expect(status?.maxAge).toBe(5);
+    if (!status) throw new Error('stats status route not allowed');
+    const a = gatewayAnswer(status, { status: 200, retryAfter: null, text: '{"running":false}' });
+    expect(a.headers['Cache-Control']).toContain('s-maxage=5');
+  });
+
   test('never caches POSTs or errors, and keeps Retry-After', () => {
     expect(gatewayAnswer(post, { status: 200, retryAfter: null, text: '{}' }).headers).toEqual({
       'Content-Type': 'application/json; charset=utf-8',
