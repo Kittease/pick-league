@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'bun:test';
 import { Sheet } from '@pick-league/ui/components/ui/sheet';
 import { page, runAgent } from '@pick-league/ui/test/dom';
-import { act, render } from '@testing-library/react';
+import { act, render, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createAgent } from '@ui-sdk/react/agent';
 import { useEffect, useState } from 'react';
@@ -153,6 +153,15 @@ test('sharing mastery, changing the API and restarting wait for the person', asy
   }
   expect(bridge.settings).toEqual([{ masteryPicks: false }]);
   expect(bridge.installs).toBe(1);
+});
+
+test("the settings end with Riot's legal notice, as plain text", async () => {
+  await openSettings();
+  const dialog = within(page().getByRole('dialog', { name: 'Settings' }));
+  const notice = dialog.getByText(/isn't endorsed by Riot Games/);
+  expect(notice.closest('a, button, input, [role="button"]')).toBeNull();
+  expect(notice.hasAttribute('tabindex')).toBe(false);
+  expect(dialog.getByText('Legal')).toBeTruthy();
 });
 
 test('a new API address is saved only with the person, and a bad one shows an error', async () => {

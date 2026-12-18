@@ -1,4 +1,4 @@
-import { EXPERIENCE_WINDOW_DAYS, POSITIONS, type Position } from '@pick-league/shared';
+import { EXPERIENCE_WINDOW_DAYS, POSITIONS, type Position, RIOT_NOTICE } from '@pick-league/shared';
 import {
   SegmentedControl,
   SegmentedControlItem,
@@ -216,7 +216,7 @@ export function SettingsContent({ state }: { state: AppState }) {
         </Field>
 
         {appUpdate && (
-          <div className="flex items-start justify-between gap-6 py-4">
+          <div className="flex items-start justify-between gap-6 border-b border-border py-4">
             <div className="flex flex-col gap-1">
               <p className="text-xs font-semibold tracking-wide uppercase">
                 Version <span className="num">{appUpdate.currentVersion}</span>
@@ -249,6 +249,13 @@ export function SettingsContent({ state }: { state: AppState }) {
             )}
           </div>
         )}
+
+        {/* Riot requires it in every product built on their data; here it takes no room on the
+            app's own screens. */}
+        <div className="flex flex-col gap-1 py-4">
+          <p className="text-xs font-semibold tracking-wide uppercase">Legal</p>
+          <p className="text-xs text-muted-foreground">{RIOT_NOTICE}</p>
+        </div>
       </div>
     </SheetContent>
   );

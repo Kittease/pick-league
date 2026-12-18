@@ -101,6 +101,18 @@ async function endGame() {
   await update({ ...fakeState({ lastAccount: PLAYER }), lastGame: LAST_GAME });
 }
 
+test("Riot's legal notice is only in the settings, never on the main screen", async () => {
+  const user = userEvent.setup();
+  state = fakeState();
+  render(<App />);
+  await act(() => new Promise((r) => setTimeout(r, 0)));
+  expect(selected()).toBe('Tier list');
+  expect(page().queryByText(/isn't endorsed by Riot Games/)).toBeNull();
+  await user.click(page().getByRole('button', { name: 'Settings' }));
+  const settings = within(await page().findByRole('dialog', { name: 'Settings' }));
+  expect(settings.getByText(/isn't endorsed by Riot Games/)).toBeTruthy();
+});
+
 test('in game the champion select view has no tabs: the board, then the build', async () => {
   const select = await renderApp({ ...fakeState(), champSelect: view, inGame: true, lobby: {} });
   expect(select.queryAllByRole('tab')).toHaveLength(0);
