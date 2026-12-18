@@ -8,15 +8,14 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 
-const cell = (id: number, impact: number, share = 0.5) => ({
+const cell = (id: number, delta: number, share = 0.5) => ({
   id,
   games: 1000,
   share,
-  winRate: 0.5 + impact,
-  delta: impact,
-  impact,
+  winRate: 0.5 + delta,
+  delta,
   confidence: 0.8,
-  reasons: [{ kind: 'base' as const, label: `Base record of ${id}`, delta: impact, games: 1000 }],
+  reasons: [{ kind: 'base' as const, label: `Base record of ${id}`, delta, games: 1000 }],
 });
 
 const RUNES: RunesRecommendation = {
@@ -64,7 +63,7 @@ function Page({ onChange }: { onChange?: (d: RuneDraft) => void }) {
   );
 }
 
-test('tint follows the impact: none at 0.0, green above, red below, full from 2 points', () => {
+test('tint follows the delta: none at 0.0, green above, red below, full from 2 points', () => {
   expect(heatStyle(undefined)).toBeUndefined();
   expect(heatStyle(cell(1, 0.0004))).toBeUndefined();
   expect(heatStyle(cell(1, 0.01))?.backgroundColor).toContain('--up) 29%');
@@ -124,13 +123,12 @@ test('choosing cells edits the page with the client rules', async () => {
   ).toBe('true');
 });
 
-const spell = (spellIds: [number, number], impact: number, share: number): SpellOption => ({
+const spell = (spellIds: [number, number], delta: number, share: number): SpellOption => ({
   spellIds,
   games: 1000,
   share,
   winRate: 0.5,
-  delta: impact,
-  impact,
+  delta,
   confidence: 0.8,
   reasons: [],
 });
@@ -174,7 +172,7 @@ test('a spell pair shows its base value only: no context chip, whatever the API 
   };
   render(
     <SpellOptionList
-      options={[{ ...spell([4, 3], 0.004, 0.2), impact: 0.017, reasons: [vsThresh] }]}
+      options={[{ ...spell([4, 3], 0.004, 0.2), reasons: [vsThresh] }]}
       selected={[4, 14]}
       recommended={[4, 14]}
       onSelect={() => {}}
@@ -184,12 +182,6 @@ test('a spell pair shows its base value only: no context chip, whatever the API 
   expect(screen.queryByText(/than usual/)).toBeNull();
   const group = screen.getByRole('radiogroup', { name: 'Summoner spells' });
   expect(within(group).getByText(/\+0\.4/)).toBeTruthy();
-  expect(within(group).queryByText(/\+1\.7/)).toBeNull();
-});
-
-test('a rune cell shows and is tinted by its base value, not a context-adjusted impact', () => {
-  const shifted = { ...cell(1, 0.002), impact: 0.02 };
-  expect(heatStyle(shifted)?.backgroundColor).toContain('--up) 12%');
 });
 
 const against = (

@@ -31,9 +31,9 @@ const SORT_LABEL: Record<ItemSort, string> = {
   popularity: 'Popularity',
 };
 
-/** The build stage a row describes (`usualStage`: API responses before 2026-12-11). */
+/** The build stage a row describes. */
 export function stageOf(option: ItemOption): number | null {
-  return option.stage ?? option.usualStage ?? null;
+  return option.stage ?? null;
 }
 
 /**
@@ -251,7 +251,7 @@ export function StarterList({
                 </span>
               }
             >
-              <DeltaText delta={s.impact} className="text-right text-xs font-semibold" />
+              <DeltaText delta={s.delta} className="text-right text-xs font-semibold" />
               <span className="num text-right text-[11px]">{percent(s.share, 0)}</span>
               <span className="num text-right text-[11px] text-muted-foreground">
                 {percent(s.winRate, 0)}

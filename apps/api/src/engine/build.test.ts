@@ -247,7 +247,7 @@ describe('recommendBuild', () => {
       const b = recommendBuild(req(LEONA), data());
       expect(b?.items.starters.map((s) => s.itemIds)).toEqual([[2003, 2003, 3865]]);
       // Mean slot 1.4 → item 1, 1.6 → item 2, 3 → item 3, then 3.8 / 4.2 / 4 → item 4 by games.
-      expect(b?.items.legendary.map((x) => [x.itemId, x.usualStage])).toEqual([
+      expect(b?.items.legendary.map((x) => [x.itemId, x.stage])).toEqual([
         [3190, 0],
         [3050, 1],
         [3109, 2],
@@ -256,12 +256,12 @@ describe('recommendBuild', () => {
         [3011, 3],
       ]);
       // Boots: completed items before them, rounded; the most bought first.
-      expect(b?.items.boots.map((x) => [x.itemId, x.usualStage])).toEqual([
+      expect(b?.items.boots.map((x) => [x.itemId, x.stage])).toEqual([
         [3047, 1],
         [3111, 1],
       ]);
       for (const option of [...(b?.items.legendary ?? []), ...(b?.items.boots ?? [])]) {
-        expect(option).toMatchObject({ impact: 0, delta: 0 });
+        expect(option.delta).toBe(0);
         expect(option.flag).toBeUndefined();
         expect(option.stageShare).toBeUndefined();
         expect(option.adaptations).toBeUndefined();
@@ -301,10 +301,7 @@ describe('recommendBuild', () => {
       // 51.25 % vs 50 % over 800 games, 45 % over 200.
       expect(starters[0]?.delta).toBeCloseTo((0.0125 * 800) / 1800, 4);
       expect(starters[1]?.delta).toBeCloseTo((-0.05 * 200) / 1200, 4);
-      for (const s of starters) {
-        expect(s.impact).toBe(s.delta);
-        expect(s.reasons.map((r) => r.kind)).toEqual(['base']);
-      }
+      for (const s of starters) expect(s.reasons.map((r) => r.kind)).toEqual(['base']);
     });
 
     test('flags where the win probability added is clear, slot by slot', () => {
@@ -341,11 +338,10 @@ describe('recommendBuild', () => {
       });
       expect(locket).toMatchObject({
         stage: 0,
-        usualStage: 0,
         stageShare: 0.6,
         stagePurchases: 6000,
       });
-      expect(locket?.impact).toBeCloseTo(t, 4);
+      expect(locket?.delta).toBeCloseTo(t, 4);
       expect(locket?.reasons[0]).toMatchObject({ kind: 'base', games: 6000 });
       expect(locket?.reasons[0]?.label).toMatch(
         /^Underrated as item 1: players who bought it then won 2\.4 points more often than their gold and experience at that moment predicted \(± 0\.\d points, 6,000 purchases\)$/,
@@ -353,18 +349,13 @@ describe('recommendBuild', () => {
       expect(vow?.flag?.kind).toBe('avoid');
       expect(vow?.flag?.points).toBeLessThan(-1);
       expect(vow?.reasons[0]?.label).toMatch(/^Avoid as item 1: .* won 3\.6 points less often/);
-      // No flag: no number in the old fields either, only the shrunk value in `delta`.
+      // No flag, but the shrunk value in `delta`.
       expect(zekes?.flag).toBeUndefined();
-      expect(zekes?.impact).toBe(0);
       expect(zekes?.delta).not.toBe(0);
       expect(zekes?.reasons.map((r) => r.kind)).toEqual(['popularity']);
       expect(zekes?.reasons[0]?.label).toBe(
         'Chosen as item 2 by 90.0% of the players who complete one (900 purchases); bought at some point in 100.0% of games',
       );
-      // Desktop ≤ 0.11.0 sorts by impact: the underrated item first, the avoid one last.
-      const old = [...legendary].sort((a, b) => b.impact - a.impact).map((x) => x.itemId);
-      expect(old[0]).toBe(3190);
-      expect(old.at(-1)).toBe(3109);
     });
 
     test('legendary items: one row per slot where the item is a regular choice', () => {
@@ -579,8 +570,8 @@ describe('recommendBuild', () => {
         // Descriptive only: same order and numbers as without any context.
         const plain = recommendBuild(req(LEONA), data(base));
         for (const key of ['boots', 'legendary'] as const) {
-          expect(b?.items[key].map((x) => [x.itemId, x.impact, x.delta])).toEqual(
-            plain?.items[key].map((x) => [x.itemId, x.impact, x.delta]) ?? [],
+          expect(b?.items[key].map((x) => [x.itemId, x.delta])).toEqual(
+            plain?.items[key].map((x) => [x.itemId, x.delta]) ?? [],
           );
         }
       });
@@ -688,10 +679,8 @@ describe('recommendBuild', () => {
       const plain = recommendBuild(req(LEONA), data(base));
       expect(b?.runes.selectedPerkIds).toEqual(plain?.runes.selectedPerkIds ?? []);
       expect(b?.summonerSpells.spellIds).toEqual(plain?.summonerSpells.spellIds ?? [0, 0]);
-      expect(
-        b?.summonerSpells.options?.map((o) => [o.spellIds, o.delta, o.impact, o.share]),
-      ).toEqual(
-        plain?.summonerSpells.options?.map((o) => [o.spellIds, o.delta, o.impact, o.share]) ?? [],
+      expect(b?.summonerSpells.options?.map((o) => [o.spellIds, o.delta, o.share])).toEqual(
+        plain?.summonerSpells.options?.map((o) => [o.spellIds, o.delta, o.share]) ?? [],
       );
       expect(b?.runes.options?.keystones.map((k) => [k.id, k.delta, k.share])).toEqual(
         plain?.runes.options?.keystones.map((k) => [k.id, k.delta, k.share]) ?? [],
@@ -933,7 +922,7 @@ describe('recommendBuild', () => {
       expect(b?.summonerSpells.options).toEqual(plain?.summonerSpells.options);
     });
 
-    test('every cell and spell pair: impact = delta, its base record as only reason', () => {
+    test('every cell and spell pair: its base record as only reason', () => {
       const b = recommendBuild(vsHealers, data({ ...healers, ...withTenacity(data()) }));
       const o = b?.runes.options;
       const cells = [
@@ -948,19 +937,9 @@ describe('recommendBuild', () => {
       ];
       expect(cells.length).toBeGreaterThan(10);
       for (const cell of cells) {
-        // Fields older desktops read are all still there.
         expect(Object.keys(cell)).toEqual(
-          expect.arrayContaining([
-            'games',
-            'share',
-            'winRate',
-            'delta',
-            'impact',
-            'confidence',
-            'reasons',
-          ]),
+          expect.arrayContaining(['games', 'share', 'winRate', 'delta', 'confidence', 'reasons']),
         );
-        expect(cell.impact).toBe(cell.delta);
         expect(cell.reasons.map((r) => r.kind)).toEqual(['base']);
       }
     });
@@ -985,7 +964,7 @@ describe('recommendBuild', () => {
         o?.keystones.find((k) => k.id === 8439)?.minors.find((r) => r.id === 8401)?.delta,
       ).toBe(0.0059);
       // Every page takes the offense shard 5007: raw 0 in 1,000 games, k 1,000 → 20 / 2000.
-      expect(o?.shards[0]?.[0]).toMatchObject({ id: 5007, delta: 0.01, impact: 0.01 });
+      expect(o?.shards[0]?.[0]).toMatchObject({ id: 5007, delta: 0.01 });
       // Flash + Exhaust: 46.7 % in 300 games vs 50 %, k 1,000 → (300 × −1/30 + 1000 × 0.02) / 1300.
       const exhaust = b?.summonerSpells.options?.find((x) => x.spellIds[1] === 3);
       expect(exhaust?.delta).toBe(0.0077);

@@ -22,7 +22,6 @@ const cell = (id: number, share: number) => ({
   share,
   winRate: 0.5,
   delta: 0,
-  impact: 0,
   confidence: 0.8,
   reasons: [],
 });

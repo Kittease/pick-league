@@ -42,7 +42,7 @@ export interface WpaItem {
   /** The item's own shrunk value, every stage pooled. */
   a: number;
   /** Most frequent stage (by purchases; the lowest on a tie). */
-  usualStage: number;
+  topStage: number;
   cells: ReadonlyMap<number, WpaCell>;
 }
 
@@ -101,7 +101,7 @@ export function wpaTable(
     }
     const a = u / (n + lambdaA);
     const out = new Map<number, WpaCell>();
-    let usualStage = -1;
+    let topStage = -1;
     for (const [stage, c] of [...byStage].sort((x, y) => x[0] - y[0])) {
       const t = (c.u + lambdaB * a) / (c.n + lambdaB);
       const sd =
@@ -111,9 +111,9 @@ export function wpaTable(
         );
       const total = stageN.get(stage) ?? 0;
       out.set(stage, { stage, n: c.n, u: c.u, t, sd, stageShare: total > 0 ? c.n / total : 0 });
-      if (usualStage < 0 || c.n > (out.get(usualStage)?.n ?? 0)) usualStage = stage;
+      if (topStage < 0 || c.n > (out.get(topStage)?.n ?? 0)) topStage = stage;
     }
-    table.set(itemId, { itemId, n, a, usualStage, cells: out });
+    table.set(itemId, { itemId, n, a, topStage, cells: out });
   }
   return table;
 }

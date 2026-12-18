@@ -31,7 +31,7 @@ describe('wpaTable', () => {
     // Item 1: N = 300, ΣU = 10, A = 10 / (300 + 500).
     expect(one?.n).toBe(300);
     expect(one?.a).toBeCloseTo(10 / 800, 12);
-    expect(one?.usualStage).toBe(1);
+    expect(one?.topStage).toBe(1);
     const a = 10 / 800;
     const s0 = one?.cells.get(0);
     expect(s0?.u).toBeCloseTo(20, 9);
@@ -80,7 +80,7 @@ describe('wpaTable', () => {
 
   test('usual stage: the most purchases, the earliest on a tie', () => {
     const table = wpaTable([row(1, 2, 100, 0), row(1, 1, 100, 0), row(1, 3, 50, 0)], 'item', ONE);
-    expect(table.get(1)?.usualStage).toBe(1);
+    expect(table.get(1)?.topStage).toBe(1);
   });
 
   test('empty rows: an empty table', () => {

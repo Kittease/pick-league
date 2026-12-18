@@ -20,16 +20,15 @@ import { render, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 
-function option(itemId: number, usualStage: number | null, share: number): ItemOption {
+function option(itemId: number, stage: number | null, share: number): ItemOption {
   return {
     itemId,
     avgPos: null,
-    usualStage,
+    stage,
     games: 1000,
     share,
     winRate: 0.5,
     delta: 0,
-    impact: 0,
     confidence: 0.8,
     reasons: [],
   };
@@ -41,7 +40,6 @@ const OPTIONS: ItemOption[] = [
   {
     ...option(901, 1, 0.1),
     delta: -0.024,
-    impact: -0.024,
     flag: { kind: 'avoid', points: -2.4, uncertainty: 0.5, purchases: 3120 },
     reasons: [
       { kind: 'base', label: 'Avoid as item 2: …', delta: -0.024, games: 3120 },
@@ -191,7 +189,7 @@ const slot = (
   stageShare: number,
   stagePurchases: number,
   share: number,
-): ItemOption => ({ ...option(itemId, stage, share), stage, stageShare, stagePurchases });
+): ItemOption => ({ ...option(itemId, stage, share), stageShare, stagePurchases });
 
 // Item 903 is a regular choice in two slots.
 const SLOTS: ItemOption[] = [
@@ -279,7 +277,6 @@ test('starters in the order the server ranked them, with their delta', () => {
           share: 0.08,
           winRate: 0.51,
           delta: 0.004,
-          impact: 0.004,
           confidence: 0.6,
           reasons: [
             {
@@ -318,7 +315,6 @@ test('a start says how it is taken against the lane opponent; an item names both
             share: 0.18,
             winRate: 0.5,
             delta: 0,
-            impact: 0,
             confidence: 0.6,
             adaptations: [
               {

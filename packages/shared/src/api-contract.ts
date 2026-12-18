@@ -633,9 +633,8 @@ export interface LateSwap {
 }
 
 /**
- * One option of an item list (starters, boots, legendary items). No context of the game enters
- * any number (since 2026-12-09; before, `impact` added shifts for the lane opponent, both teams'
- * traits and the duo partner).
+ * One option of an item list (starters, boots, legendary items), a rune cell or a spell pair. No
+ * context of the game enters any number.
  */
 export interface ItemOptionBase {
   /** Games (participants) that took it. */
@@ -650,11 +649,6 @@ export interface ItemOptionBase {
    * the data).
    */
   delta: number;
-  /**
-   * Starters: `delta`. Boots and legendary items: `flag.points` / 100 when the item has a flag,
-   * else 0 (kept for desktop ≤ 0.11.0, which sorts and shows it).
-   */
-  impact: number;
   /** 0..1, from `games`. */
   confidence: number;
   /** The flag (if any), then the purchase adaptations, then the record. */
@@ -723,8 +717,6 @@ export interface ItemOption extends ItemOptionBase {
    * table, else from `avgPos` rounded; null when unknown.
    */
   stage?: number | null;
-  /** Same value as `stage` (kept for desktop 0.12.0, which groups by it). */
-  usualStage?: number | null;
   /** Share of the purchases at `stage` that were this item, 0..1 (absent without the data). */
   stageShare?: number;
   /** Purchases at `stage` behind `stageShare` (the previous patch weighted), rounded. */
@@ -772,10 +764,9 @@ export interface ItemsRecommendation {
 /**
  * A cell of the rune page heatmap (keystone, rune, secondary tree or stat shard): `share` is of
  * its slot (see `RunePageOptions`), `delta` vs the other choices of that slot, on every game,
- * shrunk toward the same choice's record over every champion.
- * `impact` = `delta` since 2026-12-09 (no context of this game moves a rune any more; the field
- * stays for desktop 0.11.0, which tints by it). `reasons` hold the base record, then for a
- * keystone what players take in this game (`KeystoneOption.adaptations`, descriptive).
+ * shrunk toward the same choice's record over every champion (no context of this game moves a
+ * rune). `reasons` hold the base record, then for a keystone what players take in this game
+ * (`KeystoneOption.adaptations`, descriptive).
  */
 export interface RuneCell extends ItemOptionBase {
   /** Rune, tree or shard id. */
@@ -804,12 +795,12 @@ export interface KeystoneOption extends RuneCell {
 
 /**
  * Everything the champion + role takes on its rune pages, for a heatmap of the real page: each
- * keystone taken in at least 0.5 % of the games (share of all pages, `impact` order) with what is
+ * keystone taken in at least 0.5 % of the games (share of all pages, `delta` order) with what is
  * taken under it, and the stat shards of each row (share of all pages, whatever the keystone).
  */
 export interface RunePageOptions {
   keystones: KeystoneOption[];
-  /** Per stat shard row (0 offense, 1 flex, 2 defense): every shard taken there, `impact` order. */
+  /** Per stat shard row (0 offense, 1 flex, 2 defense): every shard taken there, `delta` order. */
   shards: RuneCell[][];
 }
 
@@ -830,8 +821,8 @@ export interface RunesRecommendation {
 }
 
 /**
- * A pair of summoner spells scored on every game: `impact` = `delta` since 2026-12-09 (kept for
- * desktop 0.11.0), `reasons` the base record, then what players take in this game.
+ * A pair of summoner spells scored on every game (`delta`), `reasons` the base record, then what
+ * players take in this game.
  */
 export interface SpellOption extends ItemOptionBase {
   /** Flash first when taken. */

@@ -603,13 +603,13 @@ const kindGames = (kind: ChoiceKind) => (ctx: Context) =>
 // Ranked item lists
 // ---------------------------------------------------------------------------
 
-/** Options sorted by impact, then games, then key. */
-function finishOptions<T extends { impact: number; games: number; key: string }>(
+/** Options sorted by delta, then games, then key. */
+function finishOptions<T extends { delta: number; games: number; key: string }>(
   options: T[],
   max: number,
 ): Omit<T, 'key'>[] {
   return options
-    .sort((a, b) => b.impact - a.impact || b.games - a.games || byKey(a.key, b.key))
+    .sort((a, b) => b.delta - a.delta || b.games - a.games || byKey(a.key, b.key))
     .slice(0, max)
     .map(({ key: _key, ...rest }) => rest);
 }
@@ -677,7 +677,6 @@ function rankItemLists(
         share: round(shareOf(r.games)),
         winRate: round(winRate(r)),
         delta: round(delta),
-        impact: round(delta),
         confidence: confidence(r.games),
         ...(adaptations.length > 0 ? { adaptations } : {}),
         reasons: [
@@ -762,7 +761,6 @@ function rankItemLists(
       itemId,
       avgPos: r.avgPos === null ? null : round(r.avgPos, 2),
       stage,
-      usualStage: stage,
       ...(cell
         ? { stageShare: round(cell.stageShare, 3), stagePurchases: Math.round(cell.n) }
         : {}),
@@ -770,7 +768,6 @@ function rankItemLists(
       share: round(shareOf(r.games)),
       winRate: round(winRate(r)),
       delta: round(cell?.t ?? 0),
-      impact: flag ? round(cell?.t ?? 0) : 0,
       confidence: confidence(r.games),
       ...(flag ? { flag } : {}),
       ...(adaptations.length > 0 ? { adaptations } : {}),
@@ -789,7 +786,7 @@ function rankItemLists(
       .map((r) => {
         const wpa = tables[kind].get(Number(r.choice));
         const stage =
-          wpa?.usualStage ??
+          wpa?.topStage ??
           (r.avgPos === null
             ? null
             : Math.max(0, Math.min(4, Math.round(r.avgPos) - (kind === 'item' ? 1 : 0))));
@@ -1069,7 +1066,6 @@ function heatCells(
         share: round(share),
         winRate: round(winRate(g)),
         delta: round(delta),
-        impact: round(delta),
         confidence: round(sampleConfidence(g.games, B.confidenceK), 3),
         reasons: [
           {
@@ -1090,9 +1086,9 @@ export function shardK(row: number): number {
 }
 
 /**
- * The heatmap of the rune page (see `RunePageOptions`). Every cell is scored on every game: its
- * `impact` is its `delta`, kept for clients that read it. A keystone also says how often it is
- * taken in this game's contexts (`adaptationsOf`, descriptive).
+ * The heatmap of the rune page (see `RunePageOptions`). Every cell is scored on every game
+ * (`delta`). A keystone also says how often it is taken in this game's contexts (`adaptationsOf`,
+ * descriptive).
  */
 function runePageOptions(
   pages: readonly RunePageRow[],
@@ -1126,7 +1122,6 @@ function runePageOptions(
         share: round(r.games / all.games),
         winRate: round(winRate(r)),
         delta: round(delta),
-        impact: round(delta),
         confidence: round(sampleConfidence(r.games, B.confidenceK), 3),
         reasons: [
           {
@@ -1177,7 +1172,7 @@ function runePageOptions(
         page: { secondaryTreeId: page.secondaryTreeId, runeIds: page.runeIds },
       };
     })
-    .sort((a, b) => b.impact - a.impact || b.games - a.games || a.id - b.id);
+    .sort((a, b) => b.delta - a.delta || b.games - a.games || a.id - b.id);
   const shards = [0, 1, 2].map((row) =>
     heatCells(
       pages,
@@ -1186,7 +1181,7 @@ function runePageOptions(
       (shard) => priors('shard', `${row}:${shard}`),
       all.games,
       `${STAT_SHARD_ROWS[row]} shards`,
-    ).sort((a, b) => b.impact - a.impact || b.games - a.games || a.id - b.id),
+    ).sort((a, b) => b.delta - a.delta || b.games - a.games || a.id - b.id),
   );
   return { keystones, shards };
 }
@@ -1244,7 +1239,7 @@ const flashFirst = (ids: readonly number[]) =>
   ids.includes(FLASH) ? [FLASH, ...ids.filter((i) => i !== FLASH)] : [...ids];
 
 /**
- * Every spell pair taken regularly, scored on every game: `impact` = `delta` (see `SpellOption`).
+ * Every spell pair taken regularly, scored on every game (`delta`, see `SpellOption`).
  * A rarer pair is listed too when players clearly take it more in this game (`adaptationsOf`): a
  * pair taken against one opponent only would otherwise never be seen. The cap keeps the best
  * `max` and every pair with something to say about this game.
@@ -1279,7 +1274,6 @@ function spellOptions(
           share: round(share),
           winRate: round(winRate(r)),
           delta: round(delta),
-          impact: round(delta),
           confidence: round(sampleConfidence(r.games, B.confidenceK), 3),
           ...(adaptations.length > 0 ? { adaptations } : {}),
           reasons: [
