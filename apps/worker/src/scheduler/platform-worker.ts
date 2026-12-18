@@ -2426,11 +2426,28 @@ export class PlatformWorker {
 
   /** Runs every loop until `signal` aborts; resolves once in-flight work has finished. */
   async start(signal: AbortSignal): Promise<void> {
-    await this.loadLadderOrder();
-    // Before the first heartbeat: it reads how long the worker was stopped.
-    if (this.opts.diamondMaxTracked > 0) await this.diamondState();
-    await this.loadPendingListings();
-    await this.openRun();
+    // A database blip at startup (restarting, out of connections) delays this platform instead of
+    // crashing the worker and every other platform with it. Each step only reads state, and the
+    // run row is opened last, so a retry never leaves a second one.
+    for (let wait = 5_000; ; wait = Math.min(wait * 2, 60_000)) {
+      try {
+        await this.loadLadderOrder();
+        // Before the first heartbeat: it reads how long the worker was stopped.
+        if (this.opts.diamondMaxTracked > 0) await this.diamondState();
+        await this.loadPendingListings();
+        await this.openRun();
+        break;
+      } catch (err) {
+        if (isAbortError(err)) return;
+        if (classifyError(err) !== 'transient') throw err;
+        this.log.warn('worker start delayed: database not ready', {
+          platform: this.platform,
+          error: errorMessage(err),
+          retryInMs: wait,
+        });
+        if (!(await this.sleep(wait, signal))) return;
+      }
+    }
     const c = this.opts.concurrency;
     const loops: Promise<void>[] = [
       this.heartbeatLoop(signal),
