@@ -15,7 +15,7 @@
   "dependencies": {
     "@pick-league/db": "workspace:*",
     "@pick-league/shared": "workspace:*",
-    "hono": "4.13.14",
+    "hono": "5.0.3",
     "zod": "4.6.7"
   }
 }
