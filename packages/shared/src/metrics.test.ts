@@ -26,6 +26,15 @@ describe('MetricsRegistry', () => {
     );
   });
 
+  test('a counter without labels shows 0 from the start; known label values can too', async () => {
+    const r = new MetricsRegistry();
+    r.counter('pickleague_plain_total', 'Plain.');
+    r.counter('pickleague_known_total', 'Known.', ['k']).init({ k: 'a' });
+    const text = await r.render();
+    expect(text).toContain('pickleague_plain_total 0\n');
+    expect(text).toContain('pickleague_known_total{k="a"} 0\n');
+  });
+
   test('a counter never goes down', async () => {
     const r = new MetricsRegistry();
     const c = r.counter('pickleague_test_total', 'Test.');

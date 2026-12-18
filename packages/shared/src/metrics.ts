@@ -113,6 +113,8 @@ abstract class Metric<S> {
 export class Counter extends Metric<{ value: number }> {
   constructor(name: string, help: string, labelNames: readonly string[] = []) {
     super(name, help, labelNames, 'counter');
+    // A counter without labels exists from the start, at 0.
+    if (labelNames.length === 0) this.init();
   }
 
   protected fresh() {
@@ -122,6 +124,11 @@ export class Counter extends Metric<{ value: number }> {
   inc(labels?: LabelValues, by = 1): void {
     if (!(by >= 0)) return;
     this.at(labels).value += by;
+  }
+
+  /** Shows the series at 0 before its first increment (a known label value, or no labels). */
+  init(labels?: LabelValues): void {
+    this.at(labels);
   }
 
   /** A counter kept elsewhere (cumulative since the process started): its current total. */
