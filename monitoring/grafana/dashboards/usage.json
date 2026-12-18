@@ -1,0 +1,1443 @@
+{
+  "uid": "pickleague-usage",
+  "title": "PickLeague — Usage",
+  "description": "Who uses PickLeague: distinct visitors, registered players, clients, versions, countries, ranks. Aggregate counts only (docs/monitoring.md).",
+  "tags": ["pickleague"],
+  "editable": false,
+  "graphTooltip": 1,
+  "timezone": "utc",
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "refresh": "1m",
+  "schemaVersion": 42,
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [],
+  "panels": [
+    {
+      "type": "row",
+      "title": "Today",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "panels": []
+    },
+    {
+      "type": "stat",
+      "title": "Desktop visitors today",
+      "description": "Distinct daily ids since 00:00 UTC. An id is a keyed hash of the IP that changes every day: the same person on two days counts once each day and cannot be linked. The count restarts at 00:00 UTC and with each API restart (a deploy).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pickleague-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 1
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(pickleague_visitors_today{client=\"desktop\"})",
+          "legendFormat": "desktop",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Web visitors today",
+      "description": "Distinct daily ids since 00:00 UTC. An id is a keyed hash of the IP that changes every day: the same person on two days counts once each day and cannot be linked. The count restarts at 00:00 UTC and with each API restart (a deploy). Only the web pages' own posts carry a visitor; the shared cached reads of the web app add no one.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pickleague-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 1
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(pickleague_visitors_today{client=\"web\"})",
+          "legendFormat": "web",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Riot accounts seen today",
+      "description": "Distinct players named by a lobby lookup, a game end or a history registration since 00:00 UTC (a keyed hash of platform and Riot ID, never the Riot ID), summed over platforms. Restarts at 00:00 UTC and with each API restart.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pickleague-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 1
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(pickleague_riot_accounts_today)",
+          "legendFormat": "accounts",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Registered players",
+      "description": "Players the desktop app registered (rows of app_users), all platforms. Read by the API from the database at most once a minute.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pickleague-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 1
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(pickleague_app_users)",
+          "legendFormat": "registered",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Active in the last 7 days",
+      "description": "Registered players whose desktop app called the API in the last 7 days, all platforms (app_users.last_active_at).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pickleague-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 1
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(pickleague_app_users_active{window=\"7d\"})",
+          "legendFormat": "active 7 d",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Distinct counts capped",
+      "description": "Yes when one of the day's sets of distinct ids reached 100,000 members: the day's distinct counts then under-report.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pickleague-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 1
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "index": 0,
+                  "text": "no",
+                  "color": "green"
+                },
+                "1": {
+                  "index": 1,
+                  "text": "yes",
+                  "color": "red"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "textMode": "auto",
+        "wideLayout": true,
+        "showPercentChange": false
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "max(pickleague_usage_sets_capped)",
+          "legendFormat": "capped",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "Over time",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 5
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "title": "Distinct visitors per day, by client",
+      "description": "Distinct daily visitor ids per UTC day, desktop and web. Each bar is the day's highest value of the gauge (UTC days). After an API restart in the middle of a day the count starts again from zero, so that day's bar is a lower bound. Ids change every day: a visitor cannot be followed from one day to the next.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pickleague-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 70,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisPlacement": "auto",
+            "barAlignment": 1
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "max by (client) (max_over_time(pickleague_visitors_today{client=~\"desktop|web\"}[1d] offset -1d))",
+          "legendFormat": "{{client}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "interval": "1d"
+    },
+    {
+      "type": "timeseries",
+      "title": "Web page views per day, by page",
+      "description": "Web app page views per UTC day by view (tierlist, draft, patches, history), from the web app's POST /visit: the view name only, no cookie, no id. Pages served from the CDN's cache are still counted (the post is made by the browser).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pickleague-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 1,
+            "fillOpacity": 70,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "axisPlacement": "auto",
+            "barAlignment": 1
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (page) (increase(pickleague_page_views_total[1d] offset -1d))",
+          "legendFormat": "{{page}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ],
+      "interval": "1d"
+    },
+    {
+      "type": "timeseries",
+      "title": "API requests per minute, by client",
+      "description": "Requests the API answered (all but /health) per minute: desktop, web (the web app's server) or other (no gateway token). Desktop GET answers the CDN keeps never reach the API and are not counted.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pickleague-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 14
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqpm",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisPlacement": "auto"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (client) (rate(pickleague_http_requests_total[$__rate_interval])) * 60",
+          "legendFormat": "{{client}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Registered and active players",
+      "description": "Players the desktop app registered (app_users), and of them those whose app called the API within the last 1, 7 and 30 days, all platforms.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pickleague-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 14
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisPlacement": "auto"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(pickleague_app_users)",
+          "legendFormat": "registered",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (window) (pickleague_app_users_active)",
+          "legendFormat": "active {{window}}",
+          "range": true,
+          "instant": false,
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "Who",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 22
+      },
+      "panels": []
+    },
+    {
+      "type": "bargauge",
+      "title": "Desktop app versions today",
+      "description": "Distinct desktop visitors since 00:00 UTC by app version. 'unknown' = a desktop up to 0.13.3, which does not send its version. At most 30 versions a day are kept, the rest count as 'other'.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pickleague-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 23
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "valueMode": "color",
+        "namePlacement": "left",
+        "showUnfilled": true,
+        "sizing": "auto",
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "maxVizHeight": 300
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(sum by (version) (pickleague_desktop_visitors_today))",
+          "legendFormat": "{{version}}",
+          "range": false,
+          "instant": true,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Countries today",
+      "description": "Distinct visitors since 00:00 UTC by country (Vercel's two-letter header, believed only with the gateway token) and client. XX = no country (local development). At most 250 countries a day are kept, the rest count as 'other'.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pickleague-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 23
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Visitors",
+            "desc": true
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "country": 0,
+              "client": 1,
+              "Value": 2
+            },
+            "renameByName": {
+              "country": "Country",
+              "client": "Client",
+              "Value": "Visitors"
+            }
+          }
+        }
+      ],
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (country, client) (pickleague_visitors_today_by_country) > 0",
+          "legendFormat": "__auto",
+          "range": false,
+          "instant": true,
+          "refId": "A",
+          "format": "table"
+        }
+      ]
+    },
+    {
+      "type": "bargauge",
+      "title": "Registered players by tier",
+      "description": "Registered players by the tier of their latest stored solo queue snapshot, in rank order. UNRANKED = no snapshot. A tier nobody holds has no bar.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pickleague-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 31
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "valueMode": "color",
+        "namePlacement": "left",
+        "showUnfilled": true,
+        "sizing": "auto",
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "maxVizHeight": 300
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(pickleague_app_users_by_tier{tier=\"CHALLENGER\"})",
+          "legendFormat": "CHALLENGER",
+          "range": false,
+          "instant": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(pickleague_app_users_by_tier{tier=\"GRANDMASTER\"})",
+          "legendFormat": "GRANDMASTER",
+          "range": false,
+          "instant": true,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(pickleague_app_users_by_tier{tier=\"MASTER\"})",
+          "legendFormat": "MASTER",
+          "range": false,
+          "instant": true,
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(pickleague_app_users_by_tier{tier=\"DIAMOND\"})",
+          "legendFormat": "DIAMOND",
+          "range": false,
+          "instant": true,
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(pickleague_app_users_by_tier{tier=\"EMERALD\"})",
+          "legendFormat": "EMERALD",
+          "range": false,
+          "instant": true,
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(pickleague_app_users_by_tier{tier=\"PLATINUM\"})",
+          "legendFormat": "PLATINUM",
+          "range": false,
+          "instant": true,
+          "refId": "F"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(pickleague_app_users_by_tier{tier=\"GOLD\"})",
+          "legendFormat": "GOLD",
+          "range": false,
+          "instant": true,
+          "refId": "G"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(pickleague_app_users_by_tier{tier=\"SILVER\"})",
+          "legendFormat": "SILVER",
+          "range": false,
+          "instant": true,
+          "refId": "H"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(pickleague_app_users_by_tier{tier=\"BRONZE\"})",
+          "legendFormat": "BRONZE",
+          "range": false,
+          "instant": true,
+          "refId": "I"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(pickleague_app_users_by_tier{tier=\"IRON\"})",
+          "legendFormat": "IRON",
+          "range": false,
+          "instant": true,
+          "refId": "J"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(pickleague_app_users_by_tier{tier=\"UNRANKED\"})",
+          "legendFormat": "UNRANKED",
+          "range": false,
+          "instant": true,
+          "refId": "K"
+        }
+      ]
+    },
+    {
+      "type": "bargauge",
+      "title": "Registered players by platform",
+      "description": "Players the desktop app registered (app_users), by platform.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pickleague-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 31
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "valueMode": "color",
+        "namePlacement": "left",
+        "showUnfilled": true,
+        "sizing": "auto",
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "maxVizHeight": 300
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(sum by (platform) (pickleague_app_users))",
+          "legendFormat": "{{platform}}",
+          "range": false,
+          "instant": true,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "bargauge",
+      "title": "Riot accounts seen today, by platform",
+      "description": "Distinct players named by a lobby lookup, a game end or a history registration since 00:00 UTC, by platform. Restarts at 00:00 UTC and with each API restart.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pickleague-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 31
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "valueMode": "color",
+        "namePlacement": "left",
+        "showUnfilled": true,
+        "sizing": "auto",
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "maxVizHeight": 300
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(sum by (platform) (pickleague_riot_accounts_today))",
+          "legendFormat": "{{platform}}",
+          "range": false,
+          "instant": true,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "What they use",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 39
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "title": "API requests per minute, by route (top 10)",
+      "description": "Requests per minute by route pattern (never the path), the 10 busiest at each moment, all clients. Desktop GET answers the CDN keeps are not counted.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pickleague-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 40
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqpm",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisPlacement": "auto"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "topk(10, sum by (route) (rate(pickleague_http_requests_total[$__rate_interval])) * 60)",
+          "legendFormat": "{{route}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Response cache hit ratio",
+      "description": "Share of the API's response cache lookups that were hits, all routes. Only requests that reach the API: answers the CDN keeps are not counted.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pickleague-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 40
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisPlacement": "auto",
+            "axisSoftMax": 1
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(rate(pickleague_http_cache_total{result=\"hit\"}[$__rate_interval])) / sum(rate(pickleague_http_cache_total[$__rate_interval]))",
+          "legendFormat": "hit ratio",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Requests refused with 429 per minute, by limiter",
+      "description": "429 answers per minute by bucket: visitor (per visitor IP) or gateway (the web app's shared reads, which carry no visitor).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pickleague-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 48
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqpm",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisPlacement": "auto"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (limiter) (rate(pickleague_rate_limited_total[$__rate_interval])) * 60",
+          "legendFormat": "{{limiter}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Time to answer, p50 and p95, by route",
+      "description": "Estimated from the histogram's buckets (5 ms … 10 s): values between bucket edges are interpolated, and nothing above 10 s is resolved. A route with no request in the window has no point.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pickleague-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 48
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisPlacement": "auto"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.5, sum by (route, le) (rate(pickleague_http_request_duration_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p50 {{route}}",
+          "range": true,
+          "instant": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pickleague-prometheus"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (route, le) (rate(pickleague_http_request_duration_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p95 {{route}}",
+          "range": true,
+          "instant": false,
+          "refId": "B"
+        }
+      ]
+    }
+  ]
+}
