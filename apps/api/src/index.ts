@@ -32,7 +32,10 @@ const cache = new TtlCache<unknown>(config.cacheTtlMs);
 const buildPriors = new BuildPriors(dbPriorSource(db), (err, patch) =>
   log.error('build priors load failed', { patch, error: (err as Error).message }),
 );
-void buildPriors.reload();
+// The cached answers are dropped when a load ends: those computed during it used the previous
+// sums, or none (`reload()` never rejects).
+const reloadBuildPriors = () => void buildPriors.reload().then(() => cache.clear());
+reloadBuildPriors();
 const limiter =
   config.rateLimitPerMinute > 0
     ? new TokenBucketLimiter({ burst: config.rateLimitBurst, perMinute: config.rateLimitPerMinute })
@@ -66,7 +69,7 @@ const refresher = new StatsRefresher(refreshDb, {
   log: (msg, fields) => log.info(msg, fields),
   onRefreshed: () => {
     cache.clear();
-    void buildPriors.reload();
+    reloadBuildPriors();
   },
   // A set stored by a manual run is picked up here (only the sets fitted since are loaded).
   onCompleted: () => {
