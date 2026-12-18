@@ -1,4 +1,4 @@
-import { DEFAULT_TIER_LIST_FILTERS } from '@pick-league/shared';
+import { DEFAULT_TIER_LIST_FILTERS, RIOT_NOTICE } from '@pick-league/shared';
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { AppShell } from '@/components/app-shell';
@@ -23,9 +23,6 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = { themeColor: '#0f1519', colorScheme: 'dark' };
-
-const RIOT_NOTICE =
-  "PickLeague isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.";
 
 /** Role the tier list shows first (the shared view's default). */
 const FIRST_ROLE = 'MIDDLE';
