@@ -15,6 +15,7 @@ import {
   registerAppUser,
   requestGameEndCheck,
   requestLobbyLookup,
+  storeRankSnapshots,
 } from '@pick-league/db';
 import type { CurrentGameInfoDto } from '@pick-league/shared';
 import { PRIORITY, RiotAuthError, RiotHttpError } from '../riot/client.ts';
@@ -367,6 +368,70 @@ d('PlatformWorker: lobby lookups and rank snapshots (Postgres)', () => {
     const [row] = await db`
       SELECT end_checks, next_end_check_at FROM lobby_players WHERE puuid = ${ME}`;
     expect(row).toEqual({ end_checks: 2, next_end_check_at: null });
+  });
+
+  test('a game whose start rank was not read is checked until the counter moves', async () => {
+    // A user registered earlier (no rank poll in this test), with a rank stored before the game.
+    await registerAppUser(
+      db,
+      { puuid: ME, platform: 'EUW1', ...ME_ID },
+      new Date(t - DAY),
+      new Date(t + DAY),
+    );
+    await storeRankSnapshots(db, ME, new Date(t - HOUR), 'game_end', [
+      {
+        queue: 420,
+        rank: { tier: 'EMERALD', division: 2, lp: 40, wins: 30, losses: 25 },
+        mode: 'always',
+      },
+    ]);
+    riot.activeGames.set(ME, [activeGame()]);
+    riot.leagueEntries.set(ME, [queueEntry(ME, 'RANKED_SOLO_5x5', 'EMERALD', 'II', 40, 30, 25)]);
+    // Riot refuses the user's rank at the game's start.
+    riot.errors.set(`entries:${ME}`, [
+      new RiotAuthError(
+        403,
+        'league-v4.entries-by-puuid',
+        '/lol/league/v4/entries/by-puuid/<puuid>',
+      ),
+    ]);
+    const worker = makeWorker();
+    await ask();
+    await worker.processLobby();
+    const me = (await getLobbyPlayers(db, 'EUW1', GAME_ID)).find((p) => p.puuid === ME);
+    expect(me).toMatchObject({ rankFailed: true, ranks: null });
+    const endAt = t + 30 * MIN;
+    t = endAt;
+    await requestGameEndCheck(db, 'EUW1', GAME_ID, ME, new Date(t), new Date(t + MIN));
+    const state = async () => {
+      const [row] = await db<{ next_end_check_at: Date | null; history_sync_at: Date | null }[]>`
+        SELECT lp.next_end_check_at, au.history_sync_at
+        FROM lobby_players lp JOIN app_users au ON au.puuid = lp.puuid
+        WHERE lp.game_id = ${GAME_ID} AND lp.puuid = ${ME}`;
+      return row;
+    };
+
+    // +60 s: Riot still answers the counters from before the game: asked again at +3 min.
+    t = endAt + MIN;
+    await worker.processLobby();
+    expect(await state()).toEqual({
+      next_end_check_at: new Date(endAt + 3 * MIN),
+      history_sync_at: null,
+    });
+
+    // +3 min: counted (a win, +20 LP): stored as the game's end, listed, and no more checks.
+    riot.leagueEntries.set(ME, [queueEntry(ME, 'RANKED_SOLO_5x5', 'EMERALD', 'II', 60, 31, 25)]);
+    t = endAt + 3 * MIN;
+    await worker.processLobby();
+    const snaps = await listRankSnapshots(db, ME);
+    expect(snaps.map((s) => [s.source, s.rank?.lp, s.takenAt.getTime()])).toEqual([
+      ['game_end', 40, NOW - HOUR],
+      ['game_end', 60, endAt + 3 * MIN],
+    ]);
+    expect(await state()).toEqual({
+      next_end_check_at: null,
+      history_sync_at: new Date(endAt + 3 * MIN),
+    });
   });
 
   test('a game the user never sees counted stops being checked after +10 min', async () => {

@@ -609,8 +609,11 @@ export interface GameEndCheck {
   endRequestedAt: Date;
   /** Checks made so far. */
   endChecks: number;
-  /** The player's wins + losses of the game's queue at its start (0 when unranked or unread). */
-  gamesAtStart: number;
+  /**
+   * The player's wins + losses of the game's queue at its start: null when the start rank was not
+   * read; 0 when unranked.
+   */
+  gamesAtStart: number | null;
 }
 
 /** Game ends of a platform whose next rank check is due by `now`. */
@@ -628,11 +631,12 @@ export async function claimGameEndChecks(
       queue_id: RankedQueueId;
       end_requested_at: Date;
       end_checks: number;
-      games_at_start: number;
+      games_at_start: number | null;
     }[]
   >`
     SELECT lp.platform, lp.game_id, lp.puuid, l.queue_id, lp.end_requested_at, lp.end_checks,
-      (CASE WHEN l.queue_id = 440
+      (CASE WHEN lp.fetched_at IS NULL OR lp.rank_failed THEN NULL
+        WHEN l.queue_id = 440
         THEN coalesce(lp.flex_wins, 0) + coalesce(lp.flex_losses, 0)
         ELSE coalesce(lp.solo_wins, 0) + coalesce(lp.solo_losses, 0) END)::int AS games_at_start
     FROM lobby_players lp

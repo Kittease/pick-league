@@ -710,7 +710,9 @@ export class LobbyWork {
       this.counters.gameEndChecks++;
       const rank = c.queueId === RANKED_FLEX_QUEUE_ID ? ranks.flex : ranks.solo;
       const games = rank ? rank.wins + rank.losses : 0;
-      const counted = games !== c.gamesAtStart;
+      // Without a start rank, the counters of the user's last snapshot (from before the game)
+      // tell whether Riot counted it.
+      const counted = c.gamesAtStart === null ? moved : games !== c.gamesAtStart;
       // The game was counted: its match is listed (unless the snapshots already said so).
       if (counted && !moved) await this.requestHistory(c.puuid, takenAt);
       await recordGameEndCheck(db, platform, c.gameId, c.puuid, counted ? null : next);
