@@ -58,6 +58,11 @@ export const API_ERROR_CODES = [
   'RATE_LIMITED',
   /** 503: the database has no usable data yet (no patch / no matches ingested). */
   'NO_DATA',
+  /**
+   * 426: the calling desktop version is below the gateway's minimum (the gateway answers it,
+   * never the API).
+   */
+  'UPDATE_REQUIRED',
   /** 500 */
   'INTERNAL',
 ] as const;

@@ -1,4 +1,5 @@
 export * from './api-contract.ts';
+export * from './client-version.ts';
 export * from './ddragon.ts';
 export * from './domain.ts';
 export * from './lp-timeline.ts';

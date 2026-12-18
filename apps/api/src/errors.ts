@@ -7,6 +7,7 @@ const STATUS: Record<ApiErrorCode, number> = {
   PAYLOAD_TOO_LARGE: 413,
   RATE_LIMITED: 429,
   NO_DATA: 503,
+  UPDATE_REQUIRED: 426,
   INTERNAL: 500,
 };
 
