@@ -10,8 +10,10 @@ import {
   getLobbyLookup,
   listRankSnapshots,
   migrate,
+  refreshAppUser,
   registerAppUser,
   requestGameEndCheck,
+  requestHistorySync,
   requestLobbyLookup,
   storeRankSnapshots,
 } from '@pick-league/db';
@@ -123,8 +125,10 @@ d('PlatformWorker: ranked history of the app users (Postgres)', () => {
         backfilled_at: Date | null;
         history_sync_at: Date | null;
         history_sync_tries: number;
+        history_expects_game: boolean;
       }[]
-    >`SELECT matches_synced_until, backfilled_at, history_sync_at, history_sync_tries
+    >`SELECT matches_synced_until, backfilled_at, history_sync_at, history_sync_tries,
+        history_expects_game
       FROM app_users WHERE puuid = ${puuid}`;
     return row;
   };
@@ -340,6 +344,56 @@ d('PlatformWorker: ranked history of the app users (Postgres)', () => {
     await worker.processHistory();
     expect(await userRow()).toMatchObject({ history_sync_at: null, history_sync_tries: 0 });
     expect(riot.calls.filter((c) => c.startsWith('ids:'))).toHaveLength(3);
+  });
+
+  /**
+   * Runs a listing of the user that is due at `t`; `during` runs while the listing waits for
+   * Riot's match ids (after the claim, before the end).
+   */
+  const listWhile = async (during: () => Promise<unknown>) => {
+    let open = () => {};
+    riot.idsGate = new Promise<void>((r) => {
+      open = r;
+    });
+    const running = makeWorker().processHistory();
+    for (let i = 0; i < 200 && !riot.calls.some((c) => c.startsWith('ids:')); i++) {
+      await Bun.sleep(10);
+    }
+    expect(riot.calls.filter((c) => c.startsWith('ids:'))).toHaveLength(1);
+    await during();
+    riot.idsGate = null;
+    open();
+    await running;
+  };
+
+  test('a listing asked for while one runs stays due, with its game flag', async () => {
+    await register();
+    await backfilled();
+    riot.matchIds.set(ME, []);
+    await db`UPDATE app_users SET history_sync_at = ${new Date(t)} WHERE puuid = ${ME}`;
+
+    // The game ends while the listing (due at t, started at t) runs.
+    await listWhile(() => requestHistorySync(db, ME, new Date(t + 1000), { expectsGame: true }));
+    expect(await userRow()).toMatchObject({
+      history_sync_at: new Date(t + 1000),
+      history_expects_game: true,
+      history_sync_tries: 0,
+    });
+  });
+
+  test('a History tab opened while a listing runs keeps the next listing due', async () => {
+    await register();
+    await backfilled();
+    riot.matchIds.set(ME, []);
+    await db`UPDATE app_users SET history_sync_at = ${new Date(t)} WHERE puuid = ${ME}`;
+
+    await listWhile(async () => {
+      expect(await refreshAppUser(db, ME, new Date(t + 1000), 5 * MIN)).toBe(true);
+    });
+    expect(await userRow()).toMatchObject({
+      history_sync_at: new Date(t + 1000),
+      history_sync_tries: 0,
+    });
   });
 
   test("a game that fails to fetch keeps the listing's start and is tried again", async () => {

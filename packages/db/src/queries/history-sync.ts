@@ -161,8 +161,9 @@ export async function renameAppUser(
 
 /**
  * A registered user opened the History tab: their rank poll and a listing of their games are due
- * now, at most once per `throttleMs` (reopening the tab costs nothing). Returns whether they were
- * made due.
+ * now, at most once per `throttleMs` (reopening the tab costs nothing). The listing keeps this
+ * request's time, so that a listing already running (which started before it) does not swallow
+ * it. Returns whether they were made due.
  */
 export async function refreshAppUser(
   q: Queryable,
@@ -175,7 +176,7 @@ export async function refreshAppUser(
     UPDATE app_users SET
       refresh_asked_at = ${now},
       next_rank_poll_at = LEAST(next_rank_poll_at, ${now}),
-      history_sync_at = LEAST(coalesce(history_sync_at, ${now}), ${now}),
+      history_sync_at = ${now},
       history_sync_tries = 0
     WHERE puuid = ${puuid} AND (refresh_asked_at IS NULL OR refresh_asked_at <= ${since})`;
   return res.count > 0;

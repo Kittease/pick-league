@@ -142,9 +142,10 @@ export async function linkAppUserMatches(
 
 /**
  * A listing of the user's games is due now (a game end, a rank read that saw their games counter
- * move, a registration). A sooner one already due stays; the tries start over. `expectsGame`: a
- * game was counted, so a listing that finds no new game is made again (match-v5 can list a game
- * after the ranked counter counted it).
+ * move, a registration). The request's own time is kept, even over a sooner one already due, so
+ * that a listing already running (which started before it) does not swallow it; the tries start
+ * over. `expectsGame`: a game was counted, so a listing that finds no new game is made again
+ * (match-v5 can list a game after the ranked counter counted it).
  */
 export async function requestHistorySync(
   q: Queryable,
@@ -154,7 +155,7 @@ export async function requestHistorySync(
 ): Promise<void> {
   await q`
     UPDATE app_users SET
-      history_sync_at = LEAST(coalesce(history_sync_at, ${now}), ${now}),
+      history_sync_at = ${now},
       history_sync_tries = 0,
       history_expects_game = history_expects_game OR ${opts.expectsGame}
     WHERE puuid = ${puuid}`;
