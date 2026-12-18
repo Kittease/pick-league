@@ -62,6 +62,7 @@ import {
   DIAMOND_FETCH_RANK,
   DIAMOND_ONE_FETCH_RANK,
   type DiamondTracking,
+  deferEnrichment,
   deferMatch,
   deferMatchAfterError,
   deferOutsideMasterCheck,
@@ -2403,7 +2404,18 @@ export class PlatformWorker {
           ? this.playerRequestRefused(err, 'masteries / rank of a queued player')
           : err;
       if (failure instanceof RiotAuthError) throw failure;
-      await failEnrichment(this.db, e.puuid, errorMessage(failure));
+      if (classifyError(failure) === 'transient') {
+        // Riot or the database is having a moment, not this player: they go to the back of the
+        // queue without counting a try (the loop backs off on the error thrown below).
+        try {
+          await deferEnrichment(this.db, e.puuid, errorMessage(failure));
+        } catch (dbErr) {
+          // The database itself is down: the row stays queued as it is.
+          if (classifyError(dbErr) !== 'transient') throw dbErr;
+        }
+      } else {
+        await failEnrichment(this.db, e.puuid, errorMessage(failure));
+      }
       throw failure;
     }
   }

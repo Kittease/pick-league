@@ -16,7 +16,7 @@ import {
   upsertPatchStaticData,
 } from '@pick-league/db';
 import type { Division, LeagueListDto } from '@pick-league/shared';
-import { PRIORITY, RiotAuthError } from '../riot/client.ts';
+import { PRIORITY, RiotAuthError, RiotHttpError, RiotNetworkError } from '../riot/client.ts';
 import { PlatformWorker, type SchedulerOptionsInput } from './platform-worker.ts';
 import {
   DAY,
@@ -803,6 +803,40 @@ d('PlatformWorker: Masters outside the ladder lists (Postgres)', () => {
     await db`INSERT INTO player_enrichment_queue (puuid, platform) VALUES (${fresh}, 'EUW1')`;
     await strict.enrich({ puuid: fresh, platform: 'EUW1', attempts: 0 });
     expect(riot.calls).toContain(`entries:${fresh}:${PRIORITY.ENRICHMENT}`);
+  });
+
+  test('a transient error sends the player to the back of the enrichment queue without counting a try; a 400 counts', async () => {
+    const w = makeWorker();
+    const flaky = 'fake-enrichment-flaky';
+    const broken = 'fake-enrichment-broken';
+    await db`INSERT INTO players (puuid, platform) VALUES (${flaky}, 'EUW1'), (${broken}, 'EUW1')`;
+    await db`
+      INSERT INTO player_enrichment_queue (puuid, platform)
+      VALUES (${flaky}, 'EUW1'), (${broken}, 'EUW1')`;
+    const queued = async (puuid: string) =>
+      (
+        await db<{ attempts: number; last_error: string | null }[]>`
+          SELECT attempts, last_error FROM player_enrichment_queue WHERE puuid = ${puuid}`
+      )[0];
+
+    const unavailable = () => new RiotHttpError(503, 'champion-mastery-v4', '/x');
+    const reset = () => new RiotNetworkError('champion-mastery-v4', '/x', new Error('reset'));
+    riot.errors.set(`mastery:${flaky}`, [unavailable(), reset(), unavailable(), reset()]);
+    for (let i = 0; i < 4; i++) {
+      await expect(w.enrich({ puuid: flaky, platform: 'EUW1', attempts: 0 })).rejects.toThrow();
+      const row = await queued(flaky);
+      expect(row?.attempts).toBe(0);
+      expect(row?.last_error).toBeTruthy();
+    }
+
+    const bad = () => new RiotHttpError(400, 'champion-mastery-v4', '/x');
+    riot.errors.set(`mastery:${broken}`, [bad(), bad(), bad()]);
+    for (const attempts of [1, 2]) {
+      await expect(w.enrich({ puuid: broken, platform: 'EUW1', attempts: 0 })).rejects.toThrow();
+      expect((await queued(broken))?.attempts).toBe(attempts);
+    }
+    await expect(w.enrich({ puuid: broken, platform: 'EUW1', attempts: 0 })).rejects.toThrow();
+    expect(await queued(broken)).toBeUndefined();
   });
 
   test('start(): masteries of a tracked player are fetched again after three days with a stored game, or the interval asked for', async () => {

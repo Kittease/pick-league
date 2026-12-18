@@ -384,6 +384,16 @@ export async function failEnrichment(
   return false;
 }
 
+/**
+ * A transient error (Riot 429/5xx, network, database connection) hit this player's enrichment:
+ * they move to the back of the queue without counting an attempt.
+ */
+export async function deferEnrichment(q: Queryable, puuid: string, error: string): Promise<void> {
+  await q`
+    UPDATE player_enrichment_queue SET last_error = ${error.slice(0, 2000)}, enqueued_at = now()
+    WHERE puuid = ${puuid}`;
+}
+
 export async function countEnrichmentQueue(q: Queryable, platform: Platform): Promise<number> {
   const [row] = await q<{ n: number }[]>`
     SELECT count(*)::int AS n FROM player_enrichment_queue WHERE platform = ${platform}`;
