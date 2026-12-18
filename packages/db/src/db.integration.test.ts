@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { copyFile, mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Db } from './client.ts';
@@ -109,6 +109,37 @@ describe.skipIf(!TEST_DATABASE_URL)('@pick-league/db (Postgres)', () => {
         expect(rows.map((r) => r.version)).toEqual(files.map((f) => f.version));
       } finally {
         await other.end();
+      }
+    });
+
+    test('a failing migration is named, rolled back, and leaves the lock free', async () => {
+      await db.unsafe('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+      const dir = await mkdtemp(join(tmpdir(), 'pickleague-migrations-'));
+      try {
+        await writeFile(join(dir, '0001_fake_ok.sql'), 'CREATE TABLE fake_ok (x int);');
+        await writeFile(
+          join(dir, '0002_fake_broken.sql'),
+          'CREATE TABLE fake_half (x int); SELECT * FROM fake_missing_table;',
+        );
+        await expect(migrate(db, { dir })).rejects.toThrow(
+          /^Migration 0002_fake_broken\.sql failed/,
+        );
+        const rows = await db`SELECT name FROM schema_migrations ORDER BY version`;
+        expect(rows.map((r) => r.name)).toEqual(['0001_fake_ok.sql']);
+        const tables = await db`
+          SELECT table_name FROM information_schema.tables
+          WHERE table_schema = 'public' AND table_name IN ('fake_ok', 'fake_half')`;
+        expect(tables.map((t) => t.table_name)).toEqual(['fake_ok']);
+        // The advisory lock was released: a runner on another connection gets it at once.
+        await rm(join(dir, '0002_fake_broken.sql'));
+        const other = testDb();
+        try {
+          expect((await migrate(other, { dir })).applied).toEqual([]);
+        } finally {
+          await other.end();
+        }
+      } finally {
+        await rm(dir, { recursive: true, force: true });
       }
     });
 

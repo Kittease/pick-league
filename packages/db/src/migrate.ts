@@ -75,16 +75,27 @@ export async function migrate(db: Db, options: MigrateOptions = {}): Promise<Mig
           await conn`INSERT INTO schema_migrations (version, name) VALUES (${file.version}, ${file.name})`;
           await conn.unsafe('COMMIT');
         } catch (err) {
-          await conn.unsafe('ROLLBACK');
-          throw new Error(`Migration ${file.name} failed: ${(err as Error).message}`, {
+          const error = new Error(`Migration ${file.name} failed: ${(err as Error).message}`, {
             cause: err,
           });
+          try {
+            await conn.unsafe('ROLLBACK');
+          } catch {
+            // The connection is gone (Postgres rolls back an unfinished transaction then): its
+            // error must not hide which migration failed.
+          }
+          throw error;
         }
         applied.push(file.name);
         options.log?.(`applied migration ${file.name}`);
       }
     } finally {
-      await conn`SELECT pg_advisory_unlock(${MIGRATION_LOCK_KEY})`;
+      try {
+        await conn`SELECT pg_advisory_unlock(${MIGRATION_LOCK_KEY})`;
+      } catch {
+        // A session lock goes with its connection: a failed unlock means the connection is gone
+        // and the lock with it, and its error must not replace the one being thrown.
+      }
     }
   } finally {
     conn.release();
