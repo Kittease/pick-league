@@ -6,11 +6,16 @@
  * at a time (and the script's advisory lock keeps a manual run and this one apart). Its outcome is
  * logged (the script's `result {json}` line); a failure is logged and tried again an interval
  * later. The interval counts from the last attempt, or at startup from the newest stored set.
+ * A child still running after an hour (`timeoutMs`; a fit normally takes minutes) is killed, so a
+ * hung fit never blocks the refits that follow.
  */
 import { fileURLToPath } from 'node:url';
 import type { Logger } from '../logger.ts';
 
 export const DEFAULT_DRAFT_MODEL_REFIT_HOURS = 24;
+/** A refit still running after this long is killed (SIGTERM, then SIGKILL 10 s later). */
+export const DEFAULT_DRAFT_MODEL_REFIT_TIMEOUT_MS = 60 * 60_000;
+const KILL_GRACE_MS = 10_000;
 
 export const FIT_DRAFT_MODEL_SCRIPT = fileURLToPath(
   new URL('../../scripts/fit-draft-model.ts', import.meta.url),
@@ -35,6 +40,8 @@ export interface DraftModelRefitterOptions {
   command?: string[];
   env?: Record<string, string | undefined>;
   now?: () => Date;
+  /** How long a child may run before it is killed (default `DEFAULT_DRAFT_MODEL_REFIT_TIMEOUT_MS`). */
+  timeoutMs?: number;
 }
 
 export class DraftModelRefitter {
@@ -100,12 +107,28 @@ export class DraftModelRefitter {
     });
     this.child = proc;
     log.info('draft model refit started', { pid: proc.pid });
-    const [out, err, exitCode] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    this.child = null;
+    const timeoutMs = this.options.timeoutMs ?? DEFAULT_DRAFT_MODEL_REFIT_TIMEOUT_MS;
+    let timedOut = false;
+    let hardKill: ReturnType<typeof setTimeout> | undefined;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      proc.kill();
+      hardKill = setTimeout(() => proc.kill('SIGKILL'), KILL_GRACE_MS);
+    }, timeoutMs);
+    let out: string;
+    let err: string;
+    let exitCode: number;
+    try {
+      [out, err, exitCode] = await Promise.all([
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+        proc.exited,
+      ]);
+    } finally {
+      clearTimeout(timer);
+      clearTimeout(hardKill);
+      this.child = null;
+    }
     const durationMs = Math.round(performance.now() - started);
     const line = out
       .split('\n')
@@ -118,7 +141,9 @@ export class DraftModelRefitter {
       result = null;
     }
     const fields = { exitCode, durationMs, ...(result ?? {}) };
-    if (exitCode === 0) {
+    if (timedOut) {
+      log.error('draft model refit timed out', { durationMs, timeoutMs });
+    } else if (exitCode === 0) {
       log.info('draft model refit done', fields);
       if (result?.outcome === 'stored') this.options.onStored?.();
     } else if (exitCode === 3) {
