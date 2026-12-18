@@ -3,7 +3,6 @@ import { buildRequestSchema } from '@pick-league/shared';
 import { type BuildData, kOf, recommendBuild, shardK } from './build.ts';
 import { items, lane, names, role, thresholds, traitsOf, vs, withAlly } from './fixtures.ts';
 import type {
-  ChoiceDuoRow,
   ChoiceKind,
   ChoiceMatchupRow,
   ChoiceRow,
@@ -86,8 +85,21 @@ function data(overrides: Partial<BuildData> = {}): BuildData {
 const req = (body: unknown) => buildRequestSchema.parse(body);
 const LEONA = { championId: 89, role: 'UTILITY' };
 
+/**
+ * Whether a late-game swap selling `itemId` (for Mercury's Treads, in 20 games) is listed: a swap
+ * only sells an item of the usual builds or a late item, a pair of boots, or the item bought by
+ * an earlier swap.
+ */
+const sellable = (body: unknown, d: BuildData, itemId: number): boolean =>
+  (recommendBuild(req(body), {
+    ...d,
+    itemSwaps: [
+      { patch: CUR, soldItemId: itemId, boughtItemId: 3111, games: 20, minuteSum: 20 * 30 },
+    ],
+  })?.items.lateSwaps.length ?? 0) > 0;
+
 describe('recommendBuild', () => {
-  test('base build: runes, spells, skills, items in buy order with boots at their slot', () => {
+  test('base build: runes, spells, skills and the item lists', () => {
     const b = recommendBuild(req(LEONA), data());
     expect(b).not.toBeNull();
     if (!b) return;
@@ -97,13 +109,12 @@ describe('recommendBuild', () => {
     expect(b.summonerSpells.spellIds).toEqual([4, 14]);
     expect(b.skillOrder).toMatchObject({ firstLevels: [3, 1, 2], maxOrder: [3, 2, 1] });
     expect(b.skillOrder.sequence).toHaveLength(18);
-    expect(b.items.starting.map((i) => i.itemId)).toEqual([2003, 2003, 3865]);
-    expect(b.items.early.map((i) => i.itemId)).toEqual([1001, 3067]);
-    expect(b.items.core.map((i) => i.itemId)).toEqual([3190, 3047, 3050, 3109, 3075]);
-    for (const piece of [b.runes, b.summonerSpells, b.skillOrder, ...b.items.core]) {
+    expect(b.items.starters.map((s) => s.itemIds)).toEqual([[2003, 2003, 3865]]);
+    expect(b.items.boots.map((i) => i.itemId)).toEqual([3047, 3111]);
+    expect(b.items.legendary.length).toBeGreaterThan(0);
+    for (const piece of [b.runes, b.summonerSpells, b.skillOrder, ...b.items.starters]) {
       expect(piece.reasons.length).toBeGreaterThan(0);
     }
-    expect(b.items.situational).toEqual([]);
   });
 
   test('the lane opponent never changes the keystone, the spells, their scores or reasons', () => {
@@ -176,43 +187,7 @@ describe('recommendBuild', () => {
     expect(b?.runes.reasons.map((r) => r.kind)).toEqual(['base', 'popularity']);
   });
 
-  test('core build 1 is the best ranked 3-item path, never one with too few matches', () => {
-    const b = recommendBuild(
-      req(LEONA),
-      data({
-        choices: [
-          ...data().choices.filter((r) => r.kind !== 'core3'),
-          c('core3', '3190,3050,3065', 13, 12), // 92 % on 13 matches: below altCores.minGames
-          c('core3', '3190,3050,3109', 300, 165),
-          c('core3', '3075,3050,3065', 400, 216),
-        ],
-      }),
-    );
-    const first = b?.items.coreBuilds[0];
-    expect(first?.games).toBeGreaterThanOrEqual(300);
-    const nonBoots = b?.items.core.map((i) => i.itemId).filter((id) => id !== 3047);
-    expect(nonBoots?.slice(0, 3)).not.toEqual([3190, 3050, 3065]);
-    expect(b?.items.core.map((i) => i.itemId)).toEqual(first?.items.map((i) => i.itemId) ?? []);
-  });
-
-  test('without a path with enough matches, the first three items are picked one at a time', () => {
-    const b = recommendBuild(
-      req(LEONA),
-      data({
-        choices: [
-          ...data().choices.filter((r) => r.kind !== 'core3'),
-          c('core3', '3190,3050,3065', 3, 2),
-          c('core3', '3190,3050,3109', 15, 9),
-          c('core3', '3075,3050,3065', 10, 5),
-        ],
-      }),
-    );
-    expect(b?.items.coreBuilds).toHaveLength(1);
-    const nonBoots = b?.items.core.map((i) => i.itemId).filter((id) => id !== 3047);
-    expect(nonBoots?.slice(0, 3)).toEqual([3190, 3050, 3109]);
-  });
-
-  describe('core builds', () => {
+  describe('items a late-game swap may sell', () => {
     const withPaths = (...paths: ChoiceRow[]) =>
       data({ choices: [...data().choices.filter((r) => r.kind !== 'core3'), ...paths] });
     const paths = [
@@ -224,171 +199,37 @@ describe('recommendBuild', () => {
       c('core3', '3109,3190,3050', 60, 33), // permutation of build 1
       c('core3', '3065,3075,3011', 15, 8), // too few matches
     ];
-    const firstThree = (items: { itemId: number }[]) =>
-      items
-        .map((i) => i.itemId)
-        .filter((id) => id !== 3047)
-        .slice(0, 3);
 
-    test('alternatives: other item sets with enough matches, best first, each filled with boots', () => {
-      const b = recommendBuild(req(LEONA), withPaths(...paths));
-      const builds = b?.items.coreBuilds ?? [];
-      expect(builds.map((x) => firstThree(x.items))).toEqual([
-        [3190, 3050, 3109],
-        [3075, 3050, 3065],
-        [3050, 3109, 3065],
-      ]);
-      expect(b?.items.core.map((i) => i.itemId)).toEqual(
-        builds[0]?.items.map((i) => i.itemId) ?? [],
-      );
-      // Build 1's record: on the build, and on the first core item for one-build clients.
-      expect(builds[0]?.items[0]?.reasons.some((r) => r.kind === 'base')).toBe(false);
-      expect(b?.items.core[0]?.reasons[0]?.label).toMatch(/^Most successful first three items: /);
-      for (const build of builds) {
-        expect(build.items).toHaveLength(5);
-        expect(build.items.map((i) => i.itemId)).toContain(3047);
-        expect(build.reasons.length).toBeGreaterThan(0);
+    test('the items of the usual build, filled with the most built items, and boots', () => {
+      // Locket, Zeke's, Knight's Vow (the path), then Thornmail (the most built after them).
+      for (const id of [3190, 3050, 3109, 3075, 3047]) {
+        expect(sellable(LEONA, data(), id)).toBe(true);
       }
-      expect(builds[1]?.items.map((i) => i.itemId)).toEqual([3075, 3047, 3050, 3065, 3109]);
-      expect(builds[1]).toMatchObject({ games: 200, winRate: 0.56 });
-      expect(builds[1]?.share).toBeCloseTo(200 / 1225, 4);
-      expect(builds[0]?.reasons[0]?.label).toMatch(
-        /^Most successful first three items: 55\.0% win rate, taken in 32\.7% of matches with three completed items \(400 matches\)$/,
-      );
-      expect(builds[1]?.reasons[0]).toMatchObject({ kind: 'base', games: 200 });
-      expect(builds[1]?.reasons[0]?.label).toMatch(
-        /^Starts with Thornmail instead of Locket of the Iron Solari: 56\.0% win rate/,
-      );
-      expect(builds[1]?.reasons[1]).toMatchObject({ kind: 'popularity', games: 200 });
-      expect(builds[1]?.reasons[1]?.label).toBe(
-        'vs core build 1: 56.0% vs 55.0% win rate, 2.0× less popular (200 matches vs 400 matches)',
-      );
+      // Spirit Visage and Chemtech Putrifier are in no usual build.
+      expect(sellable(LEONA, data(), 3065)).toBe(false);
+      expect(sellable(LEONA, data(), 3011)).toBe(false);
     });
 
-    test('the same first item counts as different with at least two other items', () => {
-      const b = recommendBuild(
-        req(LEONA),
-        withPaths(paths[0] as ChoiceRow, c('core3', '3190,3075,3065', 200, 112)),
-      );
-      const second = b?.items.coreBuilds[1];
-      expect(second && firstThree(second.items)).toEqual([3190, 3075, 3065]);
-      expect(second?.reasons[0]?.label).toMatch(
-        /^Thornmail \+ Spirit Visage instead of Zeke's Convergence \+ Knight's Vow: /,
-      );
+    test('other usual builds: other item sets with enough matches', () => {
+      // Spirit Visage is in the second and third paths.
+      expect(sellable(LEONA, withPaths(...paths), 3065)).toBe(true);
+      // Chemtech Putrifier only in a path with too few matches.
+      expect(sellable(LEONA, withPaths(...paths), 3011)).toBe(false);
+      const enough = c('core3', '3065,3075,3011', 30, 16);
+      expect(sellable(LEONA, withPaths(paths[0] as ChoiceRow, enough), 3011)).toBe(true);
+      // A path doing clearly worse than the other 3-item paths is no usual build.
+      const worse = c('core3', '3075,3011,3065', 300, 120);
+      expect(sellable(LEONA, withPaths(paths[0] as ChoiceRow, worse), 3011)).toBe(false);
     });
 
-    test('no alternative when the data does not support one', () => {
-      // Only a permutation of build 1.
-      expect(recommendBuild(req(LEONA), data())?.items.coreBuilds).toHaveLength(1);
-      // A path doing clearly worse than the other 3-item paths.
-      const worse = recommendBuild(
-        req(LEONA),
-        withPaths(paths[0] as ChoiceRow, c('core3', '3075,3050,3065', 300, 120)),
+    test('without a path with enough matches, the first three items are picked one at a time', () => {
+      const few = withPaths(
+        c('core3', '3190,3050,3065', 3, 2),
+        c('core3', '3190,3050,3109', 15, 9),
+        c('core3', '3075,3050,3065', 10, 5),
       );
-      expect(worse?.items.coreBuilds).toHaveLength(1);
-    });
-
-    test('a build whose items do notably better vs the lane opponent says so', () => {
-      const b = recommendBuild(req({ ...LEONA, enemies: [{ championId: 412, role: 'UTILITY' }] }), {
-        ...withPaths(...paths),
-        vs: [vs(CUR, 89, 412, 'UTILITY', 300, 150)],
-        // Thornmail: 75 % vs Thresh when built.
-        choiceMatchups: [
-          {
-            opponentId: 412,
-            opponentPosition: 'UTILITY',
-            kind: 'item',
-            choice: '3075',
-            games: 60,
-            wins: 45,
-          },
-        ],
-      });
-      const [first, second] = b?.items.coreBuilds ?? [];
-      expect(first?.reasons.some((r) => r.kind === 'matchup')).toBe(false);
-      expect(second?.reasons[0]).toMatchObject({
-        kind: 'matchup',
-        itemId: 3075,
-        championIds: [412],
-        games: 60,
-      });
-      expect(second?.reasons[0]?.label).toMatch(
-        /^\+\d+\.\d% vs Thresh when Thornmail is built \(60 matches\)$/,
-      );
-    });
-  });
-
-  describe('items compared with players at the same point of their build', () => {
-    const done = (choice: string, games: number, wins: number) =>
-      c('items_done', choice, games, wins);
-    // Leona: players with 4+ items win 65 %; Chemtech Putrifier is a 4th item (50 % overall).
-    const choices = [
-      ...data().choices.filter((r) => r.kind !== 'item' || r.choice !== '3011'),
-      c('item', '3011', 60, 30, 4),
-      done('1', 200, 70),
-      done('2', 300, 140),
-      done('3', 300, 160),
-      done('4', 150, 95),
-      done('5', 50, 35),
-    ];
-    const t = (kind: ChoiceKind, choice: string, games: number, wins: number): ChoiceTraitRow => ({
-      trait: 'HIGH_HEALING',
-      kind,
-      choice,
-      games,
-      wins,
-    });
-    const healing = (ctxDone: ChoiceTraitRow[]) =>
-      recommendBuild(
-        req({
-          ...LEONA,
-          enemies: [
-            { championId: 16, role: 'UTILITY' },
-            { championId: 19, role: 'JUNGLE' },
-          ],
-        }),
-        data({
-          choices,
-          championTraits: [
-            traitsOf(CUR, 89),
-            traitsOf(CUR, 16, { healingPerMin: 120 }),
-            traitsOf(CUR, 19, { healingPerMin: 60 }),
-          ],
-          compTraits: [
-            {
-              patch: CUR,
-              position: 'UTILITY',
-              championId: 89,
-              side: 'enemy',
-              trait: 'HIGH_HEALING',
-              games: 300,
-              wins: 150,
-            },
-          ],
-          // 75 % when built vs heal-heavy teams.
-          choiceTraits: [t('item', '3011', 60, 45), ...ctxDone],
-        }),
-      );
-
-    test('no swap when the item only wins as much as players that far into their build', () => {
-      // Vs heal-heavy teams, players with 4+ items win 77.5 %.
-      const b = healing([t('items_done', '1', 220, 88), t('items_done', '4', 80, 62)]);
-      expect(b?.items.situational.map((s) => s.itemId)).not.toContain(3011);
-    });
-
-    test('a swap when it beats them', () => {
-      // Vs heal-heavy teams, players with 4+ items win 62.5 %.
-      const b = healing([t('items_done', '1', 140, 50), t('items_done', '4', 160, 100)]);
-      const swap = b?.items.situational.find((s) => s.itemId === 3011);
-      expect(swap?.reasons[0]).toMatchObject({ kind: 'item_swap', games: 60 });
-    });
-
-    test('item reasons say how the item does vs that stage', () => {
-      const b = recommendBuild(req(LEONA), data({ choices }));
-      const item = b?.items.core.find((i) => i.itemId === 3109);
-      expect(item?.reasons.at(-1)?.label).toMatch(
-        /^Built in 80\.0% of games, [+−]?\d+\.\d% vs players at the same point of their build \(800 games\)$/,
-      );
+      for (const id of [3190, 3050, 3109]) expect(sellable(LEONA, few, id)).toBe(true);
+      expect(sellable(LEONA, few, 3065)).toBe(false);
     });
   });
 
@@ -1176,321 +1017,6 @@ describe('recommendBuild', () => {
     });
   });
 
-  test('data-backed item swap vs an enemy trait', () => {
-    const t = (choice: string, games: number, wins: number): ChoiceTraitRow => ({
-      trait: 'HIGH_HEALING',
-      kind: 'item',
-      choice,
-      games,
-      wins,
-    });
-    const b = recommendBuild(
-      req({
-        ...LEONA,
-        enemies: [
-          { championId: 16, role: 'UTILITY' },
-          { championId: 19, role: 'JUNGLE' },
-        ],
-      }),
-      data({
-        championTraits: [
-          traitsOf(CUR, 89),
-          traitsOf(CUR, 16, { healingPerMin: 120 }),
-          traitsOf(CUR, 19, { healingPerMin: 60 }),
-        ],
-        compTraits: [
-          {
-            patch: CUR,
-            position: 'UTILITY',
-            championId: 89,
-            side: 'enemy',
-            trait: 'HIGH_HEALING',
-            games: 300,
-            wins: 150,
-          },
-        ],
-        choiceTraits: [t('3011', 60, 45), t('3109', 240, 110), t('3075', 200, 100)],
-      }),
-    );
-    const swap = b?.items.situational[0];
-    expect(swap?.itemId).toBe(3011);
-    expect(swap?.replacesItemId).toBe(3109);
-    expect(swap?.reasons[0]).toMatchObject({
-      kind: 'item_swap',
-      trait: 'HIGH_HEALING',
-      games: 60,
-      itemId: 3011,
-    });
-    expect(swap?.reasons[0]?.label).toContain('vs heal-heavy teams when built instead of');
-  });
-
-  describe('situational items', () => {
-    /** Enemies that are AD-heavy, high CC, heal-heavy, tanky and ranged at once. */
-    const enemies = [
-      { championId: 16, role: 'UTILITY' },
-      { championId: 19, role: 'JUNGLE' },
-    ];
-    const enemy = {
-      physicalShare: 0.7,
-      magicShare: 0.25,
-      ccPerMin: 1,
-      healingPerMin: 100,
-      tankinessPerMin: 2000,
-      isRanged: true,
-    };
-    const TRAITS = ['AD_HEAVY', 'HIGH_CC', 'HIGH_HEALING', 'TANKY', 'POKE_RANGED'] as const;
-    const traitData = (rows: ChoiceTraitRow[]): Partial<BuildData> => ({
-      championTraits: [traitsOf(CUR, 89), traitsOf(CUR, 16, enemy), traitsOf(CUR, 19, enemy)],
-      compTraits: TRAITS.map((trait) => ({
-        patch: CUR,
-        position: 'UTILITY' as const,
-        championId: 89,
-        side: 'enemy' as const,
-        trait,
-        games: 300,
-        wins: 150,
-      })),
-      choiceTraits: rows,
-    });
-    const t = (trait: ChoiceTraitRow['trait'], item: number, wins: number): ChoiceTraitRow => ({
-      trait,
-      kind: 'item',
-      choice: String(item),
-      games: 100,
-      wins,
-    });
-
-    test('ranked by data-backed delta before the cap, whatever the trait order', () => {
-      const b = recommendBuild(
-        req({ ...LEONA, enemies: [...enemies, { championId: 412, role: 'UTILITY' }] }),
-        data({
-          ...traitData([
-            t('AD_HEAVY', 9002, 60),
-            t('HIGH_CC', 9003, 62),
-            t('HIGH_HEALING', 9001, 75), // the strongest answer, late in the trait order
-            t('TANKY', 9004, 64),
-            t('POKE_RANGED', 9005, 66),
-          ]),
-          vs: [vs(CUR, 89, 412, 'UTILITY', 300, 150)],
-          choiceMatchups: [
-            {
-              opponentId: 412,
-              opponentPosition: 'UTILITY',
-              kind: 'item',
-              choice: '9006',
-              games: 100,
-              wins: 58,
-            },
-          ],
-        }),
-      );
-      const situational = b?.items.situational ?? [];
-      // Six data-backed answers, four kept: the largest deltas, best first.
-      expect(situational.map((s) => s.itemId)).toEqual([9001, 9005, 9004, 9003]);
-      expect(situational[0]?.reasons[0]).toMatchObject({
-        kind: 'item_swap',
-        trait: 'HIGH_HEALING',
-      });
-      const deltas = situational.map((s) => s.reasons[0]?.delta ?? 0);
-      expect(deltas).toEqual([...deltas].sort((x, y) => y - x));
-    });
-
-    test('an item answering several traits is listed once, for the trait it helps most', () => {
-      // 9002 is the best answer to AD_HEAVY (small delta) and to TANKY (large delta): TANKY ranks
-      // before AD_HEAVY, so it gets 9002 (in trait order AD_HEAVY took it first), and AD_HEAVY,
-      // ranked last, is past the cap.
-      const b = recommendBuild(
-        req({ ...LEONA, enemies }),
-        data(
-          traitData([
-            t('AD_HEAVY', 9002, 58),
-            t('HIGH_CC', 9003, 62),
-            t('HIGH_HEALING', 9001, 75),
-            t('TANKY', 9002, 70),
-            t('POKE_RANGED', 9005, 66),
-          ]),
-        ),
-      );
-      const ids = b?.items.situational.map((s) => s.itemId);
-      expect(ids).toEqual([9001, 9002, 9005, 9003]);
-      expect(new Set(ids).size).toBe(ids?.length ?? 0);
-      const tanky = b?.items.situational.find((s) => s.itemId === 9002);
-      expect(tanky?.reasons[0]).toMatchObject({ trait: 'TANKY' });
-    });
-
-    test('ties go to the lowest item id, whatever the row order', () => {
-      const rows = [t('HIGH_HEALING', 9020, 70), t('HIGH_HEALING', 9010, 70)];
-      for (const order of [rows, [...rows].reverse()]) {
-        const b = recommendBuild(req({ ...LEONA, enemies }), data(traitData(order)));
-        expect(b?.items.situational.map((s) => s.itemId)).toEqual([9010]);
-      }
-    });
-  });
-
-  describe('situational items from the own team', () => {
-    /** Jinx (bot duo partner) + Lee Sin: an AP-heavy pair (and neither ranged- nor melee-heavy). */
-    const allies = [
-      { championId: 222, role: 'BOTTOM' },
-      { championId: 64, role: 'JUNGLE' },
-    ];
-    const apAlly = { physicalShare: 0.3, magicShare: 0.7 };
-    /** Soraka + Warwick: a heal-heavy enemy pair. */
-    const enemies = [
-      { championId: 16, role: 'UTILITY' },
-      { championId: 19, role: 'JUNGLE' },
-    ];
-    const championTraits = [
-      traitsOf(CUR, 89),
-      traitsOf(CUR, 222, apAlly),
-      traitsOf(CUR, 64, { ...apAlly, isRanged: false }),
-      traitsOf(CUR, 16, { healingPerMin: 120 }),
-      traitsOf(CUR, 19, { healingPerMin: 60, isRanged: false }),
-    ];
-    const compTrait = (side: 'enemy' | 'ally', trait: ChoiceTraitRow['trait']) => ({
-      patch: CUR,
-      position: 'UTILITY' as const,
-      championId: 89,
-      side,
-      trait,
-      games: 300,
-      wins: 150,
-    });
-    /** Leona with Jinx: 300 games, 50 %. */
-    const withJinx = [withAlly(CUR, 89, 222, 'BOTTOM', 300, 150)];
-    const duo = (item: number, games: number, wins: number): ChoiceDuoRow => ({
-      partnerId: 222,
-      partnerPosition: 'BOTTOM',
-      kind: 'item',
-      choice: String(item),
-      games,
-      wins,
-    });
-    const trait = (
-      t: ChoiceTraitRow['trait'],
-      item: number,
-      games: number,
-      wins: number,
-    ): ChoiceTraitRow => ({ trait: t, kind: 'item', choice: String(item), games, wins });
-
-    test('an item that works with the duo partner, with a duo reason', () => {
-      const b = recommendBuild(
-        req({ ...LEONA, allies }),
-        data({ championTraits, with: withJinx, choiceDuos: [duo(9007, 100, 70)] }),
-      );
-      expect(b?.items.situational.map((s) => s.itemId)).toEqual([9007]);
-      const reason = b?.items.situational[0]?.reasons[0];
-      expect(reason).toMatchObject({ kind: 'duo', championIds: [222], games: 100, itemId: 9007 });
-      expect(reason?.delta).toBeGreaterThan(0);
-      expect(reason?.label).toMatch(/^\+\d+\.\d% with Jinx when built \(100 games\)$/);
-    });
-
-    test('a guessed duo partner (role unknown) counts too', () => {
-      const b = recommendBuild(
-        req({ ...LEONA, allies: [{ championId: 222, role: null }] }),
-        data({ with: withJinx, choiceDuos: [duo(9007, 100, 70)] }),
-      );
-      expect(b?.items.situational[0]?.reasons[0]).toMatchObject({
-        kind: 'duo',
-        championIds: [222],
-      });
-    });
-
-    test('an item that works with an ally composition trait, with a with_comp reason', () => {
-      const b = recommendBuild(
-        req({ ...LEONA, allies }),
-        data({
-          championTraits,
-          compTraits: [compTrait('ally', 'AP_HEAVY')],
-          choiceAllyTraits: [trait('AP_HEAVY', 9008, 100, 70), trait('MELEE_HEAVY', 9009, 100, 90)],
-        }),
-      );
-      // MELEE_HEAVY is not a trait of these allies: its rows are ignored.
-      expect(b?.items.situational.map((s) => s.itemId)).toEqual([9008]);
-      const swap = b?.items.situational[0];
-      expect(swap?.replacesItemId).not.toBeNull();
-      expect(swap?.reasons[0]).toMatchObject({ kind: 'with_comp', trait: 'AP_HEAVY', games: 100 });
-      expect(swap?.reasons[0]?.label).toMatch(
-        /^\+\d+\.\d% with AP-heavy allies when built instead of .+ \(100 games\)$/,
-      );
-    });
-
-    test('ally and enemy contexts are ranked together by delta', () => {
-      const run = (duoWins: number, enemyWins: number) =>
-        recommendBuild(
-          req({ ...LEONA, allies, enemies }),
-          data({
-            championTraits,
-            compTraits: [compTrait('enemy', 'HIGH_HEALING')],
-            choiceTraits: [trait('HIGH_HEALING', 9001, 100, enemyWins)],
-            with: withJinx,
-            choiceDuos: [duo(9007, 100, duoWins)],
-          }),
-        )?.items.situational.map((s) => [s.itemId, s.reasons[0]?.kind]);
-      expect(run(75, 65)).toEqual([
-        [9007, 'duo'],
-        [9001, 'item_swap'],
-      ]);
-      expect(run(65, 75)).toEqual([
-        [9001, 'item_swap'],
-        [9007, 'duo'],
-      ]);
-    });
-
-    test('an item answering an enemy and an ally context goes to the one it helps most', () => {
-      const b = recommendBuild(
-        req({ ...LEONA, allies, enemies }),
-        data({
-          championTraits,
-          compTraits: [compTrait('enemy', 'HIGH_HEALING')],
-          choiceTraits: [trait('HIGH_HEALING', 9001, 100, 65)],
-          with: withJinx,
-          choiceDuos: [duo(9001, 100, 75)],
-        }),
-      );
-      const listed = b?.items.situational.filter((s) => s.itemId === 9001) ?? [];
-      expect(listed).toHaveLength(1);
-      expect(listed[0]?.reasons[0]).toMatchObject({ kind: 'duo', championIds: [222] });
-    });
-
-    test('no ally swap without enough games or gain, and no tag rule for allies', () => {
-      const run = (rows: ChoiceDuoRow[], extra: Partial<BuildData> = {}) =>
-        recommendBuild(
-          req({ ...LEONA, allies }),
-          data({
-            championTraits,
-            compTraits: [compTrait('ally', 'AP_HEAVY')],
-            with: withJinx,
-            choiceDuos: rows,
-            ...extra,
-          }),
-        )?.items.situational;
-      // Under minContextGames (15), however good.
-      expect(run([duo(9007, 14, 14)])).toEqual([]);
-      // Gain under swapMinGain (0.01): 51 % with Jinx vs 49.5 % without, shrunk.
-      expect(run([duo(9007, 100, 51)])).toEqual([]);
-      // Good with Jinx, but no better than overall (+13 points either way).
-      const strong = [...data().choices, c('item', '9008', 200, 130, 4.5)];
-      expect(run([duo(9008, 100, 66)], { choices: strong })).toEqual([]);
-    });
-
-    test('a core item that does notably better with the duo partner says so', () => {
-      // Knight's Vow (core) with Jinx: 67 % vs 33 % without her.
-      const b = recommendBuild(
-        req({ ...LEONA, allies }),
-        data({ championTraits, with: withJinx, choiceDuos: [duo(3109, 150, 100)] }),
-      );
-      expect(b?.items.situational).toEqual([]);
-      const knightsVow = b?.items.core.find((i) => i.itemId === 3109);
-      expect(knightsVow?.reasons[0]).toMatchObject({
-        kind: 'duo',
-        championIds: [222],
-        games: 150,
-        itemId: 3109,
-      });
-      expect(knightsVow?.reasons[0]?.label).toMatch(/^\+\d+\.\d% with Jinx when built/);
-    });
-  });
-
   test('base choices: equal records go to the lowest key, whatever the row order', () => {
     const tied = [c('spells', '4,14', 500, 250), c('spells', '3,4', 500, 250)];
     const rest = data().choices.filter((ch) => ch.kind !== 'spells');
@@ -1498,37 +1024,6 @@ describe('recommendBuild', () => {
       const b = recommendBuild(req(LEONA), data({ choices: [...rest, ...order] }));
       expect(b?.summonerSpells.spellIds).toEqual([4, 3]);
     }
-  });
-
-  test('tag rule fallback when the trait has no data', () => {
-    const healers = {
-      ...LEONA,
-      enemies: [
-        { championId: 16, role: 'UTILITY' },
-        { championId: 19, role: 'JUNGLE' },
-      ],
-    };
-    const championTraits = [
-      traitsOf(CUR, 16, { healingPerMin: 120 }),
-      traitsOf(CUR, 19, { healingPerMin: 60 }),
-    ];
-    // Thornmail (anti-heal) is in the core: it gets the reason, nothing is added.
-    const withThornmail = recommendBuild(req(healers), data({ championTraits }));
-    const thornmail = withThornmail?.items.core.find((i) => i.itemId === 3075);
-    expect(thornmail?.reasons[0]).toMatchObject({ kind: 'tag_rule', trait: 'HIGH_HEALING' });
-    expect(withThornmail?.items.situational).toEqual([]);
-
-    // Without it, the anti-heal item this champion builds is suggested.
-    const choices = data().choices.filter((ch) => ch.choice !== '3075');
-    const b = recommendBuild(req(healers), data({ championTraits, choices }));
-    const rule = b?.items.situational.find((s) => s.reasons[0]?.kind === 'tag_rule');
-    expect(rule?.itemId).toBe(3011);
-    expect(rule?.reasons[0]).toMatchObject({
-      kind: 'tag_rule',
-      delta: 0,
-      games: 0,
-      trait: 'HIGH_HEALING',
-    });
   });
 
   test('says when the previous patch weighs most', () => {
@@ -1606,8 +1101,11 @@ describe('recommendBuild', () => {
         games: 600,
       },
     ]);
-    // Not in the other item lists.
-    const listed = [...(b?.items.starting ?? []), ...(b?.items.core ?? [])].map((i) => i.itemId);
+    // Not in the item lists.
+    const listed = [
+      ...(b?.items.starters ?? []).flatMap((s) => s.itemIds),
+      ...[...(b?.items.boots ?? []), ...(b?.items.legendary ?? [])].map((i) => i.itemId),
+    ];
     expect(listed).not.toContain(3869);
   });
 
@@ -1706,9 +1204,7 @@ describe('recommendBuild', () => {
     ).not.toHaveProperty('lanePhase');
   });
 
-  test('late items: the most built after the core among the players who get that far', () => {
-    // Without items built that late (or without the players' item counts): none.
-    expect(recommendBuild(req(LEONA), data())?.items.late).toEqual([]);
+  describe('late items: a swap may sell the items most built after the usual builds', () => {
     // 300 players complete 5 items or more, 600 complete 4 or more. Spirit Visage is a fifth item
     // for 120 of them (40 %); Chemtech Putrifier comes around the same point for 30 (under 10 %).
     const choices = [
@@ -1719,28 +1215,69 @@ describe('recommendBuild', () => {
       c('items_done', '5', 200, 120),
       c('items_done', '6', 100, 70),
     ];
-    const b = recommendBuild(req(LEONA), data({ choices }));
-    expect(b?.items.late.map((item) => item.itemId)).toEqual([3065]);
-    const reason = b?.items.late[0]?.reasons[0];
-    expect(reason).toMatchObject({ kind: 'popularity', games: 120, itemId: 3065 });
-    expect(reason?.label).toMatch(
-      /^Built by 40\.0% of the players who get that far into their build, [+−]\d+\.\d% vs the others \(120 games\)$/,
-    );
-    // It is not one of the core builds' items, and the core does not change.
-    const core = b?.items.coreBuilds.flatMap((x) => x.items.map((item) => item.itemId)) ?? [];
-    expect(core).not.toContain(3065);
-    expect(b?.items.core.map((item) => item.itemId)).toEqual(
-      recommendBuild(req(LEONA), data())?.items.core.map((item) => item.itemId),
-    );
+    /** Soraka + Warwick: a heal-heavy enemy pair. */
+    const healers = {
+      ...LEONA,
+      enemies: [
+        { championId: 16, role: 'UTILITY' },
+        { championId: 19, role: 'JUNGLE' },
+      ],
+    };
+    const healing = (rows: ChoiceTraitRow[]): BuildData =>
+      data({
+        choices,
+        championTraits: [
+          traitsOf(CUR, 89),
+          traitsOf(CUR, 16, { healingPerMin: 120 }),
+          traitsOf(CUR, 19, { healingPerMin: 60 }),
+        ],
+        compTraits: [
+          {
+            patch: CUR,
+            position: 'UTILITY',
+            championId: 89,
+            side: 'enemy',
+            trait: 'HIGH_HEALING',
+            games: 300,
+            wins: 150,
+          },
+        ],
+        choiceTraits: rows,
+      });
+    const vsHealing = (item: number, games: number, wins: number): ChoiceTraitRow => ({
+      trait: 'HIGH_HEALING',
+      kind: 'item',
+      choice: String(item),
+      games,
+      wins,
+    });
 
-    // A swap that sells a late item can be listed; without the late item it cannot.
-    const itemSwaps = [
-      { patch: CUR, soldItemId: 3065, boughtItemId: 3011, games: 12, minuteSum: 12 * 36 },
-    ];
-    expect(recommendBuild(req(LEONA), data({ choices, itemSwaps }))?.items.lateSwaps).toEqual([
-      { sellItemId: 3065, buyItemId: 3011, games: 12, minute: 36 },
-    ]);
-    expect(recommendBuild(req(LEONA), data({ itemSwaps }))?.items.lateSwaps).toEqual([]);
+    test('built by enough of the players who get that far', () => {
+      expect(sellable(LEONA, data({ choices }), 3065)).toBe(true);
+      expect(sellable(LEONA, data({ choices }), 3011)).toBe(false);
+      // Without items built that late: none.
+      expect(sellable(LEONA, data(), 3065)).toBe(false);
+    });
+
+    test('not an item answering this game (doing notably better vs an enemy trait)', () => {
+      // Spirit Visage: 83 % vs heal-heavy teams when built (60 % overall).
+      expect(sellable(healers, healing([vsHealing(3065, 60, 50)]), 3065)).toBe(false);
+      // Under minContextGames (15), however good: still a late item.
+      expect(sellable(healers, healing([vsHealing(3065, 14, 14)]), 3065)).toBe(true);
+    });
+
+    test('not an item answering this game (doing notably better with the duo partner)', () => {
+      const duo = (games: number, wins: number): Partial<BuildData> => ({
+        with: [withAlly(CUR, 89, 222, 'BOTTOM', 300, 150)],
+        choiceDuos: [
+          { partnerId: 222, partnerPosition: 'BOTTOM', kind: 'item', choice: '3065', games, wins },
+        ],
+      });
+      const withJinx = { ...LEONA, allies: [{ championId: 222, role: 'BOTTOM' }] };
+      expect(sellable(withJinx, data({ choices, ...duo(100, 80) }), 3065)).toBe(false);
+      // Worse with Jinx: still a late item.
+      expect(sellable(withJinx, data({ choices, ...duo(100, 45) }), 3065)).toBe(true);
+    });
   });
 
   test('late-game swaps: both patches summed whatever the build weighting, empty without rows', () => {

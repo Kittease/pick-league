@@ -618,23 +618,6 @@ export interface RecommendedItem {
 }
 
 /**
- * One core build: a path of first three completed items (taken by enough matches), completed to
- * the core size with the most built items, boots included at their usual slot.
- */
-export interface CoreBuild {
-  /** Completed items in buy order (boots included at their usual slot). */
-  items: RecommendedItem[];
-  /** Matches whose first three completed items were this build's, in this order. */
-  games: number;
-  /** Win rate of those matches, 0..1. */
-  winRate: number;
-  /** Share of the matches with three completed items that took this path, 0..1. */
-  share: number;
-  /** Why this build: its record, how it compares with core build 1, the lane matchup. */
-  reasons: Reason[];
-}
-
-/**
  * A late-game swap: a completed item players of the champion + role sell once their build is
  * full (6 completed items bought, boots included) and the completed item they buy in its place.
  * Explains, never scores: no win rate (only players in long games they are winning can afford
@@ -647,16 +630,6 @@ export interface LateSwap {
   games: number;
   /** Average game minute of the sale, one decimal. */
   minute: number;
-}
-
-/** An item usually completed after the core, see `ItemsRecommendation.late`. */
-export interface LateItem {
-  itemId: number;
-  /** Matches where it was built. */
-  games: number;
-  /** Share of the players who get that far into their build (its usual slot) who build it, 0..1. */
-  share: number;
-  reasons: Reason[];
 }
 
 /**
@@ -781,33 +754,12 @@ export interface ItemsRecommendation {
    * a context of this game.
    */
   legendary: ItemOption[];
-  /** Starting purchase, e.g. [World Atlas, Health Potion x2] → item ids, duplicates allowed. */
-  starting: RecommendedItem[];
-  /** Early purchases before the first completed item (components, boots), in buy order. */
-  early: RecommendedItem[];
-  /**
-   * Completed items in buy order (boots included at their usual slot): the items of
-   * `coreBuilds[0]`, kept for clients that only know one core build (its first item also
-   * carries the build's record among its reasons).
-   */
-  core: RecommendedItem[];
-  /**
-   * 1 to 3 core builds, best first: the most successful one, then genuinely different paths with
-   * enough matches. Situational items apply to all of them.
-   */
-  coreBuilds: CoreBuild[];
-  /** Adaptations to this game's enemies/allies. */
-  situational: RecommendedItem[];
-  /**
-   * Late items: the items most often completed after the core (fifth completed item or later),
-   * most built first, at most 3; none of them is in a core build or situational. Empty when no
-   * item is built that late often enough.
-   */
-  late: LateItem[];
   /**
    * Late-game swaps of the champion + role (at most 3, each seen in at least 10 games), in
-   * reading order: a swap only sells an item of the core builds or late items above, a pair of
-   * boots, or the item bought by a swap before it; among those, the most frequent first. Empty for most rarely played champions.
+   * reading order: a swap only sells an item of the champion + role's usual builds (the first
+   * four completed items of its most successful item paths) or one of the items they most often
+   * complete after those, a pair of boots, or the item bought by a swap before it; among those,
+   * the most frequent first. Empty for most rarely played champions.
    */
   lateSwaps: LateSwap[];
   /**

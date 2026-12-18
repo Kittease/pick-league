@@ -158,8 +158,6 @@ export const ENGINE_CONFIG = {
       runeShardFlex: 3000,
       runeShardDefense: 10000,
       spells: 1000,
-      starter: 1200,
-      boots: 300,
       /** First completed item (among games with 3 completed items). */
       coreFirst: 1200,
       /** Second and third completed items, given the previous ones. */
@@ -168,7 +166,6 @@ export const ENGINE_CONFIG = {
       skill_max: 300,
       /** Items vs players at the same point of their build (see `stageReference`). */
       item: 200,
-      early_item: 450,
       /** Support quest upgrades: no measurable difference, popularity decides. */
       quest_item: Number.POSITIVE_INFINITY,
       /** Anything else. */
@@ -178,33 +175,35 @@ export const ENGINE_CONFIG = {
     switchMinGain: 0.01,
     /** Minimum games of a choice vs a lane opponent / trait before it can be considered. */
     minContextGames: 15,
-    /** Minimum (trait-specific delta − overall delta) for a data-backed item swap. */
+    /**
+     * Minimum (context-specific delta − overall delta) for a data-backed item answering a context
+     * of this game (see `swapSellableItems` in build.ts).
+     */
     swapMinGain: 0.01,
-    /** Max situational items. */
+    /** Items answering this game, at most. */
     maxSituational: 4,
-    /** Completed items in the core. */
+    /** Completed items in a usual build. */
     coreSize: 4,
     /**
-     * Core builds: 3-item paths ranked like `bestChoice` (shrunk delta among the 3-item paths +
-     * popularity bonus), each with a different item set from the ones before it (a different
-     * first item or at least 2 different items). Without a qualifying path, the first three
-     * items are picked one at a time.
+     * Usual builds (the items a late-game swap may sell, see `swapSellableItems` in build.ts):
+     * 3-item paths ranked like `bestChoice` (shrunk delta among the 3-item paths + popularity
+     * bonus), each with a different item set from the ones before it (a different first item or
+     * at least 2 different items). Without a qualifying path, the first three items are picked
+     * one at a time.
      */
     altCores: {
-      /** Core builds returned at most, the most successful one included. */
+      /** Usual builds at most, the most successful one included. */
       max: 3,
-      /** Matches a path needs to be offered as a core build. */
+      /** Matches a path needs to count as a usual build. */
       minGames: 20,
-      /** Shrunk win-rate delta vs every 3-item path a core build needs at least. */
+      /** Shrunk win-rate delta vs every 3-item path a usual build needs at least. */
       minDelta: -0.01,
     },
-    /** An early component is listed if bought by at least this share of players. */
-    earlyItemMinShare: 0.3,
-    maxEarlyItems: 4,
     /**
-     * Late items: the items most built after the core (usual slot from `coreSize` + 0.5 on, i.e.
-     * fifth completed item or later), shown when at least this share of the players who get that
-     * far build them, at most `maxLateItems`.
+     * Late items (a late-game swap may sell them too): the items most built after the usual
+     * builds (usual slot from `coreSize` + 0.5 on, i.e. fifth completed item or later), counted
+     * when at least this share of the players who get that far build them, at most
+     * `maxLateItems`.
      */
     lateItemMinShare: 0.1,
     maxLateItems: 3,
@@ -307,7 +306,7 @@ export const ENGINE_CONFIG = {
       keystones: { minShare: 0.005 },
       spells: { minShare: 0.005, max: 8 },
     },
-    /** Tag rules only suggest items this champion+role built at least this many times. */
+    /** Tag rules only count items this champion+role built at least this many times. */
     tagRuleMinItemGames: 5,
     /** Minimum games of a full skill sequence to use it instead of a synthesised one. */
     minSkillSequenceGames: 3,

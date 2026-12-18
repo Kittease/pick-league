@@ -1,11 +1,11 @@
 /**
- * Build recommendations, layered:
- * 1. base = best choice for champion+role (shrunk win-rate delta + popularity bonus),
- * 2. adjusted for the lane opponent (choices vs that opponent),
- * 3. adjusted for enemy composition traits (data-backed deltas, else Data Dragon tag rules),
- * 4. situational items also answer the own team: duo partner and ally composition traits
- *    (data-backed deltas only).
- * Runes (keystone, page, shards) and summoner spells stay at layer 1: no context moves them.
+ * Build recommendations:
+ * - runes (keystone, page, shards), summoner spells and the item lists (starters, boots,
+ *   legendary items) are scored on every game of the champion + role: no context of this game
+ *   moves them; what players take in this game's contexts is described, never scored;
+ * - the skill order adjusts for the lane opponent, the support quest upgrade for the lane
+ *   opponent and the enemy composition traits;
+ * - late-game swaps explain a build and never change it.
  * Every piece carries reasons with the win-rate delta and sample size.
  */
 import type {
@@ -13,12 +13,10 @@ import type {
   BuildResponse,
   ChoiceAdaptation,
   CompTrait,
-  CoreBuild,
   ItemFlag,
   ItemOption,
   ItemsRecommendation,
   KeystoneOption,
-  LateItem,
   PatchId,
   Reason,
   RecommendedItem,
@@ -53,7 +51,6 @@ import { lateSwaps } from './late-swaps.ts';
 import {
   formatDelta,
   formatGames,
-  formatMatches,
   formatRate,
   type PatchChoice,
   round,
@@ -343,7 +340,6 @@ export function recommendBuild(req: BuildRequest, data: BuildData): BuildRespons
   const role = req.role;
   const names = data.names;
   const baseline = data.baseline;
-  const baseWr = winRate(baseline);
   const byKind = (kind: ChoiceKind) => data.choices.filter((c) => c.kind === kind);
   // Said while the previous patch weighs most, unless the whole role has no current games yet.
   const roleHasCurrentGames = data.roleStats.some(
@@ -380,7 +376,7 @@ export function recommendBuild(req: BuildRequest, data: BuildData): BuildRespons
     data,
   );
   const traitContexts = enemyTraits.map((t) => traitContext(t, data));
-  // Own team (situational items only): duo partner(s) and ally composition traits.
+  // Own team: duo partner(s) and ally composition traits (see `swapSellableItems`).
   const duoRoles = DUO_ROLES[role];
   const duoContexts = assignRoles(req.allies, playRates, [role])
     .filter((a) => duoRoles.includes(a.role))
@@ -414,15 +410,12 @@ export function recommendBuild(req: BuildRequest, data: BuildData): BuildRespons
   const items = recommendItems({
     byKind,
     baseline,
-    baseWr,
     primaryMatchup,
     traitContexts,
     adaptationContexts,
     allyContexts: [...duoContexts, ...allyTraitContexts],
-    enemyTraits,
     data,
     damage,
-    fallback,
   });
 
   const lanePhase = recommendLanePhase(req, data, laneOpponents[0]);
@@ -433,17 +426,7 @@ export function recommendBuild(req: BuildRequest, data: BuildData): BuildRespons
     patchesUsed: data.patch.patches,
     games: baseline.games,
     confidence: round(sampleConfidence(baseline.games, B.confidenceK), 3),
-    items: {
-      ...items,
-      // Only swaps selling an item shown (core builds, late items), or bought by an earlier swap.
-      lateSwaps: lateSwaps(
-        data.itemSwaps ?? [],
-        data.items,
-        [items.core, ...items.coreBuilds.map((c) => c.items), items.late]
-          .flat()
-          .map((item) => item.itemId),
-      ),
-    },
+    items,
     runes,
     summonerSpells,
     skillOrder,
@@ -1388,7 +1371,6 @@ function recommendSkills(
 interface ItemsInput {
   byKind: (k: ChoiceKind) => ChoiceRow[];
   baseline: GamesWins;
-  baseWr: number;
   primaryMatchup: Context | undefined;
   traitContexts: readonly Context[];
   /**
@@ -1396,12 +1378,10 @@ interface ItemsInput {
    * profiles, then every lane opponent (two in the bot lane).
    */
   adaptationContexts: readonly Context[];
-  /** Duo partner(s), then active ally traits: data-backed situational items only. */
+  /** Duo partner(s), then active ally traits. */
   allyContexts: readonly Context[];
-  enemyTraits: readonly CompTrait[];
   data: BuildData;
   damage: 'physical' | 'magic';
-  fallback: Reason[];
 }
 
 /** Whether a (non-boots) item satisfies a tag rule (by explicit id or Data Dragon tag). */
@@ -1413,230 +1393,18 @@ function itemMatchesRule(id: number, info: ItemInfo | undefined, rule: TagRule):
   );
 }
 
-/** Everything but the late-game swaps, which are not a recommendation (see `late-swaps.ts`). */
-function recommendItems(input: ItemsInput): Omit<ItemsRecommendation, 'lateSwaps'> {
-  const { byKind, baseline, baseWr, primaryMatchup, traitContexts, allyContexts } = input;
-  const { data, damage, fallback } = input;
+/**
+ * The ranked item lists, the support quest upgrade and the late-game swaps (which are not a
+ * recommendation, see `late-swaps.ts`).
+ */
+function recommendItems(input: ItemsInput): ItemsRecommendation {
+  const { byKind, baseline, primaryMatchup, traitContexts, data } = input;
   const names = data.names;
   const itemRows = byKind('item');
   const itemRow = new Map(itemRows.map((r) => [Number(r.choice), r]));
   const isBoots = (id: number) => data.items.get(id)?.isBoots ?? false;
 
-  /**
-   * Delta of building an item (its row `r` among `rows`) vs not building it, among the players
-   * at the same point of their build (`stageReference` at the item's usual slot); among every
-   * game of `total` when the stats have no `items_done` rows. Null without a comparison group.
-   */
-  const builtDelta = (
-    r: GamesWins,
-    id: number,
-    rows: Context['rows'],
-    total: GamesWins,
-  ): number | null => {
-    const avgPos = itemRow.get(id)?.avgPos ?? null;
-    const pool = (avgPos !== null ? stageReference(rows, avgPos) : null) ?? total;
-    const restGames = pool.games - r.games;
-    if (restGames < 1) return null;
-    const restWr = Math.min(1, Math.max(0, (pool.wins - r.wins) / restGames));
-    return shrink(winRate(r) - restWr, r.games, kOf('item'));
-  };
-  const hasStages = data.choices.some((r) => r.kind === 'items_done');
-  // Overall delta of building an item vs not building it.
-  const itemDelta = (id: number): number => {
-    const r = itemRow.get(id);
-    return r ? (builtDelta(r, id, data.choices, baseline) ?? 0) : 0;
-  };
-  const itemReason = (id: number): Reason[] => {
-    const r = itemRow.get(id);
-    if (!r) return [];
-    const share = baseline.games > 0 ? r.games / baseline.games : 0;
-    const delta = itemDelta(id);
-    return [
-      {
-        kind: 'popularity',
-        label: hasStages
-          ? `Built in ${formatRate(share)} of games, ${formatDelta(delta)} vs players at the same point of their build (${formatGames(r.games)})`
-          : `Built in ${formatRate(share)} of games, ${formatRate(winRate(r))} win rate (${formatGames(r.games)})`,
-        delta: round(hasStages ? delta : shrink(winRate(r) - baseWr, r.games, kOf('item'))),
-        games: r.games,
-        itemId: id,
-      },
-    ];
-  };
-
-  // Starting items.
-  const starterBase = bestChoice(byKind('starter'), kOf('starter'));
-  let starterKey = starterBase?.row.choice ?? '';
-  const starterReasons: Reason[] = [...baseReason(starterBase, 'Most successful start')];
-  if (primaryMatchup && starterKey) {
-    const res = adjustInContext(primaryMatchup, 'starter', starterKey);
-    starterKey = res.choice;
-    const what = parseIntList(res.choice)
-      .map((id) => names.item(id))
-      .join(' + ');
-    const r = contextReason(res, what);
-    if (r) starterReasons.unshift(r);
-  }
-  const starting: RecommendedItem[] = parseIntList(starterKey).map((itemId) => ({
-    itemId,
-    reasons: starterReasons,
-  }));
-
-  // Core: the first three items one at a time among the games with 3 completed items (first
-  // item, then the second after it, then the third), since whole 3-item paths are too
-  // fragmented to pick at once; completed with the most built items.
-  const paths = byKind('core3').filter((r) => parseIntList(r.choice).length === 3);
-  const coreIds: number[] = [];
-  for (let i = 0; i < 3; i++) {
-    const among = paths.filter((r) => {
-      const ids = parseIntList(r.choice);
-      return coreIds.every((id, j) => ids[j] === id);
-    });
-    const next = bestChoice(
-      groupChoices(among, (r) => String(parseIntList(r.choice)[i])),
-      i === 0 ? kOf('coreFirst') : kOf('coreNext'),
-    );
-    if (!next) break;
-    coreIds.push(Number(next.row.choice));
-  }
-  const allPaths = sumStats(paths);
-  const scorePath = (row: ChoiceRow): Scored => ({
-    row,
-    delta: shrink(winRate(row) - winRate(allPaths), row.games, kOf('coreNext')),
-    share: allPaths.games > 0 ? row.games / allPaths.games : 0,
-  });
-  const pathRow = paths.find((r) => r.choice === coreIds.join(','));
-  const core3: Scored | null = pathRow && allPaths.games > 0 ? scorePath(pathRow) : null;
-
-  // Core builds: the 3-item paths with enough matches, ranked like every other choice (shrunk
-  // win-rate delta vs all paths plus a popularity bonus), each with a genuinely different item
-  // set from the ones before it (a different first item, or at least 2 other items). Without
-  // such a path, the item-by-item pick above stands alone.
-  const A = B.altCores;
-  const differs = (a: readonly number[], b: readonly number[]) => {
-    const missing = a.filter((id) => !b.includes(id)).length;
-    return missing > 0 && (a[0] !== b[0] || missing >= 2);
-  };
-  const candidates = paths
-    .filter((r) => r.games >= A.minGames)
-    .map(scorePath)
-    .filter((s) => s.delta >= A.minDelta)
-    .sort(
-      (a, b) =>
-        b.delta + B.popularityWeight * b.share - (a.delta + B.popularityWeight * a.share) ||
-        b.row.games - a.row.games ||
-        byKey(a.row.choice, b.row.choice),
-    );
-  const chosen: { path: number[]; scored: Scored | null }[] = [];
-  for (const s of candidates) {
-    if (chosen.length >= A.max) break;
-    const path = parseIntList(s.row.choice);
-    if (chosen.every((c) => differs(path, c.path))) chosen.push({ path, scored: s });
-  }
-  if (chosen.length === 0) chosen.push({ path: [...coreIds], scored: core3 });
-  coreIds.splice(0, coreIds.length, ...(chosen[0]?.path ?? []));
-
-  /** A path completed to the core size with the most built (non-boots) items bought after it. */
-  const fillCore = (path: readonly number[]): number[] => {
-    const ids = [...path];
-    const extra = itemRows
-      .filter((r) => !ids.includes(Number(r.choice)) && !isBoots(Number(r.choice)))
-      .filter((r) => (r.avgPos ?? 0) >= path.length - 0.5)
-      .sort((a, b) => b.games - a.games || Number(a.choice) - Number(b.choice));
-    for (const r of extra) {
-      if (ids.length >= B.coreSize) break;
-      ids.push(Number(r.choice));
-    }
-    return ids;
-  };
-  coreIds.push(...fillCore(coreIds).slice(coreIds.length));
-
-  const pathName = (path: readonly number[]) => path.map((id) => names.item(id)).join(' + ');
-  const firstPath = chosen[0]?.path ?? [];
-  const firstScored = chosen[0]?.scored ?? null;
-  const buildReasons = (path: readonly number[], s: Scored | null, index: number): Reason[] => {
-    if (!s) return [...fallback];
-    const record = `${formatRate(winRate(s.row))} win rate, taken in ${formatRate(s.share)} of matches with three completed items (${formatMatches(s.row.games)})`;
-    if (index === 0) {
-      return [
-        ...fallback,
-        {
-          kind: 'base',
-          label: `Most successful first three items: ${record}`,
-          delta: round(s.delta),
-          games: s.row.games,
-        },
-      ];
-    }
-    const added = path.filter((id) => !firstPath.includes(id));
-    const dropped = firstPath.filter((id) => !path.includes(id));
-    const what =
-      path[0] !== firstPath[0]
-        ? `Starts with ${names.item(path[0] ?? 0)} instead of ${names.item(firstPath[0] ?? 0)}`
-        : `${pathName(added)} instead of ${pathName(dropped)}`;
-    const reasons: Reason[] = [
-      ...fallback,
-      { kind: 'base', label: `${what}: ${record}`, delta: round(s.delta), games: s.row.games },
-    ];
-    if (firstScored) {
-      const gap = s.delta - firstScored.delta;
-      const ratio = s.row.games / Math.max(1, firstScored.row.games);
-      const popularity =
-        ratio >= 1.1
-          ? `${ratio.toFixed(1)}× as popular`
-          : ratio <= 1 / 1.1
-            ? `${(1 / ratio).toFixed(1)}× less popular`
-            : 'as popular';
-      reasons.push({
-        kind: 'popularity',
-        label: `vs core build 1: ${formatRate(winRate(s.row))} vs ${formatRate(winRate(firstScored.row))} win rate, ${popularity} (${formatMatches(s.row.games)} vs ${formatMatches(firstScored.row.games)})`,
-        delta: round(gap),
-        games: s.row.games,
-      });
-    }
-    return reasons;
-  };
-  const coreBuilds: CoreBuild[] = chosen.map(({ path, scored }, index) => {
-    const ids = index === 0 ? coreIds : fillCore(path);
-    return {
-      items: ids.map((itemId) => ({ itemId, reasons: itemReason(itemId) })),
-      games: scored?.row.games ?? 0,
-      winRate: round(winRate(scored?.row)),
-      share: round(scored?.share ?? 0),
-      reasons: buildReasons(path, scored, index),
-    };
-  });
-
-  // Boots, adjusted for the lane opponent and enemy traits, inserted at their usual slot of
-  // every core build.
-  const bootsRows = byKind('boots');
-  const bootsBase = bestChoice(bootsRows, kOf('boots'));
-  if (bootsBase) {
-    const reasons: Reason[] = [
-      ...baseReason(
-        bootsBase,
-        `Most successful boots (${names.item(Number(bootsBase.row.choice))})`,
-      ),
-    ];
-    const sw = bestSwitch(
-      [...(primaryMatchup ? [primaryMatchup] : []), ...traitContexts],
-      'boots',
-      bootsBase.row.choice,
-    );
-    const bootsKey = sw.choice;
-    if (sw.winner) {
-      const r = contextReason(sw.winner, names.item(Number(sw.winner.choice)));
-      if (r) reasons.unshift(r);
-    }
-    const row = bootsRows.find((r) => r.choice === bootsKey) ?? bootsBase.row;
-    for (const build of coreBuilds) {
-      const slot = Math.max(0, Math.min(build.items.length, Math.round(row.avgPos ?? 1)));
-      build.items.splice(slot, 0, { itemId: Number(bootsKey), reasons: [...reasons] });
-    }
-  }
-  const core = coreBuilds[0]?.items ?? [];
-
-  // Support quest upgrade, adjusted for the lane opponent and enemy traits like boots.
+  // Support quest upgrade, adjusted for the lane opponent and enemy traits.
   const questRows = byKind('quest_item');
   const questGames = questRows.reduce((s, r) => s + r.games, 0);
   const questBase =
@@ -1665,47 +1433,131 @@ function recommendItems(input: ItemsInput): Omit<ItemsRecommendation, 'lateSwaps
     questUpgrade = { itemId: Number(sw.choice), reasons };
   }
 
-  // Early components.
-  const early: RecommendedItem[] = byKind('early_item')
-    .filter((r) => baseline.games > 0 && r.games / baseline.games >= B.earlyItemMinShare)
-    .sort((a, b) => (a.avgPos ?? 0) - (b.avgPos ?? 0) || Number(a.choice) - Number(b.choice))
-    .slice(0, B.maxEarlyItems)
-    .map((r) => ({
-      itemId: Number(r.choice),
-      reasons: [
-        {
-          kind: 'popularity',
-          label: `Bought before the first item in ${formatRate(r.games / baseline.games)} of games (${formatGames(r.games)})`,
-          delta: 0,
-          games: r.games,
-          itemId: Number(r.choice),
-        },
-      ],
-    }));
+  const lists = rankItemLists({ ...input, itemRow, isBoots });
 
-  // Situational items.
-  const taken = new Set(core.map((c) => c.itemId));
-  const situational: RecommendedItem[] = [];
-  const coreNonBoots = coreIds.filter((id) => !isBoots(id));
-  /** Core item (not the first) doing worst in the context: the one a situational item replaces. */
-  // Core items that already answer an active enemy trait (e.g. anti-heal vs healing) are kept.
-  const answersActiveTrait = (id: number) =>
-    TAG_RULES.some(
-      (rule) =>
-        input.enemyTraits.includes(rule.trait) &&
-        (!rule.damage || rule.damage === damage) &&
-        itemMatchesRule(id, data.items.get(id), rule),
-    );
-  const weakestCore = (ctx: Context | null): number | null => {
-    const pool = coreNonBoots.slice(1).filter((id) => !answersActiveTrait(id));
-    if (pool.length === 0) return null;
-    if (!ctx) return pool[pool.length - 1] ?? null;
-    return pool.reduce((worst, id) =>
-      contextDelta(ctx, 'item', String(id)).delta < contextDelta(ctx, 'item', String(worst)).delta
-        ? id
-        : worst,
-    );
+  return {
+    ...lists,
+    lateSwaps: lateSwaps(
+      data.itemSwaps ?? [],
+      data.items,
+      swapSellableItems(input, itemRows, itemRow, isBoots),
+    ),
+    ...(questUpgrade ? { questUpgrade } : {}),
   };
+}
+
+/**
+ * The completed items a late-game swap may sell besides boots (see `late-swaps.ts`): the items
+ * of the champion + role's usual builds and the items most often completed after them.
+ *
+ * Usual builds: the 3-item paths with enough matches, ranked like every other choice (shrunk
+ * win-rate delta vs all paths plus a popularity bonus), each with a genuinely different item set
+ * from the ones before it (a different first item, or at least 2 other items), at most
+ * `altCores.max`; without such a path, the first three items picked one at a time. Each path is
+ * completed to `coreSize` items with the most built items bought after it.
+ *
+ * Items completed after them: the most built from the fifth completed item on, among the
+ * players who get that far, but neither an item of a usual build nor an item answering this
+ * game (one per context: lane opponent, active enemy traits, duo partners, active ally traits;
+ * the item doing notably better there than overall, else for an enemy trait a Data Dragon tag
+ * rule).
+ */
+function swapSellableItems(
+  input: ItemsInput,
+  itemRows: readonly ChoiceRow[],
+  itemRow: ReadonlyMap<number, ChoiceRow>,
+  isBoots: (id: number) => boolean,
+): number[] {
+  const { byKind, baseline, primaryMatchup, traitContexts, allyContexts, data, damage } = input;
+
+  /**
+   * Delta of building an item (its row `r` among `rows`) vs not building it, among the players
+   * at the same point of their build (`stageReference` at the item's usual slot); among every
+   * game of `total` when the stats have no `items_done` rows. Null without a comparison group.
+   */
+  const builtDelta = (
+    r: GamesWins,
+    id: number,
+    rows: Context['rows'],
+    total: GamesWins,
+  ): number | null => {
+    const avgPos = itemRow.get(id)?.avgPos ?? null;
+    const pool = (avgPos !== null ? stageReference(rows, avgPos) : null) ?? total;
+    const restGames = pool.games - r.games;
+    if (restGames < 1) return null;
+    const restWr = Math.min(1, Math.max(0, (pool.wins - r.wins) / restGames));
+    return shrink(winRate(r) - restWr, r.games, kOf('item'));
+  };
+  // Overall delta of building an item vs not building it.
+  const itemDelta = (id: number): number => {
+    const r = itemRow.get(id);
+    return r ? (builtDelta(r, id, data.choices, baseline) ?? 0) : 0;
+  };
+
+  // The first three items one at a time among the games with 3 completed items (first item,
+  // then the second after it, then the third), since whole 3-item paths are too fragmented to
+  // pick at once.
+  const paths = byKind('core3').filter((r) => parseIntList(r.choice).length === 3);
+  const stepwise: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const among = paths.filter((r) => {
+      const ids = parseIntList(r.choice);
+      return stepwise.every((id, j) => ids[j] === id);
+    });
+    const next = bestChoice(
+      groupChoices(among, (r) => String(parseIntList(r.choice)[i])),
+      i === 0 ? kOf('coreFirst') : kOf('coreNext'),
+    );
+    if (!next) break;
+    stepwise.push(Number(next.row.choice));
+  }
+  const allPaths = sumStats(paths);
+  const A = B.altCores;
+  const differs = (a: readonly number[], b: readonly number[]) => {
+    const missing = a.filter((id) => !b.includes(id)).length;
+    return missing > 0 && (a[0] !== b[0] || missing >= 2);
+  };
+  const candidates = paths
+    .filter((r) => r.games >= A.minGames)
+    .map((row) => ({
+      row,
+      delta: shrink(winRate(row) - winRate(allPaths), row.games, kOf('coreNext')),
+      share: allPaths.games > 0 ? row.games / allPaths.games : 0,
+    }))
+    .filter((s) => s.delta >= A.minDelta)
+    .sort(
+      (a, b) =>
+        b.delta + B.popularityWeight * b.share - (a.delta + B.popularityWeight * a.share) ||
+        b.row.games - a.row.games ||
+        byKey(a.row.choice, b.row.choice),
+    );
+  const chosen: number[][] = [];
+  for (const s of candidates) {
+    if (chosen.length >= A.max) break;
+    const path = parseIntList(s.row.choice);
+    if (chosen.every((c) => differs(path, c))) chosen.push(path);
+  }
+  if (chosen.length === 0) chosen.push(stepwise);
+
+  /** A path completed to the core size with the most built (non-boots) items bought after it. */
+  const fillCore = (path: readonly number[]): number[] => {
+    const ids = [...path];
+    const extra = itemRows
+      .filter((r) => !ids.includes(Number(r.choice)) && !isBoots(Number(r.choice)))
+      .filter((r) => (r.avgPos ?? 0) >= path.length - 0.5)
+      .sort((a, b) => b.games - a.games || Number(a.choice) - Number(b.choice));
+    for (const r of extra) {
+      if (ids.length >= B.coreSize) break;
+      ids.push(Number(r.choice));
+    }
+    return ids;
+  };
+  const builds = chosen.map(fillCore);
+  const firstBuild = builds[0] ?? [];
+
+  // The items answering this game, at most `maxSituational`.
+  const taken = new Set(firstBuild);
+  const answers: number[] = [];
   /**
    * Delta of building a (non-boots) item vs not building it within the context, when the item
    * has the games there and beats its overall delta by `swapMinGain`; null otherwise.
@@ -1717,81 +1569,25 @@ function recommendItems(input: ItemsInput): Omit<ItemsRecommendation, 'lateSwaps
     if (delta === null) return null;
     return delta > 0 && delta - itemDelta(id) >= B.swapMinGain ? delta : null;
   };
-  const dataSwap = (ctx: Context): { itemId: number; delta: number; games: number } | null => {
-    let best: { itemId: number; delta: number; games: number } | null = null;
+  const dataSwap = (ctx: Context): { itemId: number; delta: number } | null => {
+    let best: { itemId: number; delta: number } | null = null;
     for (const r of ctx.rows) {
       const id = Number(r.choice);
       const delta = taken.has(id) ? null : contextGain(ctx, r);
       if (delta === null) continue;
       if (!best || delta > best.delta || (delta === best.delta && id < best.itemId))
-        best = { itemId: id, delta, games: r.games };
+        best = { itemId: id, delta };
     }
     return best;
   };
-  const addSituational = (itemId: number, replaces: number | null, reason: Reason) => {
+  const answer = (itemId: number) => {
     taken.add(itemId);
-    situational.push({
-      itemId,
-      replacesItemId: replaces,
-      reasons: [
-        { ...reason, itemId, ...(replaces !== null ? { replacesItemId: replaces } : {}) },
-        ...itemReason(itemId),
-      ],
-    });
+    answers.push(itemId);
   };
-
-  // A core item that does notably better with the own team (duo partner, active ally trait) says
-  // so, for the context where it gains most (same test as a situational swap).
-  for (const item of coreBuilds.flatMap((b) => b.items)) {
-    let best: { ctx: Context; delta: number; games: number } | null = null;
-    for (const ctx of allyContexts) {
-      const r = ctx.rows.find((x) => x.kind === 'item' && Number(x.choice) === item.itemId);
-      const delta = r ? contextGain(ctx, r) : null;
-      if (r && delta !== null && (!best || delta > best.delta))
-        best = { ctx, delta, games: r.games };
-    }
-    if (!best) continue;
-    item.reasons.unshift({
-      kind: best.ctx.kind,
-      label: `${formatDelta(best.delta)} ${best.ctx.label} when built (${formatGames(best.games)})`,
-      delta: round(best.delta),
-      games: best.games,
-      itemId: item.itemId,
-      ...(best.ctx.championIds ? { championIds: best.ctx.championIds } : {}),
-      ...(best.ctx.trait ? { trait: best.ctx.trait } : {}),
-    });
-  }
-
-  // A core build whose first three items include one doing notably better vs the lane opponent
-  // says so (same test as a situational swap), for the item that gains most.
-  if (primaryMatchup) {
-    for (const [index, build] of coreBuilds.entries()) {
-      const path = chosen[index]?.path ?? [];
-      let best: { itemId: number; delta: number; games: number } | null = null;
-      for (const id of path) {
-        const r = primaryMatchup.rows.find((x) => x.kind === 'item' && Number(x.choice) === id);
-        const delta = r ? contextGain(primaryMatchup, r) : null;
-        if (r && delta !== null && (!best || delta > best.delta))
-          best = { itemId: id, delta, games: r.games };
-      }
-      if (!best) continue;
-      const note = primaryMatchup.note ? `${primaryMatchup.note}, ` : '';
-      build.reasons.unshift({
-        kind: 'matchup',
-        label: `${formatDelta(best.delta)} ${primaryMatchup.label} when ${names.item(best.itemId)} is built (${note}${formatMatches(best.games)})`,
-        delta: round(best.delta),
-        games: best.games,
-        itemId: best.itemId,
-        ...(primaryMatchup.championIds ? { championIds: primaryMatchup.championIds } : {}),
-      });
-    }
-  }
-
-  // One answer per context (lane opponent, active enemy traits, duo partners, active ally
-  // traits), ranked before the cap: contexts with a data-backed swap by its delta (largest
-  // first), then the tag-rule ones (enemy traits only) in trait order. They are answered in that
-  // order, so an item answering several contexts goes to the one it helps most, and an item is
-  // only marked `taken` when it is returned.
+  // One answer per context, ranked before the cap: contexts with a data-backed answer by its
+  // delta (largest first), then the tag-rule ones (enemy traits only) in trait order. They are
+  // answered in that order, so an item answering several contexts goes to the one it helps
+  // most, and an item is only marked `taken` when it is an answer.
   const contexts = [...(primaryMatchup ? [primaryMatchup] : []), ...traitContexts, ...allyContexts];
   const ranked = contexts
     .map((ctx, order) => ({ ctx, order, delta: dataSwap(ctx)?.delta ?? null }))
@@ -1800,56 +1596,20 @@ function recommendItems(input: ItemsInput): Omit<ItemsRecommendation, 'lateSwaps
       if (a.delta !== null || b.delta !== null) return a.delta !== null ? -1 : 1;
       return a.order - b.order;
     });
-  const full = () => situational.length >= B.maxSituational;
+  const full = () => answers.length >= B.maxSituational;
   for (const { ctx } of ranked) {
     const swap = dataSwap(ctx);
     if (swap) {
-      if (full()) continue;
-      const replaces = weakestCore(ctx);
-      if (ctx.kind === 'matchup' || ctx.kind === 'duo') {
-        addSituational(swap.itemId, replaces, {
-          kind: ctx.kind,
-          label: `${formatDelta(swap.delta)} ${ctx.label} when built (${formatGames(swap.games)})`,
-          delta: round(swap.delta),
-          games: swap.games,
-          ...(ctx.championIds ? { championIds: ctx.championIds } : {}),
-        });
-      } else {
-        addSituational(swap.itemId, replaces, {
-          kind: ctx.kind === 'with_comp' ? 'with_comp' : 'item_swap',
-          label: `${formatDelta(swap.delta)} ${ctx.label} when built${replaces !== null ? ` instead of ${names.item(replaces)}` : ''} (${formatGames(swap.games)})`,
-          delta: round(swap.delta),
-          games: swap.games,
-          trait: ctx.trait as CompTrait,
-        });
-      }
+      if (!full()) answer(swap.itemId);
       continue;
     }
-    // No data-backed answer: Data Dragon tag rules, for enemy traits only.
+    // No data-backed answer: Data Dragon tag rules, for enemy traits only, restricted to items
+    // this champion+role actually builds; none when the first build already answers the trait.
     if (ctx.kind !== 'vs_comp') continue;
     const trait = ctx.trait as CompTrait;
-    // Fallback: Data Dragon tag rules, restricted to items this champion+role actually builds.
-    // A core item that already answers the trait gets the reason even when the list is full.
-    const told = new Set<CoreBuild>();
     for (const rule of TAG_RULES) {
       if (rule.trait !== trait || (rule.damage && rule.damage !== damage)) continue;
-      // Said once per core build that has one; situational items follow core build 1.
-      for (const build of coreBuilds) {
-        if (told.has(build)) continue;
-        const inBuild = build.items.find((c) =>
-          itemMatchesRule(c.itemId, data.items.get(c.itemId), rule),
-        );
-        inBuild?.reasons.unshift({
-          kind: 'tag_rule',
-          label: `Enemy team is ${TRAIT_LABELS[trait]}: ${names.item(inBuild.itemId)} already ${rule.why}`,
-          delta: 0,
-          games: 0,
-          itemId: inBuild.itemId,
-          trait,
-        });
-        if (inBuild) told.add(build);
-      }
-      if (core.some((c) => itemMatchesRule(c.itemId, data.items.get(c.itemId), rule))) break;
+      if (firstBuild.some((id) => itemMatchesRule(id, data.items.get(id), rule))) break;
       if (full()) break;
       const candidate = itemRows
         .map((r) => Number(r.choice))
@@ -1857,73 +1617,26 @@ function recommendItems(input: ItemsInput): Omit<ItemsRecommendation, 'lateSwaps
         .filter((id) => itemMatchesRule(id, data.items.get(id), rule))
         .sort((a, b) => (itemRow.get(b)?.games ?? 0) - (itemRow.get(a)?.games ?? 0) || a - b)[0];
       if (candidate === undefined) continue;
-      const replaces = weakestCore(null);
-      addSituational(candidate, replaces, {
-        kind: 'tag_rule',
-        label: `Enemy team is ${TRAIT_LABELS[trait]}: ${names.item(candidate)} (${rule.why})`,
-        delta: 0,
-        games: 0,
-        trait,
-      });
+      answer(candidate);
       break;
     }
   }
 
-  // Late items: what players most often complete after the core (Guardian Angel, a lifesteal
-  // item...), among the players who get that far. Not in any core build shown nor situational.
-  const shownIds = new Set([
-    ...core.map((item) => item.itemId),
-    ...coreBuilds.flatMap((b) => b.items.map((item) => item.itemId)),
-    ...situational.map((item) => item.itemId),
-  ]);
-  const late: LateItem[] = itemRows
+  // Items completed after the usual builds (Guardian Angel, a lifesteal item...), among the
+  // players who get that far.
+  const excluded = new Set([...builds.flat(), ...answers]);
+  const late = itemRows
     .map((r) => {
       const id = Number(r.choice);
       const stage = stageReference(data.choices, r.avgPos ?? 0);
       return { r, id, share: stage && stage.games > 0 ? Math.min(1, r.games / stage.games) : 0 };
     })
-    .filter(({ id }) => !shownIds.has(id) && !isBoots(id) && data.items.has(id))
+    .filter(({ id }) => !excluded.has(id) && !isBoots(id) && data.items.has(id))
     .filter(({ r }) => (r.avgPos ?? 0) >= B.coreSize + 0.5 && r.games >= B.minChoiceGames)
     .filter(({ share }) => share >= B.lateItemMinShare)
     .sort((a, b) => b.r.games - a.r.games || a.id - b.id)
     .slice(0, B.maxLateItems)
-    .map(({ r, id, share }) => ({
-      itemId: id,
-      games: r.games,
-      share: round(share),
-      reasons: [
-        {
-          kind: 'popularity' as const,
-          label: `Built by ${formatRate(share)} of the players who get that far into their build, ${formatDelta(itemDelta(id))} vs the others (${formatGames(r.games)})`,
-          delta: round(itemDelta(id)),
-          games: r.games,
-          itemId: id,
-        },
-      ],
-    }));
+    .map(({ id }) => id);
 
-  const lists = rankItemLists({ ...input, itemRow, isBoots });
-
-  return {
-    starting,
-    early,
-    ...lists,
-    // Clients that only know one core build: build 1, its path reasons on its first item.
-    core: core.map((item) =>
-      item.itemId === coreIds[0]
-        ? {
-            ...item,
-            reasons: [
-              ...fallback,
-              ...baseReason(core3, 'Most successful first three items'),
-              ...item.reasons,
-            ],
-          }
-        : item,
-    ),
-    coreBuilds,
-    situational,
-    late,
-    ...(questUpgrade ? { questUpgrade } : {}),
-  };
+  return [...builds.flat(), ...late];
 }

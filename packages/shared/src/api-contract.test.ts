@@ -85,12 +85,6 @@ describe('build response late-game swaps', () => {
   test('part of the items, always a list; a swap has nothing to score with', () => {
     const swap: LateSwap = { sellItemId: 3026, buyItemId: 3072, games: 42, minute: 37.6 };
     const items: ItemsRecommendation = {
-      starting: [],
-      early: [],
-      core: [],
-      coreBuilds: [],
-      situational: [],
-      late: [],
       starters: [],
       boots: [],
       legendary: [],

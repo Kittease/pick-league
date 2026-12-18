@@ -235,8 +235,8 @@ function expectedSwaps(patches: readonly string[]) {
 
 /**
  * The swaps of a champion + role as the build shows them (thresholds of `ENGINE_CONFIG`): one at a
- * time, the most frequent whose sold item is one of `shownItemIds` (the build's core items; every
- * item when omitted) or was bought by a swap picked before.
+ * time, the most frequent whose sold item is one of `shownItemIds` (items of the champion's usual
+ * builds; every item when omitted), a pair of boots, or was bought by a swap picked before.
  */
 function shownSwaps(
   patches: readonly string[],
@@ -268,12 +268,6 @@ function shownSwaps(
 
 /** The boots of the synthetic loadouts: a pair of boots is always a known item for the swaps. */
 const BOOTS = new Set([3006, 3020, 3047, 3111, 3158]);
-
-/** Item ids a build response shows before its swaps: the core builds and the late items. */
-const coreItemIds = (b: BuildResponse) =>
-  [b.items.core, ...b.items.coreBuilds.map((c) => c.items), b.items.late]
-    .flat()
-    .map((item) => item.itemId);
 
 describe.skipIf(!API_TEST_DATABASE_URL)('API endpoints (Postgres)', () => {
   let db: Db;
@@ -446,11 +440,10 @@ describe.skipIf(!API_TEST_DATABASE_URL)('API endpoints (Postgres)', () => {
     const b = (await res.json()) as BuildResponse;
     // Weight 1 under the cap: the two patches' games summed.
     expect(b.games).toBe(games.cur + games.prev);
-    const starter = b.items.starting[0];
+    const starter = b.items.starters[0];
     expect(starter).toBeDefined();
-    const starterGames = Math.max(...(starter?.reasons ?? []).map((r) => r.games));
-    expect(starterGames).toBeGreaterThan(0);
-    expect(starterGames).toBeLessThanOrEqual(b.games);
+    expect(starter?.games).toBeGreaterThan(0);
+    expect(starter?.games).toBeLessThanOrEqual(b.games);
   });
 
   test('draft: win probability, reasons and damage of a partial draft', async () => {
@@ -543,38 +536,19 @@ describe.skipIf(!API_TEST_DATABASE_URL)('API endpoints (Postgres)', () => {
     expect(b.summonerSpells.spellIds[0]).toBe(4);
     expect(b.skillOrder.firstLevels).toHaveLength(3);
     expect(b.skillOrder.maxOrder).toHaveLength(3);
-    expect(b.items.starting.map((i) => i.itemId).sort()).toEqual([2003, 2003, 3865]);
-    expect(b.items.core.length).toBeGreaterThanOrEqual(4);
-    expect(b.items.core.some((i) => [3047, 3111, 3158].includes(i.itemId))).toBe(true);
+    expect(b.items.starters.map((s) => [...s.itemIds].sort())).toContainEqual([2003, 2003, 3865]);
+    expect(b.items.legendary.length).toBeGreaterThanOrEqual(4);
+    expect(b.items.boots.some((i) => [3047, 3111, 3158].includes(i.itemId))).toBe(true);
     for (const piece of [
       b.runes,
       b.summonerSpells,
       b.skillOrder,
-      ...b.items.core,
-      ...b.items.starting,
+      ...b.items.starters,
+      ...b.items.boots,
+      ...b.items.legendary,
     ]) {
       expect(piece.reasons.length).toBeGreaterThan(0);
     }
-  });
-
-  test('build: anti-heal suggested vs a heal-heavy composition', async () => {
-    const res = await post('/recommendations/build', {
-      championId: 222,
-      role: 'BOTTOM',
-      enemies: [
-        { championId: 16, role: 'UTILITY' },
-        { championId: 19, role: 'JUNGLE' },
-        { championId: 360, role: null },
-      ],
-    });
-    const b = (await res.json()) as BuildResponse;
-    // Mortal Reminder (anti-heal) either in the core with a reason, or as a situational item.
-    const antiHeal = [...b.items.core, ...b.items.situational].find((s) => s.itemId === 3033);
-    expect(antiHeal).toBeDefined();
-    const reason = antiHeal?.reasons.find((r) => r.trait === 'HIGH_HEALING');
-    expect(['item_swap', 'tag_rule']).toContain(reason?.kind as string);
-    // It is never what a situational item replaces.
-    expect(b.items.situational.map((s) => s.replacesItemId)).not.toContain(3033);
   });
 
   test('item choices with the duo partner and with ally traits (0012 views)', async () => {
@@ -626,26 +600,6 @@ describe.skipIf(!API_TEST_DATABASE_URL)('API endpoints (Postgres)', () => {
       expect(['item', 'items_done']).toContain(r.kind);
       expect(r.games).toBeLessThanOrEqual(Math.min(r.item_games, r.trait_games));
     }
-
-    // The build reads them: situational duo / ally-trait reasons name the partner / the trait.
-    const res = await post('/recommendations/build', {
-      championId,
-      role: 'UTILITY',
-      allies: [
-        { championId: allyId, role: 'BOTTOM' },
-        { championId: 19, role: 'JUNGLE' },
-        { championId: 103, role: null },
-      ],
-    });
-    expect(res.status).toBe(200);
-    const b = (await res.json()) as BuildResponse;
-    const reasons = [...b.items.core, ...b.items.situational].flatMap((i) => i.reasons);
-    for (const r of reasons.filter((x) => x.kind === 'duo')) {
-      expect(r.championIds).toEqual([allyId]);
-    }
-    for (const r of reasons.filter((x) => x.kind === 'with_comp')) {
-      expect(r.trait).toBeDefined();
-    }
   });
 
   test('build: support quest upgrade from the end-of-game inventory, supports only', async () => {
@@ -656,7 +610,10 @@ describe.skipIf(!API_TEST_DATABASE_URL)('API endpoints (Postgres)', () => {
     const base = b.items.questUpgrade?.reasons.find((r) => r.kind === 'base');
     expect(base?.games).toBeGreaterThan(b.games / 2);
     expect(base?.label).toStartWith('Most played quest upgrade (Celestial Opposition)');
-    const listed = [...b.items.starting, ...b.items.early, ...b.items.core].map((i) => i.itemId);
+    const listed = [
+      ...b.items.starters.flatMap((s) => s.itemIds),
+      ...[...b.items.boots, ...b.items.legendary].map((i) => i.itemId),
+    ];
     expect(listed).not.toContain(3869);
 
     const enchanter = await post('/recommendations/build', { championId: 117, role: 'UTILITY' });
@@ -709,7 +666,7 @@ describe.skipIf(!API_TEST_DATABASE_URL)('API endpoints (Postgres)', () => {
         ],
       });
       expect(withLists.status).toBe(200);
-      expect(((await withLists.json()) as BuildResponse).items.core.length).toBeGreaterThan(0);
+      expect(((await withLists.json()) as BuildResponse).items.legendary.length).toBeGreaterThan(0);
     }
   });
 
@@ -1384,8 +1341,9 @@ describe.skipIf(!API_TEST_DATABASE_URL)('API endpoints (Postgres)', () => {
     const championId = PLANTED.runeMatchup.championId;
     const body = { championId, role: 'UTILITY', allies: [], enemies: [] };
     const b = (await (await post('/recommendations/build', body)).json()) as BuildResponse;
-    // Only swaps selling an item of the core builds shown, or bought by a swap before.
-    const want = shownSwaps([CUR, PREV], championId, 'UTILITY', coreItemIds(b));
+    // Only swaps selling a pair of boots (or an item of the usual builds, see the engine's tests:
+    // the synthetic players only swap boots), or bought by a swap before.
+    const want = shownSwaps([CUR, PREV], championId, 'UTILITY', []);
     // Not vacuous: Leona's supports swap their boots both ways, and the previous patch counts.
     expect(want.length).toBeGreaterThanOrEqual(2);
     expect(want[0]?.games).toBeGreaterThan(shownSwaps([CUR], championId, 'UTILITY')[0]?.games ?? 0);
@@ -1398,8 +1356,7 @@ describe.skipIf(!API_TEST_DATABASE_URL)('API endpoints (Postgres)', () => {
       expect(swap.minute).toBeCloseTo(want[i]?.minute ?? Number.NaN, 1);
       expect(swap.minute).toBe(Math.round(swap.minute * 10) / 10);
     }
-    // The draft only matters through the core builds it shows; a forced patch reads that patch
-    // only.
+    // The draft changes nothing here; a forced patch reads that patch only.
     const drafted = (await (
       await post('/recommendations/build', {
         ...body,
@@ -1407,7 +1364,7 @@ describe.skipIf(!API_TEST_DATABASE_URL)('API endpoints (Postgres)', () => {
       })
     ).json()) as BuildResponse;
     expect(drafted.items.lateSwaps.map((x) => [x.sellItemId, x.buyItemId, x.games])).toEqual(
-      shownSwaps([CUR, PREV], championId, 'UTILITY', coreItemIds(drafted)).map((x) => [
+      shownSwaps([CUR, PREV], championId, 'UTILITY', []).map((x) => [
         x.sellItemId,
         x.buyItemId,
         x.games,
@@ -1417,7 +1374,7 @@ describe.skipIf(!API_TEST_DATABASE_URL)('API endpoints (Postgres)', () => {
       await post('/recommendations/build', { ...body, patch: PREV })
     ).json()) as BuildResponse;
     expect(forced.items.lateSwaps.map((x) => [x.sellItemId, x.buyItemId, x.games])).toEqual(
-      shownSwaps([PREV], championId, 'UTILITY', coreItemIds(forced)).map((x) => [
+      shownSwaps([PREV], championId, 'UTILITY', []).map((x) => [
         x.sellItemId,
         x.buyItemId,
         x.games,

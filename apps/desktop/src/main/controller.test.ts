@@ -46,12 +46,6 @@ function buildFor(req: BuildRequestInput): BuildResponse {
     games: 500,
     confidence: 0.8,
     items: {
-      starting: [],
-      early: [],
-      core: [],
-      coreBuilds: [],
-      situational: [],
-      late: [],
       starters: [],
       boots: [],
       legendary: [],
