@@ -253,14 +253,18 @@ Requirements: [Bun](https://bun.sh) ≥ 1.3, and Docker for the database.
 bun install
 bun run check       # Biome lint + format check (bun run format to fix)
 bun run typecheck   # tsc on every workspace
-bun test            # unit tests (DB integration tests are skipped without DATABASE_URL_TEST)
+bun run test        # unit tests (DB integration tests are skipped without DATABASE_URL_TEST)
 ```
+
+Every push to `main` and every pull request runs the last three commands, with a Postgres service
+for the database tests (`.github/workflows/ci.yml`); a desktop release is only built from a commit
+that passes them.
 
 ### Database integration tests
 
 ```sh
 bun run db:test:up  # throwaway postgres:17 container on localhost:55432 (data in tmpfs)
-DATABASE_URL_TEST=postgres://postgres:postgres@localhost:55432/pickleague_test bun test
+DATABASE_URL_TEST=postgres://postgres:postgres@localhost:55432/pickleague_test bun run test
 bun run db:test:down
 ```
 
@@ -334,7 +338,7 @@ never call the API directly.
 ```sh
 PORT=3001 bun run dev:api
 # API tests use their own database (pickleague_api_test) on the DATABASE_URL_TEST server
-DATABASE_URL_TEST=postgres://postgres:postgres@localhost:55432/pickleague_test bun test apps/api
+DATABASE_URL_TEST=postgres://postgres:postgres@localhost:55432/pickleague_test bun run test apps/api
 # perf check: seeds synthetic matches into pickleague_api_perf, times refresh + requests
 DATABASE_URL_TEST=... PERF_MATCHES=20000 bun run --filter @pick-league/api perf
 # re-measure the engine's shrinkage constants on the stored matches (read-only, a few minutes)
