@@ -105,15 +105,11 @@ services:
     ports:
       # Loopback only: Docker-published ports bypass ufw. The reverse proxy is the public door.
       - "127.0.0.1:${API_PORT:-3000}:3000"
-    # `docker compose ps` shows "unhealthy" when /health stops answering (the slim image has no curl).
+    # "unhealthy" = the process no longer answers /health at all (refused, or over the timeout),
+    # whatever the status: a database that is down shows on the postgres service (and in the
+    # /health body), and restarting the API would not fix it. The slim image has no curl.
     healthcheck:
-      test:
-        [
-          "CMD",
-          "bun",
-          "-e",
-          "const r = await fetch('http://localhost:3000/health'); process.exit(r.ok ? 0 : 1)",
-        ]
+      test: ["CMD", "bun", "-e", "await fetch('http://localhost:3000/health'); process.exit(0)"]
       interval: 30s
       timeout: 10s
       retries: 3

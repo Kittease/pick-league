@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# Restarts a service that is unhealthy, not running, or (worker) has not heartbeated for 5 min.
+# Starts a service that is not running (exited, dead, created) with `docker compose up -d`.
+# Restarts a running service that is unhealthy (the API no longer answers /health) with
+# `docker compose restart`, since `up -d` leaves a running container alone; but never Postgres:
+# an unhealthy database is only reported (crash recovery and long migrations must not be cut).
+# Restarts the worker when it has not heartbeated for 5 min.
 # Runs every 2 minutes (pickleague-watchdog.timer); what it does lands in the journal.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -9,6 +13,13 @@ for svc in postgres api worker caddy; do
   state=$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$id")
   case "$state" in
     "running "|"running healthy"|"running starting") ;;
+    "running unhealthy")
+      if [ "$svc" = postgres ]; then
+        echo "watchdog: postgres is unhealthy, not restarted automatically"
+      else
+        echo "watchdog: $svc is unhealthy, restarting"; docker compose restart "$svc"
+      fi
+      ;;
     *) echo "watchdog: $svc is '$state', restarting"; docker compose up -d "$svc" ;;
   esac
 done
