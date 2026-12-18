@@ -123,6 +123,8 @@ export function picksCacheKey(req: {
   patch?: string;
   masteries?: readonly { championId: number; points: number }[];
   experience?: readonly { championId: number; games: number }[];
+  pinnedChampionId?: number;
+  includeChampionIds?: readonly number[];
 }): string {
   return JSON.stringify([
     'picks',
@@ -140,6 +142,9 @@ export function picksCacheKey(req: {
     req.masteries ? masteryKey(req.masteries) : null,
     // Same for the experience: `[]` (history read, no game) is not the same as absent.
     req.experience ? experienceKey(req.experience) : null,
+    req.pinnedChampionId ?? null,
+    // Like the other lists, `[]` is kept apart from absent.
+    req.includeChampionIds ? sortNums(req.includeChampionIds) : null,
   ]);
 }
 

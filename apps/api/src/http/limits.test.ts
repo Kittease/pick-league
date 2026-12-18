@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { type PicksRequest, picksRequestSchema } from '@pick-league/shared';
 import { buildCacheKey, picksCacheKey, TtlCache, tierListCacheKey } from './cache.ts';
 import { TokenBucketLimiter } from './rate-limit.ts';
 
@@ -204,6 +205,51 @@ describe('TtlCache', () => {
     expect(picksCacheKey({ ...base, experience: [{ championId: 89, games: 2 }] })).not.toBe(
       picksCacheKey({ ...base, masteries: [{ championId: 89, points: 20_000 }] }),
     );
+  });
+
+  test('picks cache keys separate the pinned champion and the included champions', () => {
+    const base = { role: 'UTILITY', allies: [], enemies: [], bans: [] as number[] };
+    const pinned = [
+      picksCacheKey(base),
+      picksCacheKey({ ...base, pinnedChampionId: 1 }),
+      picksCacheKey({ ...base, pinnedChampionId: 2 }),
+    ];
+    expect(new Set(pinned).size).toBe(3);
+    const included = [
+      picksCacheKey(base),
+      picksCacheKey({ ...base, includeChampionIds: [1] }),
+      picksCacheKey({ ...base, includeChampionIds: [1, 2] }),
+    ];
+    expect(new Set(included).size).toBe(3);
+    // Order and duplicates do not change the answer.
+    expect(picksCacheKey({ ...base, includeChampionIds: [2, 1, 1] })).toBe(
+      picksCacheKey({ ...base, includeChampionIds: [1, 2] }),
+    );
+  });
+
+  test('every field of the picks request is part of the cache key', () => {
+    const base: PicksRequest = picksRequestSchema.parse({ role: 'UTILITY' });
+    // One valid value per field, other than the base's (a new field must be added here, and to
+    // the key, or this test fails).
+    const alternatives: { [K in keyof PicksRequest]-?: PicksRequest[K] } = {
+      role: 'TOP',
+      allies: [{ championId: 1, role: 'JUNGLE' }],
+      enemies: [2],
+      bans: [3],
+      availableChampionIds: [4],
+      masteries: [{ championId: 5, points: 600_000 }],
+      experience: [{ championId: 6, games: 20 }],
+      limit: 7,
+      pinnedChampionId: 8,
+      includeChampionIds: [9],
+      patch: '15.22',
+    };
+    expect(Object.keys(alternatives).sort()).toEqual(Object.keys(picksRequestSchema.shape).sort());
+    const baseKey = picksCacheKey(base);
+    for (const [field, value] of Object.entries(alternatives)) {
+      const variant = picksRequestSchema.parse({ ...base, [field]: value });
+      expect({ field, key: picksCacheKey(variant) }).not.toEqual({ field, key: baseKey });
+    }
   });
 
   test('tier list cache keys include the server and rank filters', () => {
