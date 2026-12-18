@@ -620,20 +620,17 @@ export function selectShown(
 
 /**
  * Where the pinned champion stands among every candidate (`sorted`, best first): its tier and
- * distance to the best in points, and its strict rank (kept for older desktop versions).
+ * distance to the best in points.
  */
 export function pinnedPlacement(
   sorted: readonly PickCandidate[],
   pinnedChampionId: number | undefined,
 ): NonNullable<PicksResponse['pinned']> | null {
-  const index = sorted.findIndex((c) => c.championId === pinnedChampionId);
-  const candidate = sorted[index];
+  const candidate = sorted.find((c) => c.championId === pinnedChampionId);
   if (!candidate) return null;
   const best = sorted[0]?.score ?? candidate.score;
   return {
     championId: candidate.championId,
-    rank: index + 1,
-    of: sorted.length,
     tier: candidate.tier ?? pickTierOf(best - candidate.score, ENGINE_CONFIG.picks.tierWidth),
     pointsBelowBest: round((best - candidate.score) * 100, 2),
   };

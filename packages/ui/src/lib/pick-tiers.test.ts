@@ -55,15 +55,15 @@ describe('pick tiers on the client', () => {
     expect(belowBestText(0.02)).toBe('the best score');
   });
 
-  test("the pinned pick's standing: the API's, else computed from its rank-only answer", () => {
+  test("the pinned pick's standing: the API's, else computed from the candidates", () => {
     const candidates = [cand(1, 0.02), cand(2, -0.011)];
     expect(
       pinnedStanding({
         candidates,
-        pinned: { championId: 2, rank: 2, of: 9, tier: 2, pointsBelowBest: 3.1 },
+        pinned: { championId: 2, tier: 2, pointsBelowBest: 3.1 },
       }),
     ).toEqual({ championId: 2, tier: 2, pointsBelowBest: 3.1 });
-    const old = pinnedStanding({ candidates, pinned: { championId: 2, rank: 2, of: 9 } });
+    const old = pinnedStanding({ candidates, pinned: { championId: 2 } });
     expect(old?.tier).toBe(2);
     expect(old?.pointsBelowBest).toBeCloseTo(3.1, 6);
     expect(pinnedStanding({ candidates })).toBeNull();

@@ -412,15 +412,14 @@ describe('recommendPicks', () => {
     );
     expect(result.candidates.map((c) => c.championId)).toHaveLength(3);
     expect(result.candidates.at(-1)?.championId).toBe(89);
-    expect(result.pinned).toMatchObject({ championId: 89, rank: 4, of: 4 });
+    expect(result.pinned).toMatchObject({ championId: 89 });
+    expect(result.pinned?.pointsBelowBest).toBeGreaterThan(0);
 
     // Equal records: by id, Janna (40) first.
     const top = recommendPicks(req({ role: 'UTILITY', limit: 2, pinnedChampionId: 40 }), data());
     expect(top.candidates).toHaveLength(2);
     expect(top.pinned).toEqual({
       championId: 40,
-      rank: 1,
-      of: 5,
       tier: 1,
       pointsBelowBest: 0,
     });
@@ -684,12 +683,10 @@ describe('pick tiers', () => {
     expect(scores).toEqual([...scores].sort((a, b) => b - a));
   });
 
-  test('the pinned champion: its tier and distance to the best in points, next to its rank', () => {
+  test('the pinned champion: its tier and distance to the best in points', () => {
     const sorted = withTiers([cand(1, 0.02), cand(2, 0.0), cand(3, -0.011)]);
     expect(pinnedPlacement(sorted, 3)).toEqual({
       championId: 3,
-      rank: 3,
-      of: 3,
       tier: 2,
       pointsBelowBest: 3.1,
     });

@@ -479,7 +479,7 @@ export const picksRequestSchema = z.object({
   limit: z.number().int().min(1).max(100).optional(),
   /**
    * The user's own champion (hovered or locked): always among the candidates when it has data,
-   * even past `limit` or outside `availableChampionIds`, with its rank in `pinned`.
+   * even past `limit` or outside `availableChampionIds`, with its standing in `pinned`.
    */
   pinnedChampionId: championIdSchema.optional(),
   /**
@@ -591,14 +591,11 @@ export interface PicksResponse {
   /**
    * Where the request's `pinnedChampionId` stands among every candidate, before the `limit`:
    * its `tier` and `pointsBelowBest` (the best score minus its own, in points: 3.1 = 3.1 points
-   * of win rate), and its strict `rank` (1 = best) `of` every candidate, kept for desktop versions
-   * before Dec 2026 (a rank claims a precision the scores do not have: show the tier). Absent
-   * without one, or when that champion has too few games in the role.
+   * of win rate). No rank: a rank claims a precision the scores do not have. Absent without one,
+   * or when that champion has too few games in the role.
    */
   pinned?: {
     championId: number;
-    rank: number;
-    of: number;
     tier?: PickTier;
     pointsBelowBest?: number;
   };

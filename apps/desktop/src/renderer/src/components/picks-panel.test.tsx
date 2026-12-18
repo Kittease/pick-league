@@ -185,7 +185,7 @@ test("the user's own pick: marked, its tier and distance to the best, shown what
                 power: fakePowerCurve('early'),
               },
             ],
-            pinned: { championId: 960, rank: 31, of: 58, tier: 2, pointsBelowBest: 3.1 },
+            pinned: { championId: 960, tier: 2, pointsBelowBest: 3.1 },
           },
         },
       }}
