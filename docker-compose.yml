@@ -65,6 +65,10 @@ services:
         required: false
     environment:
       DATABASE_URL: postgres://pickleague:${POSTGRES_PASSWORD:-pickleague}@postgres:5432/pickleague
+      # Aggregate metrics (docs/monitoring.md) on the Docker network only; empty = no listener.
+      METRICS_PORT: ${METRICS_PORT-9464}
+    expose:
+      - "9464"
 
   # The API only gets its own settings (empty = the API's default), never the Riot key.
   api:
@@ -102,6 +106,11 @@ services:
       API_TOKEN: ${API_TOKEN:-}
       # Without API_TOKEN the API refuses to start, unless this is `true` (a private machine).
       API_ALLOW_NO_TOKEN: ${API_ALLOW_NO_TOKEN:-}
+      # Aggregate metrics (docs/monitoring.md) on the Docker network only, never published nor
+      # proxied by Caddy (it only forwards port 3000); empty = no listener.
+      METRICS_PORT: ${METRICS_PORT-9464}
+    expose:
+      - "9464"
     ports:
       # Loopback only: Docker-published ports bypass ufw. The reverse proxy is the public door.
       - "127.0.0.1:${API_PORT:-3000}:3000"
