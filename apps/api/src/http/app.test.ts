@@ -1,4 +1,7 @@
-/** Request limits and gateway auth, enforced before any database access (no Postgres needed). */
+/**
+ * Request limits, gateway auth and the request log, enforced before any database access (no
+ * Postgres needed).
+ */
 import { describe, expect, test } from 'bun:test';
 import type { Db } from '@pick-league/db';
 import {
@@ -8,7 +11,7 @@ import {
   MAX_REQUEST_BODY_BYTES,
   type StatsStatusResponse,
 } from '@pick-league/shared';
-import { silentLogger } from '../logger.ts';
+import { createLogger, silentLogger } from '../logger.ts';
 import { createApp, hasBearerToken } from './app.ts';
 import { TtlCache } from './cache.ts';
 import { TokenBucketLimiter } from './rate-limit.ts';
@@ -213,5 +216,73 @@ describe('gateway token (API_TOKEN)', () => {
     expect(hasBearerToken('Bearer ', TOKEN)).toBe(false);
     expect(hasBearerToken('Bearer short', TOKEN)).toBe(false);
     expect(hasBearerToken(`bearer ${TOKEN}`, TOKEN)).toBe(false);
+  });
+});
+
+describe('request log', () => {
+  const TOKEN = 'test-token-not-a-real-secret';
+  const IP = '203.0.113.7';
+  const logged = () => {
+    const lines: Record<string, unknown>[] = [];
+    const app = createApp({
+      db: (() => Promise.reject(new Error('database down'))) as unknown as Db,
+      cache: new TtlCache(60_000),
+      limiter: null,
+      log: createLogger('info', (line) => lines.push(JSON.parse(line))),
+      apiToken: TOKEN,
+    });
+    const get = (path: string) =>
+      app.request(path, { headers: { authorization: `Bearer ${TOKEN}`, 'x-client-ip': IP } });
+    return { lines, get };
+  };
+
+  test('holds the route pattern and a visitor id, never the Riot ID or the IP', async () => {
+    const { lines, get } = logged();
+    const res = await get('/history/EUW1/Fake%20Me/TEST');
+    const request = lines.find((l) => l.msg === 'request');
+    expect(request?.status).toBe(res.status);
+    expect(request?.route).toBe('/history/:platform/:gameName/:tagLine');
+    expect(request?.visitor).toMatch(/^[0-9a-f]{12}$/);
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      const text = JSON.stringify(line);
+      expect(text).not.toContain('Fake');
+      expect(text).not.toContain(IP);
+      expect(line).not.toHaveProperty('path');
+      expect(line).not.toHaveProperty('ip');
+    }
+  });
+
+  test('the same visitor keeps their id; the pattern of other routes', async () => {
+    const { lines, get } = logged();
+    await get('/static/16.24');
+    await get('/tierlist?role=MIDDLE');
+    const [a, b] = lines.filter((l) => l.msg === 'request');
+    expect(a?.route).toBe('/static/:patch');
+    expect(b?.route).toBe('/tierlist');
+    expect(a?.visitor).toBe(b?.visitor);
+  });
+
+  test('an unknown path logs (unmatched)', async () => {
+    const { lines, get } = logged();
+    expect((await get('/no/such/Fake/route')).status).toBe(404);
+    const request = lines.find((l) => l.msg === 'request');
+    expect(request?.route).toBe('(unmatched)');
+    expect(JSON.stringify(lines)).not.toContain('Fake');
+  });
+
+  test('a refused request still logs its route', async () => {
+    const lines: Record<string, unknown>[] = [];
+    const app = createApp({
+      db: {} as Db,
+      cache: new TtlCache(60_000),
+      limiter: null,
+      log: createLogger('info', (line) => lines.push(JSON.parse(line))),
+      apiToken: TOKEN,
+    });
+    expect((await app.request('/history/EUW1/Fake%20Me/TEST/ranks')).status).toBe(401);
+    expect(lines.find((l) => l.msg === 'request')?.route).toBe(
+      '/history/:platform/:gameName/:tagLine/ranks',
+    );
   });
 });

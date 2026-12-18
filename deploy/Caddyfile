@@ -15,5 +15,6 @@
 	}
 	encode zstd gzip
 	reverse_proxy api:3000
-	log
+	# No access log: the API logs each request (route, status, a daily visitor id); one here
+	# would hold visitor IPs and Riot IDs.
 }

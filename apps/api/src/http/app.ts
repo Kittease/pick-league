@@ -27,6 +27,7 @@ import {
 } from '@pick-league/shared';
 import { type Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { matchedRoutes } from 'hono/route';
 import type { z } from 'zod';
 import { ApiError } from '../errors.ts';
 import type { Logger } from '../logger.ts';
@@ -47,6 +48,7 @@ import {
   tierListCacheKey,
 } from './cache.ts';
 import type { TokenBucketLimiter } from './rate-limit.ts';
+import { VisitorIds } from './visitor.ts';
 
 /** What the HTTP layer needs from the stats refresher. */
 export type StatsControl = Pick<StatsRefresher, 'status'>;
@@ -79,6 +81,8 @@ export interface AppDeps {
    * null for none. Absent (`DRAFT_MODEL_SCORING=off`, tests): the statistics always.
    */
   draftModel?: reco.DraftModelOf;
+  /** The request log's daily visitor ids (default: a new key, replaced each UTC day). */
+  visitors?: VisitorIds;
 }
 
 /**
@@ -118,6 +122,15 @@ export function hasBearerToken(header: string | undefined, token: string): boole
   return match?.[1] !== undefined && timingSafeEqual(digest(match[1]), digest(token));
 }
 
+/**
+ * The pattern of the route that answers the request (`/history/:platform/:gameName/:tagLine`),
+ * or `(unmatched)`: logged instead of the path, which may hold a Riot ID.
+ */
+function routeOf(c: Context<Env>): string {
+  // The middlewares are registered for every method; the handlers for one.
+  return matchedRoutes(c).findLast((r) => r.method !== 'ALL')?.path ?? '(unmatched)';
+}
+
 async function parseBody<S extends z.ZodType>(c: Context<Env>, schema: S): Promise<z.infer<S>> {
   let body: unknown;
   try {
@@ -134,6 +147,7 @@ async function parseBody<S extends z.ZodType>(c: Context<Env>, schema: S): Promi
 export function createApp(deps: AppDeps): Hono<Env> {
   const { db, cache, limiter, log } = deps;
   const apiToken = deps.apiToken || undefined;
+  const visitors = deps.visitors ?? new VisitorIds();
   const app = new Hono<Env>();
 
   /**
@@ -149,15 +163,17 @@ export function createApp(deps: AppDeps): Hono<Env> {
     return clientIp(c, deps.trustProxy ?? false);
   };
 
+  // The request log holds no IP and no path (the ranked history's holds a Riot ID): the route
+  // pattern, and a visitor id that only links the same visitor's requests of one day.
   app.use('*', async (c, next) => {
     const started = performance.now();
     await next();
     log.info('request', {
       method: c.req.method,
-      path: c.req.path,
+      route: routeOf(c),
       status: c.res.status,
       ms: Math.round((performance.now() - started) * 10) / 10,
-      ip: ipOf(c),
+      visitor: visitors.idOf(ipOf(c)),
       ...(c.get('cache') ? { cache: c.get('cache') } : {}),
     });
   });
@@ -356,7 +372,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
   app.onError((err, c) => {
     if (err instanceof ApiError) return c.json(err.toBody(), err.status as 400);
     log.error('unhandled error', {
-      path: c.req.path,
+      route: routeOf(c),
       error: (err as Error).message,
       stack: (err as Error).stack,
     });
