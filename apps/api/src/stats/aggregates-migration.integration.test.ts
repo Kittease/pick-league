@@ -87,14 +87,24 @@ describe.skipIf(!URL_)('0037: the additive aggregates become tables (Postgres)',
       }
       await db.unsafe('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
       await migrate(db, { dir: before });
-      // The match insert fills this column (0038), which this database does not have yet: it is
-      // added for the seeding and dropped again before the later migrations run.
+      // The seed fills these columns (0038, 0050), which this database does not have yet: they
+      // are added for the seeding and dropped again before the later migrations run.
       await db.unsafe('ALTER TABLE participants ADD COLUMN pre_game_mastery_points integer');
+      await db.unsafe('ALTER TABLE runes ADD COLUMN col smallint NOT NULL DEFAULT 0');
     } finally {
       await rm(before, { recursive: true, force: true });
     }
-    await seedSyntheticPatch(db, { patch: '15.21', count: 60, seed: 37, idPrefix: 'SYN_AGG_1' });
-    await seedSyntheticPatch(db, { patch: '15.22', count: 80, seed: 38, idPrefix: 'SYN_AGG_2' });
+    try {
+      await seedSyntheticPatch(db, { patch: '15.21', count: 60, seed: 37, idPrefix: 'SYN_AGG_1' });
+      await seedSyntheticPatch(db, { patch: '15.22', count: 80, seed: 38, idPrefix: 'SYN_AGG_2' });
+    } catch (err) {
+      // The seed writes today's columns: one added by a later migration needs adding by hand.
+      if ((err as { code?: string }).code !== '42703') throw err;
+      throw new Error(
+        `this database is migrated only up to ${MIGRATION} (excluded): add the column next to the others above, and drop it before the later migrations (${(err as Error).message})`,
+        { cause: err },
+      );
+    }
   }, 180_000);
 
   afterAll(async () => {
@@ -115,6 +125,7 @@ describe.skipIf(!URL_)('0037: the additive aggregates become tables (Postgres)',
     }
 
     await db.unsafe('ALTER TABLE participants DROP COLUMN pre_game_mastery_points');
+    await db.unsafe('ALTER TABLE runes DROP COLUMN col');
     expect((await migrate(db)).applied).toEqual(
       (await listMigrationFiles()).filter((f) => f.version >= MIGRATION).map((f) => f.name),
     );

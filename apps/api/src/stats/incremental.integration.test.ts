@@ -146,7 +146,15 @@ describe.skipIf(!URL_)('incremental stats tables vs a full recomputation (Postgr
   let batch = 0;
 
   const both = async (change: (target: Db) => Promise<unknown>) => {
-    await change(reference);
+    await change(reference).catch((err: unknown) => {
+      // The seed writes today's columns: one added after the reference's migrations needs adding
+      // to it by hand, like the others in beforeAll.
+      if ((err as { code?: string }).code !== '42703') throw err;
+      throw new Error(
+        `the reference database is migrated only up to ${REFERENCE_BEFORE} (excluded) and 0039: add the column next to the others in beforeAll (${(err as Error).message})`,
+        { cause: err },
+      );
+    });
     await change(db);
   };
 
@@ -233,9 +241,10 @@ describe.skipIf(!URL_)('incremental stats tables vs a full recomputation (Postgr
       }
       await reference.unsafe('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
       await migrate(reference, { dir: before });
-      // The match insert fills this column (0038); the reference only needs it to accept the same
-      // inserts.
+      // The seed fills these columns (0038, 0050); the reference only needs them to accept the
+      // same inserts.
       await reference.unsafe('ALTER TABLE participants ADD COLUMN pre_game_mastery_points integer');
+      await reference.unsafe('ALTER TABLE runes ADD COLUMN col smallint NOT NULL DEFAULT 0');
     } finally {
       await rm(before, { recursive: true, force: true });
     }
