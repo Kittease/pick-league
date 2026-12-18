@@ -10,6 +10,7 @@ import {
   RiotNetworkError,
   redactPuuid,
   redactRiotId,
+  riotStatusLabel,
 } from './client.ts';
 
 const KEY = 'RGAPI-00000000-0000-0000-0000-000000000000';
@@ -19,9 +20,11 @@ type Handler = (url: string, init: RequestInit) => Response | Promise<Response>;
 function setup(handler: Handler, opts: { appLimit?: string } = {}) {
   const clock = new FakeClock();
   const calls: { url: string; init: RequestInit; at: number }[] = [];
+  const answers: string[] = [];
   const client = new RiotClient({
     apiKey: KEY,
     clock,
+    onResponse: (host, status) => answers.push(`${host} ${status}`),
     limiter: {
       marginMs: 0,
       appLimits: opts.appLimit ? [{ limit: 1, windowMs: 1000 }] : undefined,
@@ -31,7 +34,7 @@ function setup(handler: Handler, opts: { appLimit?: string } = {}) {
       return handler(url, init);
     },
   });
-  return { clock, calls, client };
+  return { clock, calls, client, answers };
 }
 
 const json = (body: unknown, headers: Record<string, string> = {}) =>
@@ -544,5 +547,61 @@ describe('RiotClient', () => {
       'daily',
       'enrich',
     ]);
+  });
+
+  describe('answers counted for the metrics', () => {
+    test('each try: its status by host, or network', async () => {
+      let n = 0;
+      const { client, clock, answers } = setup(() => {
+        n++;
+        if (n === 1) throw new TypeError('fetch failed');
+        if (n === 2) return new Response('', { status: 503 });
+        if (n === 3) return new Response('', { status: 429, headers: { 'retry-after': '1' } });
+        return json({ fine: 1 });
+      });
+      let result: unknown;
+      client.getMatch('EUW1', 'EUW1_1').then((r) => {
+        result = r;
+      });
+      // The first try failing on the way, the host's warm-up probe waits 20 s before the next.
+      for (let i = 0; i < 10; i++) await clock.advance(10_000);
+      await flushMicrotasks(50);
+      expect(result).toEqual({ fine: 1 });
+      expect(answers).toEqual([
+        'europe.api.riotgames.com network',
+        'europe.api.riotgames.com 5xx',
+        'europe.api.riotgames.com 429',
+        'europe.api.riotgames.com 200',
+      ]);
+    });
+
+    test('404 and 403 on the platform host', async () => {
+      const { client, answers } = setup((url) =>
+        url.includes('active-games')
+          ? new Response('', { status: 404 })
+          : new Response('', { status: 403 }),
+      );
+      expect(await client.getActiveGame('EUW1', 'fake-puuid', PRIORITY.LOBBY)).toBeNull();
+      await expect(client.getMatch('EUW1', 'EUW1_1')).rejects.toBeInstanceOf(RiotAuthError);
+      expect(answers).toEqual(['euw1.api.riotgames.com 404', 'europe.api.riotgames.com 403']);
+    });
+
+    test('the labels are bounded', () => {
+      expect([200, 404, 429, 401, 403].map(riotStatusLabel)).toEqual([
+        '200',
+        '404',
+        '429',
+        '401',
+        '403',
+      ]);
+      expect([204, 400, 418, 500, 503, 504].map(riotStatusLabel)).toEqual([
+        '2xx',
+        '4xx',
+        '4xx',
+        '5xx',
+        '5xx',
+        '5xx',
+      ]);
+    });
   });
 });

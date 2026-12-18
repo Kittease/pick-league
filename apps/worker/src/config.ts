@@ -37,6 +37,10 @@ export interface WorkerConfig {
    * (~1.4 GB each), their raw matches are deleted once they are frozen. Older patches are deleted.
    */
   statsFrozenPatches: number;
+  /**
+   * Port of the metrics listener (`GET /metrics`, docs/monitoring.md); 0 (default): no listener.
+   */
+  metricsPort: number;
 }
 
 export class ConfigError extends Error {
@@ -136,6 +140,14 @@ export function loadConfig(env: Record<string, string | undefined>): WorkerConfi
     problems.push(`STATS_FROZEN_PATCHES must be a whole number, 1 to 5 (got "${rawFrozen}")`);
   }
 
+  const rawMetricsPort = (env.METRICS_PORT ?? '').trim() || '0';
+  let metricsPort = 0;
+  if (/^\d{1,5}$/.test(rawMetricsPort) && Number(rawMetricsPort) <= 65535) {
+    metricsPort = Number(rawMetricsPort);
+  } else {
+    problems.push(`METRICS_PORT must be a port number, 0 to 65535 (got "${rawMetricsPort}")`);
+  }
+
   if (problems.length > 0) {
     throw new ConfigError(`Invalid worker configuration:\n  - ${problems.join('\n  - ')}`);
   }
@@ -151,5 +163,6 @@ export function loadConfig(env: Record<string, string | undefined>): WorkerConfi
     masteryIdleRefreshDays,
     patchChanges,
     statsFrozenPatches,
+    metricsPort,
   };
 }

@@ -239,6 +239,18 @@ export interface RiotClientOptions {
   maxRateLimitRetries?: number;
   /** Base backoff for 5xx / network errors and 429 without Retry-After (default 1 s). */
   backoffMs?: number;
+  /**
+   * Told about every answer (or failure) of every try, for the metrics: the host and
+   * `riotStatusLabel` of the status, or `network`.
+   */
+  onResponse?: (host: string, status: string) => void;
+}
+
+/** A Riot status as the metrics count it: the ones the client handles, else its class. */
+export function riotStatusLabel(status: number): string {
+  return [200, 401, 403, 404, 429].includes(status)
+    ? String(status)
+    : `${Math.floor(status / 100)}xx`;
 }
 
 export interface HostStats extends HostLimiterStats {
@@ -465,6 +477,7 @@ export class RiotClient implements RiotApi {
       serverErrors: number;
     };
     const backoffKey = `${limiter.host} ${method}`;
+    const counted = (status: string) => this.options.onResponse?.(limiter.host, status);
     const base = this.options.backoffMs ?? 1000;
     let serverFailures = 0;
     let rateLimited = 0;
@@ -502,6 +515,7 @@ export class RiotClient implements RiotApi {
           signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         });
       } catch (err) {
+        counted('network');
         await networkFailure(err);
         continue;
       }
@@ -515,12 +529,16 @@ export class RiotClient implements RiotApi {
         try {
           body = (await res.json()) as T;
         } catch (err) {
+          counted('network');
           await networkFailure(err);
           continue;
         }
+        counted(riotStatusLabel(res.status));
         this.serviceBackoff.delete(backoffKey);
         return body;
       }
+      // A successful answer is counted once its body is read whole (just above).
+      counted(riotStatusLabel(res.status));
       if (res.status === 404) {
         await res.body?.cancel();
         return null;

@@ -144,3 +144,19 @@ describe('loadConfig: STATS_FROZEN_PATCHES', () => {
     expect(load).toThrow(/STATS_FROZEN_PATCHES must be a whole number, 1 to 5/);
   });
 });
+
+describe('loadConfig: METRICS_PORT', () => {
+  test.each([undefined, '', '0'])('no metrics listener with %p', (value) => {
+    expect(loadConfig({ ...VALID, METRICS_PORT: value }).metricsPort).toBe(0);
+  });
+
+  test('a port', () => {
+    expect(loadConfig({ ...VALID, METRICS_PORT: ' 9464 ' }).metricsPort).toBe(9464);
+  });
+
+  test.each(['65536', 'x', '-1', '94.64'])('%p is a configuration error', (value) => {
+    const load = () => loadConfig({ ...VALID, METRICS_PORT: value });
+    expect(load).toThrow(ConfigError);
+    expect(load).toThrow(/METRICS_PORT must be a port number/);
+  });
+});
