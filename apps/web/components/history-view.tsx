@@ -263,8 +263,8 @@ function HistorySkeleton({ player }: { player: HistoryPlayer }) {
       </header>
       <div className="flex min-w-0 flex-col gap-3 p-3 @min-[880px]/page:flex-row @min-[880px]/page:items-start">
         <div className="grid grid-cols-2 gap-3 @min-[880px]/page:flex @min-[880px]/page:w-72 @min-[880px]/page:shrink-0 @min-[880px]/page:flex-col">
-          <Skeleton className="h-60" />
-          <Skeleton className="h-60" />
+          <Skeleton className="h-72" />
+          <Skeleton className="h-72" />
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <Skeleton className="h-8" />

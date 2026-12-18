@@ -77,7 +77,7 @@ export function HistorySearch({
         }}
         // One row at every width: the select and the button keep their size, the field takes the
         // rest up to ~420 px. The error sits under the field, on the grid's second row.
-        className="grid grid-cols-[4.5rem_minmax(0,26rem)_auto] items-center gap-x-3 px-3 py-2 sm:px-4"
+        className="grid grid-cols-[4.5rem_minmax(0,26rem)_auto] items-center justify-start gap-x-3 px-3 py-2 sm:px-4"
       >
         <Select
           value={platform}
