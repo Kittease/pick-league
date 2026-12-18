@@ -84,6 +84,17 @@ describe('publicError', () => {
     );
   });
 
+  test('a Riot ID in an account lookup path is replaced', () => {
+    const served = publicError(
+      'lobby: Riot API account-v1.by-riot-id failed with HTTP 503 (/riot/account/v1/accounts/by-riot-id/Fake%20Name/TEST)',
+    );
+    expect(served).toBe(
+      'lobby: Riot API account-v1.by-riot-id failed with HTTP 503 (/riot/account/v1/accounts/by-riot-id/<redacted>)',
+    );
+    expect(served).not.toContain('Fake');
+    expect(served).not.toContain('TEST');
+  });
+
   test('long messages are cut to 300 characters, ids removed first', () => {
     const long = publicError(`match: ${'failed again, '.repeat(40)}`);
     expect(long).toHaveLength(300);

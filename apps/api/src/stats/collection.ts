@@ -33,14 +33,16 @@ const PUBLIC_ERROR_MAX_LENGTH = 300;
 /**
  * The worker's last error as it may be served publicly. Riot request paths carry player ids
  * (PUUIDs, 78 URL-safe characters) and `GET /stats/status` reaches the internet through the
- * gateway: whatever follows `by-puuid/` and any id-like run of 40+ characters is replaced, even
- * though the worker already redacts what it writes (older rows, future error sources). Match
- * ids, endpoint names and hosts are much shorter and stay readable.
+ * gateway: whatever follows `by-puuid/`, the Riot ID (`gameName/tagLine`) after `by-riot-id/` and
+ * any id-like run of 40+ characters is replaced, even though the worker already redacts what it
+ * writes (older rows, future error sources). Match ids, endpoint names and hosts are much shorter
+ * and stay readable.
  */
 export function publicError(message: string | null): string | null {
   if (message === null) return null;
   const clean = message
     .replace(/(by-puuid\/)[A-Za-z0-9_%-]+/g, '$1<redacted>')
+    .replace(/(by-riot-id\/)[^\s)]+/g, '$1<redacted>')
     .replace(/[A-Za-z0-9_-]{40,}/g, '<redacted>');
   return clean.length > PUBLIC_ERROR_MAX_LENGTH
     ? `${clean.slice(0, PUBLIC_ERROR_MAX_LENGTH - 1)}…`
