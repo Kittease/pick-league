@@ -132,3 +132,37 @@ describe('API client: health', () => {
     expect(err).toMatchObject({ code: 'INTERNAL', status: 503 });
   });
 });
+
+describe('API client: version header', () => {
+  test('with a version, every request names the app and its version', async () => {
+    const { sent, doFetch } = fakeFetch(() => ({ status: 200, body: {} }));
+    const api = createApiClient('https://gateway.test/api/v1', doFetch, { version: '1.2.3' });
+    await api.statsStatus();
+    await api.lobby(LOBBY);
+    expect(sent.map((s) => [s.method, s.headers])).toEqual([
+      ['GET', { 'X-PickLeague-Client': 'desktop/1.2.3' }],
+      ['POST', { 'X-PickLeague-Client': 'desktop/1.2.3', 'Content-Type': 'application/json' }],
+    ]);
+  });
+
+  test('without one, no such header', async () => {
+    const { sent, doFetch } = fakeFetch(() => ({ status: 200, body: {} }));
+    const api = createApiClient('https://gateway.test/api/v1', doFetch);
+    await api.statsStatus();
+    await api.lobby(LOBBY);
+    expect(sent.map((s) => s.headers)).toEqual([{}, { 'Content-Type': 'application/json' }]);
+  });
+
+  test('a refused version rejects with UPDATE_REQUIRED', async () => {
+    const { doFetch } = fakeFetch(() => ({
+      status: 426,
+      body: {
+        error: { code: 'UPDATE_REQUIRED', message: 'This version of PickLeague is too old.' },
+      },
+    }));
+    const api = createApiClient('https://gateway.test/api/v1', doFetch, { version: '0.13.3' });
+    const err = await api.lobby(LOBBY).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiClientError);
+    expect(err).toMatchObject({ code: 'UPDATE_REQUIRED', status: 426 });
+  });
+});

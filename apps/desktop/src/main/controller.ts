@@ -171,14 +171,21 @@ export interface ControllerDeps {
   lobbyTimings?: { retryMs: number; pollMs: number; pollMaxMs: number };
   /** How long a final register answer is reused (tests shorten it). */
   historyRegisterThrottleMs?: number;
+  /** An API call was refused as coming from a too old version (called once per run). */
+  onUpdateRequired?(): void;
 }
+
+const UPDATE_REQUIRED_MESSAGE =
+  'This version of PickLeague is too old for the server. Restart the app to install the update.';
 
 function errorInfo(e: unknown): { message: string; code: string | null } {
   if (e instanceof ApiClientError) {
     const message =
       e.code === 'NO_DATA'
         ? 'The API has no match data yet — let the worker crawl for a while.'
-        : e.message;
+        : e.code === 'UPDATE_REQUIRED'
+          ? UPDATE_REQUIRED_MESSAGE
+          : e.message;
     return { message, code: e.code };
   }
   return { message: e instanceof Error ? e.message : String(e), code: null };
@@ -252,9 +259,11 @@ export class Controller {
    * select that did not know every champion (Swiftplay, blind pick). Null until read.
    */
   private gameTeams: LcuChampSelectSession | null = null;
+  /** `onUpdateRequired` was called (once per run is enough: the update is on its way). */
+  private updateRequested = false;
 
   constructor(private readonly deps: ControllerDeps) {
-    this.api = deps.createApi(deps.settings.apiUrl);
+    this.api = this.connect(deps.settings.apiUrl);
     this.state = {
       settings: deps.settings,
       lcu: { state: 'searching', account: null, level: null, message: null },
@@ -341,7 +350,7 @@ export class Controller {
     await this.deps.saveSettings(next).catch((e) => this.deps.log(`settings not saved: ${e}`));
 
     if (next.apiUrl !== prev.apiUrl) {
-      this.api = this.deps.createApi(next.apiUrl);
+      this.api = this.connect(next.apiUrl);
       this.staticData = null;
       this.patch({
         api: { ...this.state.api, state: 'checking', url: this.api.baseUrl, message: null },
@@ -1055,6 +1064,32 @@ export class Controller {
   // ---------------------------------------------------------------------------
   // API calls
   // ---------------------------------------------------------------------------
+
+  /**
+   * The API client for `url`, watched: every call goes through it, so a refusal of this version
+   * (`UPDATE_REQUIRED`) asks for the update whichever call met it, before the caller sees it.
+   */
+  private connect(url: string): ApiClient {
+    const api = this.deps.createApi(url);
+    const watch = (e: unknown): never => {
+      if (e instanceof ApiClientError && e.code === 'UPDATE_REQUIRED' && !this.updateRequested) {
+        this.updateRequested = true;
+        this.deps.log('this version is refused by the server: checking for an update');
+        this.deps.onUpdateRequired?.();
+      }
+      throw e;
+    };
+    return new Proxy(api, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop);
+        if (typeof value !== 'function') return value;
+        return (...args: unknown[]) => {
+          const result: unknown = value.apply(target, args);
+          return result instanceof Promise ? result.catch(watch) : result;
+        };
+      },
+    });
+  }
 
   private refetch(): void {
     if (this.state.inGame) {

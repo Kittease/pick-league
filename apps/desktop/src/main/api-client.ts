@@ -5,6 +5,8 @@ import {
   type ApiErrorResponse,
   type BuildRequestInput,
   type BuildResponse,
+  CLIENT_HEADER,
+  clientHeaderValue,
   DEFAULT_TIER_LIST_FILTERS,
   type DraftEvaluationResponse,
   type DraftRequestInput,
@@ -101,11 +103,20 @@ function isDownHealth(status: number, json: unknown): boolean {
   return status === 503 && h?.ok === false && typeof h.db === 'boolean';
 }
 
+export interface ApiClientOptions {
+  /** The app's version, sent with every request so the gateway can refuse a too old one. */
+  version?: string;
+}
+
 export function createApiClient(
   baseUrl: string,
   doFetch: typeof fetch = globalThis.fetch,
+  options: ApiClientOptions = {},
 ): ApiClient {
   const base = normaliseApiUrl(baseUrl);
+  const client: Record<string, string> = options.version
+    ? { [CLIENT_HEADER]: clientHeaderValue('desktop', options.version) }
+    : {};
 
   /**
    * `accept`: a non-2xx answer it says yes to is returned like a 2xx one (every other one throws
@@ -120,7 +131,7 @@ export function createApiClient(
     try {
       res = await doFetch(`${base}${path}`, {
         method: body === undefined ? 'GET' : 'POST',
-        headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+        headers: body === undefined ? client : { ...client, 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });

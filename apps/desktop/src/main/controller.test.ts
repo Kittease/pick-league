@@ -29,7 +29,7 @@ import type {
   LcuGameflowPhase,
   LcuGameflowSession,
 } from '../core/lcu-types.ts';
-import type { ApiClient } from './api-client.ts';
+import { type ApiClient, ApiClientError } from './api-client.ts';
 import { Controller } from './controller.ts';
 import type { LcuApi } from './lcu/api.ts';
 import type { LcuListener, LcuSource } from './lcu/source.ts';
@@ -99,7 +99,12 @@ afterEach(() => {
  * (`lcu.session`, `lcu.phase`, `lcu.disconnect`…) and count the calls it receives.
  */
 function setup(
-  options: { lcu?: Partial<LcuApi>; api?: Partial<ApiClient>; registerThrottleMs?: number } = {},
+  options: {
+    lcu?: Partial<LcuApi>;
+    api?: Partial<ApiClient>;
+    registerThrottleMs?: number;
+    onUpdateRequired?: () => void;
+  } = {},
 ) {
   const calls = { picks: 0, build: 0, draft: 0, spells: 0, applies: 0 };
   /** Every picks request received, in order. */
@@ -193,6 +198,7 @@ function setup(
     autoApplyRetryMs: 20,
     lobbyTimings: { retryMs: 40, pollMs: 20, pollMaxMs: 5_000 },
     historyRegisterThrottleMs: options.registerThrottleMs,
+    onUpdateRequired: options.onUpdateRequired,
   });
   current = controller;
   controller.start();
@@ -715,6 +721,64 @@ describe('controller: draft planner', () => {
     }
     expect(calls.picks).toBe(0);
     expect(calls.build).toBe(0);
+  });
+});
+
+describe('controller: a version too old for the server', () => {
+  const refused = () =>
+    new ApiClientError('UPDATE_REQUIRED', 'This version of PickLeague is too old.', 426);
+
+  test('a refused picks request shows the update message and asks for the update once', async () => {
+    let updateChecks = 0;
+    const { controller, calls, lcu, state } = setup({
+      api: {
+        picks: async () => {
+          calls.picks++;
+          throw refused();
+        },
+      },
+      onUpdateRequired: () => updateChecks++,
+    });
+    lcu.phase('ChampSelect');
+    lcu.session(champSelectSession());
+    await settle();
+    expect(calls.picks).toBe(1);
+    expect(state().picks).toMatchObject({
+      status: 'error',
+      code: 'UPDATE_REQUIRED',
+      message:
+        'This version of PickLeague is too old for the server. Restart the app to install the update.',
+    });
+    expect(updateChecks).toBe(1);
+
+    // Refused again, by another call: the update was already asked for.
+    controller.refresh();
+    await settle();
+    expect(calls.picks).toBe(2);
+    expect(await controller.draftPicks({ role: 'MIDDLE', allies: [], enemies: [] })).toMatchObject({
+      ok: false,
+      code: 'UPDATE_REQUIRED',
+    });
+    expect(calls.picks).toBe(3);
+    expect(updateChecks).toBe(1);
+  });
+
+  test('other failures do not ask for an update', async () => {
+    let updateChecks = 0;
+    const { controller } = setup({
+      api: {
+        picks: async () => {
+          throw new ApiClientError('RATE_LIMITED', 'Too many requests', 429);
+        },
+      },
+      onUpdateRequired: () => updateChecks++,
+    });
+    await settle();
+    expect(await controller.draftPicks({ role: 'MIDDLE', allies: [], enemies: [] })).toMatchObject({
+      ok: false,
+      code: 'RATE_LIMITED',
+    });
+    expect(updateChecks).toBe(0);
   });
 });
 

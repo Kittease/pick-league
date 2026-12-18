@@ -167,7 +167,7 @@ async function main(): Promise<void> {
   const controller = new Controller({
     settings,
     createSource: () => createRealLcuSource(),
-    createApi: (url) => createApiClient(url),
+    createApi: (url) => createApiClient(url, globalThis.fetch, { version: app.getVersion() }),
     async loadDdragonStatic() {
       const [latest] = await ddragon.getLatestPatchVersions(1);
       if (!latest) throw new Error('Data Dragon has no versions');
@@ -175,6 +175,8 @@ async function main(): Promise<void> {
     },
     saveSettings: createSettingsSaver(settingsPath),
     log,
+    // The gateway refused this version: fetch the update now rather than at the next check.
+    onUpdateRequired: () => updates.check(),
   });
 
   ipcMain.handle(IPC.getState, () => controller.getState());
