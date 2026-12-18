@@ -137,7 +137,7 @@ Worker settings (in `.env`, applied with `docker compose up -d worker`):
 ### Monitoring
 
 Prometheus and Grafana, with dashboards for usage, the crawler and the host, run as a separate
-Compose project in `monitoring/` (764 MB of memory at most; Grafana on `127.0.0.1:3001`, reached
+Compose project in `monitoring/` (800 MB of memory at most; Grafana on `127.0.0.1:3001`, reached
 through an SSH tunnel): `cp monitoring/.env.example monitoring/.env`, set its password, then
 `docker compose -f monitoring/docker-compose.yml up -d` once the product runs. See
 [monitoring/README.md](monitoring/README.md) and [docs/monitoring.md](docs/monitoring.md).

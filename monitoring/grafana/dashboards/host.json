@@ -432,7 +432,7 @@
     {
       "type": "timeseries",
       "title": "Memory used",
-      "description": "Memory in use (total minus available) against the total. The product's containers may take 8.8 GB (Postgres 7 GB) and the monitoring stack 764 MB.",
+      "description": "Memory in use (total minus available) against the total. The product's containers may take 8.8 GB (Postgres 7 GB) and the monitoring stack 800 MB at most.",
       "datasource": {
         "type": "prometheus",
         "uid": "pickleague-prometheus"

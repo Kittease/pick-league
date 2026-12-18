@@ -6,11 +6,11 @@ metrics behind them: [docs/monitoring.md](../docs/monitoring.md).
 
 | Service | Image | Memory limit | Published |
 |---|---|---|---|
-| `prometheus` | `prom/prometheus:v3.17.0` | 250 MB | no (joins the product's network to scrape `api:9464` and `worker:9464`) |
+| `prometheus` | `prom/prometheus:v3.17.0` | 224 MB | no (joins the product's network to scrape `api:9464` and `worker:9464`) |
 | `node-exporter` | `prom/node-exporter:v1.13.1` | 64 MB | no (reads the host's `/proc`, `/sys` and `/`, read-only) |
-| `grafana` | `grafana/grafana:13.4.0` (OSS) | 450 MB | `127.0.0.1:3001` only |
+| `grafana` | `grafana/grafana:13.4.0` (OSS) | 512 MB (Go heap soft limit 400 MiB) | `127.0.0.1:3001` only |
 
-764 MB in all. Every 30 s Prometheus scrapes the API, the worker, node exporter and itself.
+800 MB in all, at most. Every 30 s Prometheus scrapes the API, the worker, node exporter and itself.
 
 ## Start
 
@@ -72,8 +72,8 @@ Both are Docker volumes on the host's disk, which the product's database shares.
 
 ## Troubleshooting
 
-- A container that restarts by itself has most likely hit its memory limit (Grafana needs about
-  290 MB once a dashboard is open, hence its 450 MB): check with
+- A container that restarts by itself has most likely hit its memory limit (Grafana reached
+  383 MB after each dashboard was opened twice, hence its 512 MB): check with
   `sudo docker inspect <container> --format '{{.RestartCount}}'` and
   `sudo dmesg | grep -i "out of memory"`.
 - Right after the first start the stat tiles show "No data" for a minute or two, until Prometheus

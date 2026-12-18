@@ -136,7 +136,7 @@ exposure through Caddy: [monitoring/README.md](../monitoring/README.md).
   or news feed), has no sign-up and no anonymous access.
 - **Stop**: `sudo docker compose -f monitoring/docker-compose.yml down` (data kept); add `-v` to
   remove the data as well.
-- **Memory**: `mem_limit` Prometheus 250 MB, node exporter 64 MB, Grafana 450 MB: 764 MB in all,
+- **Memory**: `mem_limit` Prometheus 224 MB, node exporter 64 MB, Grafana 512 MB: 800 MB at most,
   besides the product's 8.8 GB on a host of 11.6 GB without swap.
 - **Disk**: Prometheus keeps 180 days or 3 GB, whichever comes first (plus a write-ahead log of a
   few hours); Grafana's database is a few tens of MB. Both are Docker volumes on the disk the

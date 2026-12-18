@@ -13,15 +13,15 @@ x-logging: &logging
     max-size: 10m
     max-file: "3"
 
-# The whole stack stays under 800 MB (250 + 64 + 450 = 764 MB): the host has 11.6 GB, no swap,
+# The whole stack takes at most 800 MB (224 + 64 + 512 = 800 MB): the host has 11.6 GB, no swap,
 # and the product's containers may take 8.8 GB of it.
 services:
   prometheus:
     image: prom/prometheus:v3.17.0
     restart: unless-stopped
     logging: *logging
-    # Measured on the VPS: 40-100 MB with the three dashboards open.
-    mem_limit: 250m
+    # Measured on the VPS: 46 MB after each dashboard was opened twice (up to 100 MB seen).
+    mem_limit: 224m
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -41,7 +41,7 @@ services:
     image: prom/node-exporter:v1.13.1
     restart: unless-stopped
     logging: *logging
-    # Measured on the VPS: about 20 MB.
+    # Measured on the VPS: 7 MB (up to 21 MB seen).
     mem_limit: 64m
     pid: host
     command:
@@ -62,12 +62,15 @@ services:
     image: grafana/grafana:13.4.0
     restart: unless-stopped
     logging: *logging
-    # Measured on the VPS: 260-280 MB idle, 291 MB with the dashboards open; at 300 MB the
-    # kernel killed it as soon as a browser opened a dashboard.
-    mem_limit: 450m
+    # Measured on the VPS: 260-280 MB idle, 383 MB after each dashboard was opened twice; at
+    # 300 MB the kernel killed it as soon as a browser opened a dashboard.
+    mem_limit: 512m
     depends_on:
       - prometheus
     environment:
+      # A soft limit for the Go heap: the runtime collects harder near it, so the heap stays under
+      # the container's limit instead of being killed at it.
+      GOMEMLIMIT: 400MiB
       GF_SECURITY_ADMIN_USER: admin
       # Read at Grafana's first start only (it then lives in the grafana-data volume); there is
       # no default: the stack refuses to start without it.
