@@ -95,13 +95,27 @@ export function normaliseApiUrl(url: string): string {
   return url.trim().replace(/\/+$/, '');
 }
 
+/** A 503 `/health` answer: the API is up, its database is not. */
+function isDownHealth(status: number, json: unknown): boolean {
+  const h = json as Partial<HealthResponse> | undefined;
+  return status === 503 && h?.ok === false && typeof h.db === 'boolean';
+}
+
 export function createApiClient(
   baseUrl: string,
   doFetch: typeof fetch = globalThis.fetch,
 ): ApiClient {
   const base = normaliseApiUrl(baseUrl);
 
-  async function call<T>(path: string, body?: unknown): Promise<T> {
+  /**
+   * `accept`: a non-2xx answer it says yes to is returned like a 2xx one (every other one throws
+   * an `ApiClientError`).
+   */
+  async function call<T>(
+    path: string,
+    body?: unknown,
+    accept?: (status: number, json: unknown) => boolean,
+  ): Promise<T> {
     let res: Response;
     try {
       res = await doFetch(`${base}${path}`, {
@@ -126,7 +140,7 @@ export function createApiClient(
     } catch {
       throw new ApiClientError('BAD_RESPONSE', `API returned non-JSON (${res.status})`, res.status);
     }
-    if (!res.ok) {
+    if (!res.ok && !accept?.(res.status, json)) {
       const err = (json as ApiErrorResponse | undefined)?.error;
       throw new ApiClientError(
         err?.code ?? 'INTERNAL',
@@ -139,7 +153,8 @@ export function createApiClient(
 
   return {
     baseUrl: base,
-    health: () => call(API_ROUTES.health),
+    // An API that cannot reach its database answers 503 with a health body: shown, not thrown.
+    health: () => call(API_ROUTES.health, undefined, isDownHealth),
     staticData: (patch = 'latest') => call(API_ROUTES.static(patch)),
     picks: (request) => call(API_ROUTES.picks, request),
     build: (request) => call(API_ROUTES.build, request),

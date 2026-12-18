@@ -103,3 +103,32 @@ describe('API client: ranked history', () => {
     ]);
   });
 });
+
+describe('API client: health', () => {
+  const DOWN = { ok: false, db: false, latestPatch: null, matchCount: 0, patchMatchCount: 0 };
+
+  test('a 503 health answer of an API without its database is returned', async () => {
+    const { doFetch } = fakeFetch(() => ({ status: 503, body: DOWN }));
+    const api = createApiClient('https://gateway.test/api/v1', doFetch);
+    expect(await api.health()).toEqual(DOWN);
+  });
+
+  test('a 503 error answer on /health still rejects with its code', async () => {
+    const { doFetch } = fakeFetch(() => ({
+      status: 503,
+      body: { error: { code: 'NO_DATA', message: 'No patch ingested yet' } },
+    }));
+    const api = createApiClient('https://gateway.test/api/v1', doFetch);
+    const err = await api.health().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiClientError);
+    expect(err).toMatchObject({ code: 'NO_DATA', status: 503 });
+  });
+
+  test('a 503 with a health body on another route rejects', async () => {
+    const { doFetch } = fakeFetch(() => ({ status: 503, body: DOWN }));
+    const api = createApiClient('https://gateway.test/api/v1', doFetch);
+    const err = await api.statsStatus().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiClientError);
+    expect(err).toMatchObject({ code: 'INTERNAL', status: 503 });
+  });
+});
