@@ -2,6 +2,12 @@ import 'server-only';
 import {
   API_ROUTES,
   type HealthResponse,
+  type HistoryPlayer,
+  type HistoryQuery,
+  type HistoryRanksResponse,
+  type HistoryResponse,
+  historyRanksRoute,
+  historyRoute,
   PATCH_CHANGES_INDEX_ROUTE,
   PATCH_NOTES_ROUTE,
   type PatchChangesIndexResponse,
@@ -75,5 +81,27 @@ export function getPatchNotes(query: PatchNotesQuery): Promise<ApiResult<PatchNo
   return apiGet(`${PATCH_NOTES_ROUTE}?${params}`, {
     revalidate: REVALIDATE.patchNotes,
     tags: [TAGS.patchNotes],
+  });
+}
+
+export function getRankedHistory(
+  player: HistoryPlayer,
+  query: HistoryQuery,
+): Promise<ApiResult<HistoryResponse>> {
+  const { queue, before, limit } = query;
+  const params = new URLSearchParams({ queue, limit: String(limit) });
+  if (before) params.set('before', before);
+  return apiGet(`${historyRoute(player.platform, player.gameName, player.tagLine)}?${params}`, {
+    revalidate: REVALIDATE.history,
+    tags: [TAGS.history],
+  });
+}
+
+export function getRankedHistoryRanks(
+  player: HistoryPlayer,
+): Promise<ApiResult<HistoryRanksResponse>> {
+  return apiGet(historyRanksRoute(player.platform, player.gameName, player.tagLine), {
+    revalidate: REVALIDATE.history,
+    tags: [TAGS.history],
   });
 }

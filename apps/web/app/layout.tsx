@@ -10,6 +10,8 @@ import {
   getGenericBuild,
   getPatchNotes,
   getPatchNotesIndex,
+  getRankedHistory,
+  getRankedHistoryRanks,
   getServerStatus,
   getTierList as getTierListAction,
   getTierListChampion,
@@ -52,6 +54,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             evaluateDraft,
             getPatchNotesIndex,
             getPatchNotes,
+            getRankedHistory,
+            getRankedHistoryRanks,
           }}
           getServerStatus={getServerStatus}
         />

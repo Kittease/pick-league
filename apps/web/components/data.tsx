@@ -6,8 +6,12 @@ import { PickLeagueDataProvider } from '@pick-league/ui/components/data-provider
 import type { PickLeagueData } from '@pick-league/ui/lib/data';
 import { type ReactNode, useMemo, useRef } from 'react';
 
-/** The Server Actions the shared views call (`PickLeagueData`, passed from a Server Component). */
-export type DataActions = PickLeagueData;
+/**
+ * The Server Actions the shared views call (`PickLeagueData`, passed from a Server Component):
+ * the ranked history reads included, never its registration.
+ */
+export type DataActions = PickLeagueData &
+  Required<Pick<PickLeagueData, 'getRankedHistory' | 'getRankedHistoryRanks'>>;
 
 /**
  * Gives the shared views their API calls: the Server Actions, behind a value that stays the same
@@ -50,6 +54,10 @@ export function DataProvider({
       evaluateDraft: (request) => latest.current.evaluateDraft(request),
       getPatchNotesIndex: () => latest.current.getPatchNotesIndex(),
       getPatchNotes: (patch, build) => latest.current.getPatchNotes(patch, build),
+      getRankedHistory: (player, query) => latest.current.getRankedHistory(player, query),
+      getRankedHistoryRanks: (player) => latest.current.getRankedHistoryRanks(player),
+      // The ranked history is read, never registered: a look-up on the web must not start
+      // collecting a player's games (only the desktop's History tab registers its own account).
     }),
     [],
   );

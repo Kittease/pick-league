@@ -7,6 +7,10 @@ import {
   type DraftEvaluationResponse,
   draftRequestSchema,
   type HealthResponse,
+  type HistoryRanksResponse,
+  type HistoryResponse,
+  historyPlayerSchema,
+  historyQuerySchema,
   type PatchChangesIndexResponse,
   type PatchNotesResponse,
   type PicksResponse,
@@ -103,6 +107,27 @@ export async function getPatchNotes(
 ): Promise<ApiResult<PatchNotesResponse>> {
   const query = parse(patchNotesQuerySchema, { patch, build: build ?? undefined });
   return query.ok ? queries.getPatchNotes(query.data) : query.result;
+}
+
+/**
+ * The ranked history of a player who uses the desktop app, by Riot ID. Reading never registers
+ * anyone: only the desktop's History tab does (there is no action for it here).
+ */
+export async function getRankedHistory(
+  player: unknown,
+  query?: unknown,
+): Promise<ApiResult<HistoryResponse>> {
+  const who = parse(historyPlayerSchema, player);
+  if (!who.ok) return who.result;
+  const what = parse(historyQuerySchema, query ?? {});
+  return what.ok ? queries.getRankedHistory(who.data, what.data) : what.result;
+}
+
+export async function getRankedHistoryRanks(
+  player: unknown,
+): Promise<ApiResult<HistoryRanksResponse>> {
+  const who = parse(historyPlayerSchema, player);
+  return who.ok ? queries.getRankedHistoryRanks(who.data) : who.result;
 }
 
 /** What the header shows (API patch + matches, stats freshness), polled by the page. */
