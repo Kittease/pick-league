@@ -135,7 +135,9 @@ Worker settings (in `.env`, applied with `docker compose up -d worker`):
 
 Vercel project with root directory `apps/web`, framework Next.js, install command
 `bun install --frozen-lockfile`, and two server-only environment variables: `API_URL`
-(`https://<PUBLIC_HOST>`) and `API_TOKEN`. Deploy with `vercel deploy --prod` from a clean export of
+(`https://<PUBLIC_HOST>`) and `API_TOKEN`. Optional: `MIN_DESKTOP_VERSION` (e.g. `0.14.0`; unset =
+no minimum), the oldest desktop version the gateway serves (older ones get `426 UPDATE_REQUIRED`;
+see `docs/architecture.md` before setting it). Deploy with `vercel deploy --prod` from a clean export of
 the repository (`git archive HEAD | tar -x -C <dir>`), or connect the project to GitHub.
 
 ### Desktop app
