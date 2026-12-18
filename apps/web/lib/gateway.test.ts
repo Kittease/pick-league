@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import { MAX_REQUEST_BODY_BYTES } from '@pick-league/shared';
-import { errorBody, gatewayAnswer, gatewayRoute, readCapped } from './gateway.ts';
+import {
+  errorBody,
+  gatewayAnswer,
+  gatewayRoute,
+  readCapped,
+  VERSION_REFUSAL_MESSAGE,
+  versionFloorApplies,
+  versionRefusal,
+} from './gateway.ts';
 
 const seg = (path: string) => path.split('/').filter(Boolean);
 
@@ -191,5 +199,45 @@ describe('readCapped', () => {
   test('an absent body is empty', async () => {
     const r = await readCapped(null, 64);
     expect(r.ok && r.bytes.byteLength).toBe(0);
+  });
+});
+
+describe('desktop version floor', () => {
+  const HEADERS = [null, '', 'garbage', 'desktop/0.13.3', 'desktop/0.14.0', 'web/1.0.0'];
+
+  test('no minimum, an empty or an invalid one: everybody is allowed', () => {
+    for (const min of [undefined, '', '  ', 'garbage', '0.14', 'v0.14.0']) {
+      for (const header of HEADERS) expect(versionRefusal(min, header)).toBeNull();
+    }
+  });
+
+  test('a minimum refuses callers without a version, or below it', () => {
+    for (const header of [null, '', 'garbage', 'desktop/0.13.3', 'desktop/0.9.9', 'web/1.0.0']) {
+      expect(versionRefusal('0.14.0', header)).toBe(VERSION_REFUSAL_MESSAGE);
+    }
+    for (const header of [
+      'desktop/0.14.0',
+      'desktop/0.14.1',
+      'desktop/0.14.0-beta.1',
+      'desktop/1.0.0',
+    ]) {
+      expect(versionRefusal('0.14.0', header)).toBeNull();
+    }
+  });
+
+  test('the refusal names where to get the update', () => {
+    expect(VERSION_REFUSAL_MESSAGE).toContain(
+      'https://github.com/Kittease/pick-league/releases/latest',
+    );
+  });
+
+  test('applies to every route but GET /health', () => {
+    const health = gatewayRoute('GET', seg('health'), '');
+    const picks = gatewayRoute('POST', seg('recommendations/picks'), '');
+    const tierList = gatewayRoute('GET', seg('tierlist'), '?role=MIDDLE');
+    if (!health || !picks || !tierList) throw new Error('routes expected');
+    expect(versionFloorApplies(health)).toBe(false);
+    expect(versionFloorApplies(picks)).toBe(true);
+    expect(versionFloorApplies(tierList)).toBe(true);
   });
 });

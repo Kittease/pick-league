@@ -2,16 +2,19 @@ import {
   API_ROUTES,
   type ApiErrorCode,
   type ApiErrorResponse,
+  compareVersions,
   GAME_ENDED_ROUTE,
   HISTORY_REGISTER_ROUTE,
   HISTORY_ROUTE,
   historyPlayerSchema,
   historyRanksRoute,
   historyRoute,
+  isClientVersion,
   LOBBY_ROUTE,
   PATCH_CHANGES_INDEX_ROUTE,
   PATCH_CHANGES_ROUTE,
   PATCH_NOTES_ROUTE,
+  parseClientHeader,
   patchIdSchema,
   TIER_LIST_CHAMPION_ROUTE,
   TIER_LIST_ROUTE,
@@ -104,6 +107,34 @@ export function gatewayRoute(
   }
   if (method === 'POST' && POST_ROUTES.has(path)) return { method: 'POST', path, maxAge: null };
   return null;
+}
+
+/**
+ * Whether a route is subject to the desktop version floor: all but `GET /health`, so that an
+ * app too old for the rest still shows the server as reachable.
+ */
+export function versionFloorApplies(route: GatewayRoute): boolean {
+  return !(route.method === 'GET' && route.path.split('?')[0] === API_ROUTES.health);
+}
+
+/** Shown as it is by every desktop version, even those that predate the refusal. */
+export const VERSION_REFUSAL_MESSAGE =
+  'This version of PickLeague is too old. Restart the app to update it, or download the latest version from https://github.com/Kittease/pick-league/releases/latest';
+
+/**
+ * Why a caller is refused by the desktop version floor (`MIN_DESKTOP_VERSION`), or null when it
+ * may go on: always null without a valid minimum; otherwise the caller's client header
+ * (`CLIENT_HEADER`) must name a desktop version at least that high.
+ */
+export function versionRefusal(
+  minVersion: string | undefined,
+  header: string | null,
+): string | null {
+  const min = minVersion?.trim();
+  if (!min || !isClientVersion(min)) return null;
+  const client = parseClientHeader(header);
+  if (client && compareVersions(client.version, min) >= 0) return null;
+  return VERSION_REFUSAL_MESSAGE;
 }
 
 /** JSON error body in the API's own shape. */

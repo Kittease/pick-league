@@ -1,4 +1,4 @@
-import { MAX_REQUEST_BODY_BYTES } from '@pick-league/shared';
+import { CLIENT_HEADER, MAX_REQUEST_BODY_BYTES } from '@pick-league/shared';
 import type { NextRequest } from 'next/server';
 import { clientIpFrom } from '@/lib/client-ip';
 import {
@@ -7,6 +7,8 @@ import {
   gatewayAnswer,
   gatewayRoute,
   readCapped,
+  versionFloorApplies,
+  versionRefusal,
 } from '@/lib/gateway';
 import { UPSTREAM_TIMEOUT_MS, upstreamConfig, upstreamHeaders } from '@/lib/upstream';
 
@@ -76,6 +78,12 @@ async function handle(request: NextRequest, { params }: Context): Promise<Respon
   const { path } = await params;
   const route = gatewayRoute(request.method, path, request.nextUrl.search);
   if (!route) return json(404, errorBody('NOT_FOUND', 'Unknown route'));
+  // Off unless MIN_DESKTOP_VERSION is set. A GET answered from the CDN never gets here: the floor
+  // is certain on POSTs only.
+  const refusal = versionFloorApplies(route)
+    ? versionRefusal(process.env.MIN_DESKTOP_VERSION, request.headers.get(CLIENT_HEADER))
+    : null;
+  if (refusal) return json(426, errorBody('UPDATE_REQUIRED', refusal));
   return forward(request, route);
 }
 
