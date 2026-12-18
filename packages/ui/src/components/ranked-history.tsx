@@ -1544,9 +1544,12 @@ function RankAtGame({ rank }: { rank: HistoryParticipant['rankAtGame'] }) {
 
 /*
  * The fixed tracks of a team table, the same in both tables so their columns line up. Each table
- * is its own container: the items fit one row from 720 px, gold and wards show from 640 px.
+ * is its own container: the items fit one row from 720 px, gold and wards show from 640 px, the
+ * damage from 480 px.
  */
 const WIDE_ONLY = 'hidden @min-[640px]:table-cell';
+/** Narrower than a desktop window makes it (a phone, on the web): room for the player's name. */
+const NOT_PHONE = 'hidden @min-[480px]:table-cell';
 
 function TeamTable({
   game,
@@ -1588,8 +1591,8 @@ function TeamTable({
         <colgroup>
           <col className="w-[72px]" />
           <col />
-          <col className="w-[72px]" />
-          <col className="w-[104px]" />
+          <col className="w-14 @min-[480px]:w-[72px]" />
+          <col className="hidden w-[104px] @min-[480px]:table-column" />
           <col className="hidden w-14 @min-[640px]:table-column" />
           <col className="w-14" />
           <col className="hidden w-16 @min-[640px]:table-column" />
@@ -1600,7 +1603,7 @@ function TeamTable({
             <th className={cn(th, 'text-left')}>Champion</th>
             <th className={cn(th, 'text-left')}>Player</th>
             <th className={cn(th, 'text-left')}>KDA</th>
-            <th className={cn(th, 'text-left')}>Damage</th>
+            <th className={cn(th, NOT_PHONE, 'text-left')}>Damage</th>
             <th className={cn(th, WIDE_ONLY, 'text-right')}>Gold</th>
             <th className={cn(th, 'text-right')}>CS</th>
             <th className={cn(th, WIDE_ONLY, 'text-right')}>Wards</th>
@@ -1643,7 +1646,7 @@ function TeamTable({
                     {kdaRatio(p.kills, p.deaths, p.assists)}
                   </span>
                 </td>
-                <td className="px-1">
+                <td className={cn(NOT_PHONE, 'px-1')}>
                   <Meter
                     value={p.damageToChampions}
                     max={maxDamage}
