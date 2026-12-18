@@ -740,7 +740,7 @@ CREATE INDEX app_user_matches_match_idx ON app_user_matches (match_id);
 ALTER TABLE app_users
   ADD COLUMN matches_synced_until timestamptz,  -- the next listing starts here (2 h before the last one began); NULL = never listed
   ADD COLUMN backfilled_at timestamptz,         -- the last 20 ranked games were listed (once; NULL = to do, or given up)
-  ADD COLUMN history_sync_at timestamptz,       -- a listing is due then (a counted game end, a games counter that moved; a retry); NULL = none
+  ADD COLUMN history_sync_at timestamptz,       -- a listing is due then (the time of the last request: a counted game end, a games counter that moved; a retry); NULL = none
   ADD COLUMN history_sync_tries smallint NOT NULL DEFAULT 0;  -- retries of the listing due (no new game: 3 in all; errors: 5)
 CREATE INDEX app_users_history_sync_idx ON app_users (platform, history_sync_at)
   WHERE history_sync_at IS NOT NULL OR backfilled_at IS NULL;
