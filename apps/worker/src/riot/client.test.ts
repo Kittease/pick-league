@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { FakeClock, flushMicrotasks } from '../clock.ts';
 import { createLogger } from '../log.ts';
+import { classifyError } from '../scheduler/errors.ts';
 import {
   PRIORITY,
   RiotAuthError,
@@ -237,6 +238,67 @@ describe('RiotClient', () => {
     expect(calls).toHaveLength(5);
     expect(error).toBeInstanceOf(RiotNetworkError);
     expect((error as Error).message).toContain('fetch failed');
+  });
+
+  test('a body that breaks while it is read is retried like a failed fetch', async () => {
+    const broken = () =>
+      new Response(
+        new ReadableStream({
+          pull(c) {
+            c.error(new TypeError('connection reset'));
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    let n = 0;
+    const { client, clock, calls } = setup(() => (n++ === 0 ? broken() : json({ fine: 2 })));
+    let result: unknown;
+    client.getMatch('EUW1', 'EUW1_1').then((r) => {
+      result = r;
+    });
+    await clock.advance(1000);
+    await flushMicrotasks(50);
+    expect(result).toEqual({ fine: 2 });
+    expect(calls).toHaveLength(2);
+  });
+
+  test('a truncated body every time fails as a transient RiotNetworkError after the retries', async () => {
+    const { client, clock, calls } = setup(
+      () => new Response('{"metadata":{"matchId":', { status: 200 }),
+    );
+    let error: unknown;
+    client.getMatch('EUW1', 'EUW1_1').catch((e) => {
+      error = e;
+    });
+    for (let i = 0; i < 10; i++) await clock.advance(10_000);
+    expect(calls).toHaveLength(5);
+    expect(error).toBeInstanceOf(RiotNetworkError);
+    expect(classifyError(error)).toBe('transient');
+  });
+
+  test('a truncated body of a request about a player does not show their puuid', async () => {
+    const puuid = 'fake-puuid/with+special=chars';
+    const lines: string[] = [];
+    const clock = new FakeClock();
+    const client = new RiotClient({
+      apiKey: KEY,
+      clock,
+      log: createLogger('debug', {}, (line) => lines.push(line)),
+      limiter: { marginMs: 0 },
+      fetch: async () => new Response('[{"puuid":', { status: 200 }),
+    });
+    let error: unknown;
+    client.getMasteries('EUW1', puuid, PRIORITY.DAILY_REFRESH).catch((e) => {
+      error = e;
+    });
+    for (let i = 0; i < 10; i++) await clock.advance(10_000);
+    expect(error).toBeInstanceOf(RiotNetworkError);
+    expect((error as Error).message).toContain('by-puuid/<puuid>');
+    expect(lines.length).toBeGreaterThan(0);
+    for (const text of [(error as Error).message, ...lines]) {
+      expect(text).not.toContain(puuid);
+      expect(text).not.toContain(encodeURIComponent(puuid));
+    }
   });
 
   test('5xx then success', async () => {

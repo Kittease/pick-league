@@ -454,6 +454,27 @@ export class RiotClient implements RiotApi {
     const base = this.options.backoffMs ?? 1000;
     let serverFailures = 0;
     let rateLimited = 0;
+    /**
+     * A request that broke on the way (no answer, or an answer whose body could not be read
+     * whole): throws once the retries are spent, otherwise waits before the next try.
+     */
+    const networkFailure = async (err: unknown): Promise<void> => {
+      if (signal?.aborted) throw abortError();
+      serverFailures++;
+      if (serverFailures > (this.options.maxServerRetries ?? 4)) {
+        const error = new RiotNetworkError(method, shownPath, err);
+        error.message = redact(error.message);
+        throw error;
+      }
+      const wait = base * 2 ** (serverFailures - 1);
+      this.log.warn('riot network error, retrying', {
+        host: limiter.host,
+        method,
+        error: isAbortError(err) ? 'timeout' : redact(String(err)),
+        retryInMs: wait,
+      });
+      await this.clock.sleep(wait, signal);
+    };
 
     for (;;) {
       await limiter.acquire(method, priority, signal);
@@ -467,29 +488,24 @@ export class RiotClient implements RiotApi {
           signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         });
       } catch (err) {
-        if (signal?.aborted) throw abortError();
-        serverFailures++;
-        if (serverFailures > (this.options.maxServerRetries ?? 4)) {
-          const error = new RiotNetworkError(method, shownPath, err);
-          error.message = redact(error.message);
-          throw error;
-        }
-        const wait = base * 2 ** (serverFailures - 1);
-        this.log.warn('riot network error, retrying', {
-          host: limiter.host,
-          method,
-          error: isAbortError(err) ? 'timeout' : redact(String(err)),
-          retryInMs: wait,
-        });
-        await this.clock.sleep(wait, signal);
+        await networkFailure(err);
         continue;
       }
 
       limiter.observe(method, res.headers);
 
       if (res.ok) {
+        // The body arrives after the headers: a connection reset or a truncated body while
+        // reading it (a large match or timeline) is retried like a failed fetch.
+        let body: T;
+        try {
+          body = (await res.json()) as T;
+        } catch (err) {
+          await networkFailure(err);
+          continue;
+        }
         this.serviceBackoff.delete(backoffKey);
-        return (await res.json()) as T;
+        return body;
       }
       if (res.status === 404) {
         await res.body?.cancel();
