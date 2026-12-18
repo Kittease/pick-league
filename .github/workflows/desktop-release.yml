@@ -8,36 +8,60 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  # The release is only built from a commit that passes the check, the typecheck and the tests.
+  verify:
+    uses: ./.github/workflows/ci.yml
+
   windows:
+    needs: verify
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          bun-version: 1.3.14
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
       - run: bun run --filter @pick-league/desktop package
         env:
           # No code signing: Windows SmartScreen warns on first launch.
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-      # latest.yml + .blockmap feed the in-app auto-update (electron-updater reads the latest
-      # release, so it must be published: not a draft, not a prerelease).
-      - uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          files: |
+          name: PickLeague-windows
+          path: |
             apps/desktop/dist/*-setup.exe
             apps/desktop/dist/*.blockmap
             apps/desktop/dist/latest.yml
+          if-no-files-found: error
+
+  # Publishing is a job of its own: the only job with write rights checks out and runs no project
+  # code, so neither a build-time dependency nor the build can publish a release.
+  publish:
+    needs: windows
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: PickLeague-windows
+          path: dist
+      # latest.yml + .blockmap feed the in-app auto-update (electron-updater reads the latest
+      # release, so it must be published: not a draft, not a prerelease).
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          files: |
+            dist/*-setup.exe
+            dist/*.blockmap
+            dist/latest.yml
           draft: false
           prerelease: false
           make_latest: true
           fail_on_unmatched_files: true
           generate_release_notes: true
-      - uses: actions/upload-artifact@v4
-        with:
-          name: PickLeague-windows
-          path: apps/desktop/dist/*-setup.exe
