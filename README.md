@@ -131,6 +131,8 @@ Worker settings (in `.env`, applied with `docker compose up -d worker`):
   or the worker when its heartbeat (`worker_status`) is over 5 minutes old.
 - **Sockets**: every 5 minutes `deploy/sockets.sh` logs the worker's open HTTPS connections; they
   should stay flat.
+- **Metrics**: `api` and `worker` serve aggregate counts at `GET /metrics` on port 9464, inside the
+  Docker network only ([docs/monitoring.md](docs/monitoring.md)); `METRICS_PORT=` in `.env` turns them off.
 
 ## Web app (Vercel)
 
