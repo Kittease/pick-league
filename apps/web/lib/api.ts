@@ -3,7 +3,7 @@ import type { ApiResult } from '@pick-league/ui/lib/types';
 import { headers } from 'next/headers';
 import { toApiResult, transportFailure } from './api-result.ts';
 import { clientIpFrom } from './client-ip.ts';
-import { UPSTREAM_TIMEOUT_MS, upstreamConfig, upstreamHeaders } from './upstream.ts';
+import { countryFrom, UPSTREAM_TIMEOUT_MS, upstreamConfig, upstreamHeaders } from './upstream.ts';
 
 /**
  * Server-side calls to the PickLeague API (Server Components and Server Actions). Every call
@@ -11,10 +11,6 @@ import { UPSTREAM_TIMEOUT_MS, upstreamConfig, upstreamHeaders } from './upstream
  * visitor). Failures come
  * back as `{ ok: false }`, never thrown, so they cross to the client as plain data.
  */
-
-async function visitorIp(): Promise<string | null> {
-  return clientIpFrom(await headers());
-}
 
 const NOT_CONFIGURED: ApiResult<never> = {
   ok: false,
@@ -45,14 +41,22 @@ export async function apiGet<T>(
   }
 }
 
-/** Uncached POST (recommendations: computed for the request's draft). */
+/**
+ * Uncached POST (recommendations: computed for the request's draft). It also tells the API the
+ * call is the web app's, and the visitor's country, for its aggregate counts.
+ */
 export async function apiPost<T>(path: string, body: unknown): Promise<ApiResult<T>> {
   const config = upstreamConfig(process.env);
   if (!config) return NOT_CONFIGURED;
   try {
+    const visitor = await headers();
+    const country = countryFrom(visitor);
     const res = await fetch(`${config.url}${path}`, {
       method: 'POST',
-      headers: upstreamHeaders(config, await visitorIp(), true),
+      headers: upstreamHeaders(config, clientIpFrom(visitor), true, {
+        kind: 'web',
+        ...(country ? { country } : {}),
+      }),
       body: JSON.stringify(body),
       cache: 'no-store',
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),

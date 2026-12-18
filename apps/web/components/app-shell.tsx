@@ -1,6 +1,6 @@
 'use client';
 
-import type { StaticDataResponse, TierListResponse } from '@pick-league/shared';
+import type { StaticDataResponse, TierListResponse, WebPage } from '@pick-league/shared';
 import { AgentBridge } from '@pick-league/ui/components/agent-bridge';
 import { createStaticLookup } from '@pick-league/ui/lib/static-lookup';
 import dynamic from 'next/dynamic';
@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ServerStatus } from '@/app/actions';
 import { type DataActions, DataProvider } from './data';
 import { ViewNav, viewOf } from './nav';
+import { usePageViews } from './page-views';
 import { StatusHeader } from './status-header';
 
 /** Header status refresh, as the desktop polls `GET /stats/status`. */
@@ -63,15 +64,19 @@ export function AppShell({
   initialTierList,
   actions,
   getServerStatus,
+  recordVisit,
 }: {
   staticData: StaticDataResponse | null;
   initialStatus: ServerStatus;
   initialTierList: TierListResponse | null;
   actions: DataActions;
   getServerStatus: () => Promise<ServerStatus>;
+  /** Counts a page view (the view name only). */
+  recordVisit: (page: WebPage) => Promise<void>;
 }) {
   const pathname = usePathname();
   const view = viewOf(pathname);
+  usePageViews(view, recordVisit);
   const live = useInBrowser();
   const status = useServerStatus(initialStatus, getServerStatus);
   const lookup = useMemo(() => (staticData ? createStaticLookup(staticData) : null), [staticData]);

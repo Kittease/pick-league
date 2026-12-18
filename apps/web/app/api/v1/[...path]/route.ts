@@ -10,11 +10,17 @@ import {
   versionFloorApplies,
   versionRefusal,
 } from '@/lib/gateway';
-import { UPSTREAM_TIMEOUT_MS, upstreamConfig, upstreamHeaders } from '@/lib/upstream';
+import {
+  gatewayClient,
+  UPSTREAM_TIMEOUT_MS,
+  upstreamConfig,
+  upstreamHeaders,
+} from '@/lib/upstream';
 
 /**
  * Public gateway to the API (`API_DEFAULT_URL` of the desktop app): forwards the API's public
- * contract routes with the gateway token and the caller's IP; anything else is a 404.
+ * contract routes with the gateway token, the caller's IP, its app version and its country;
+ * anything else is a 404.
  */
 
 type Context = { params: Promise<{ path: string[] }> };
@@ -54,7 +60,12 @@ async function forward(request: NextRequest, route: GatewayRoute): Promise<Respo
   try {
     upstream = await fetch(`${config.url}${route.path}`, {
       method: route.method,
-      headers: upstreamHeaders(config, clientIpFrom(request.headers), route.method === 'POST'),
+      headers: upstreamHeaders(
+        config,
+        clientIpFrom(request.headers),
+        route.method === 'POST',
+        gatewayClient(request.headers),
+      ),
       body: body as BodyInit | undefined,
       cache: 'no-store',
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),

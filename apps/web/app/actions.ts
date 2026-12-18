@@ -21,6 +21,9 @@ import {
   type TierListResponse,
   tierListChampionQuerySchema,
   tierListQuerySchema,
+  VISIT_ROUTE,
+  type VisitResponse,
+  visitRequestSchema,
 } from '@pick-league/shared';
 import type { ApiResult } from '@pick-league/ui/lib/types';
 import type { z } from 'zod';
@@ -128,6 +131,15 @@ export async function getRankedHistoryRanks(
 ): Promise<ApiResult<HistoryRanksResponse>> {
   const who = parse(historyPlayerSchema, player);
   return who.ok ? queries.getRankedHistoryRanks(who.data) : who.result;
+}
+
+/**
+ * A view of the web app was opened: the API counts page views and the day's distinct visitors
+ * (no cookie, no identifier: the view name only). Failures are ignored, never shown.
+ */
+export async function recordVisit(page: unknown): Promise<void> {
+  const body = parse(visitRequestSchema, { page });
+  if (body.ok) await apiPost<VisitResponse>(VISIT_ROUTE, body.data);
 }
 
 /** What the header shows (API patch + matches, stats freshness), polled by the page. */

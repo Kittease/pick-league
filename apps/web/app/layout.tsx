@@ -15,6 +15,7 @@ import {
   getServerStatus,
   getTierList as getTierListAction,
   getTierListChampion,
+  recordVisit,
 } from './actions';
 import './globals.css';
 
@@ -58,6 +59,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             getRankedHistoryRanks,
           }}
           getServerStatus={getServerStatus}
+          recordVisit={recordVisit}
         />
         {children}
         <footer className="shrink-0 border-t border-border px-4 py-1 text-[10px] leading-snug text-muted-foreground">

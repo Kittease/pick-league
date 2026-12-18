@@ -1,24 +1,43 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
-import { historyRanksRoute, historyRoute } from '@pick-league/shared';
+import { historyRanksRoute, historyRoute, VISIT_ROUTE } from '@pick-league/shared';
 
 // The actions read through `lib/api.ts`, which needs Next's request scope: the test answers in its
 // place and records what would have been asked of the API.
 const asked: { path: string; cache: { revalidate: number; tags: string[] } }[] = [];
+const posted: { path: string; body: unknown }[] = [];
 mock.module('server-only', () => ({}));
 mock.module('../lib/api.ts', () => ({
   apiGet: async (path: string, cache: { revalidate: number; tags: string[] }) => {
     asked.push({ path, cache });
     return { ok: true, data: { path } };
   },
-  apiPost: async () => ({ ok: false, code: null, message: 'unused' }),
+  apiPost: async (path: string, body: unknown) => {
+    posted.push({ path, body });
+    return { ok: false, code: 'INTERNAL', message: 'down' };
+  },
 }));
 
-const { getRankedHistory, getRankedHistoryRanks } = await import('./actions.ts');
+const { getRankedHistory, getRankedHistoryRanks, recordVisit } = await import('./actions.ts');
 
 const ME = { platform: 'EUW1', gameName: 'Fake Me', tagLine: 'TEST' } as const;
 
 beforeEach(() => {
   asked.length = 0;
+  posted.length = 0;
+});
+
+describe('recordVisit', () => {
+  test('posts the view name only; a failure is ignored', async () => {
+    expect(await recordVisit('history')).toBeUndefined();
+    expect(posted).toEqual([{ path: VISIT_ROUTE, body: { page: 'history' } }]);
+  });
+
+  test('anything but a view name never reaches the API', async () => {
+    for (const page of ['/history/EUW1/Fake Me/TEST', 'admin', null, { page: 'draft' }]) {
+      await recordVisit(page);
+    }
+    expect(posted).toEqual([]);
+  });
 });
 
 describe('ranked history actions', () => {

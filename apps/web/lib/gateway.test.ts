@@ -108,6 +108,11 @@ describe('gatewayRoute', () => {
     expect(gatewayRoute('GET', ['health%2F..'], '')).toBeNull();
     expect(gatewayRoute('GET', ['stats/status'], '')).toBeNull();
   });
+
+  test("the web app's page views are not a desktop route", () => {
+    expect(gatewayRoute('POST', seg('visit'), '')).toBeNull();
+    expect(gatewayRoute('GET', seg('visit'), '')).toBeNull();
+  });
 });
 
 describe('gatewayAnswer', () => {
