@@ -11,7 +11,8 @@ It has four parts:
 - **worker**: collects matches from the Riot API into Postgres.
 - **api**: serves static data and recommendations over HTTP.
 - **web**: a Next.js app on Vercel (<https://pick-league.vercel.app>) with the tier list, the draft
-  planner and builds, and the gateway the desktop app calls.
+  planner and builds, the ranked history of the desktop app's users by Riot ID, and the gateway the
+  desktop app calls.
 - **desktop**: an Electron app that reads your champion select from the League client and shows picks and builds.
 
 The worker, the API and Postgres run with Docker on a VPS, behind Caddy (HTTPS). Only the web
