@@ -163,8 +163,10 @@ export class PatchChangesJob {
     const interval = this.options.intervalMs ?? 30 * 60_000;
     while (!signal.aborted) {
       try {
-        await this.checkLatest();
+        await this.checkLatest(signal);
       } catch (err) {
+        // Stopped mid-read: nothing to retry.
+        if (signal.aborted) return;
         this.log.warn('patch changes check failed, will retry', { error: errorMessage(err) });
       }
       try {
@@ -177,12 +179,12 @@ export class PatchChangesJob {
   }
 
   /** Reads Community Dragon's latest build and stores its diff when it is new. */
-  async checkLatest(): Promise<CheckResult> {
-    const latest = await this.cdragon.contentVersion('latest');
+  async checkLatest(signal?: AbortSignal): Promise<CheckResult> {
+    const latest = await this.cdragon.contentVersion('latest', signal);
     if (!latest) throw new Error('Community Dragon has no latest content version');
     if (await getGameBuild(this.db, latest.build)) return 'known';
     // Files are read from the patch's own folder: it must hold the same build.
-    const folder = await this.cdragon.contentVersion(latest.patch);
+    const folder = await this.cdragon.contentVersion(latest.patch, signal);
     if (!folder || folder.build !== latest.build) {
       this.log.debug('patch folder not ready', { build: latest.build, folder: folder?.build });
       return 'waiting';
@@ -192,7 +194,7 @@ export class PatchChangesJob {
       this.log.info('patch changes wait for Data Dragon', { patch: latest.patch });
       return 'waiting';
     }
-    const after = await this.readBuild(folder, names.current);
+    const after = await this.readBuild(folder, names.current, signal);
 
     const sameBefore = await newestGameBuildSnapshot(this.db, latest.patch);
     const sameSnapshot = sameBefore ? decodeSnapshot(sameBefore.snapshot) : null;
@@ -214,7 +216,7 @@ export class PatchChangesJob {
       await this.store(after, null);
       return 'stored';
     }
-    const base = await this.previousBuild(names.previous, names.current);
+    const base = await this.previousBuild(names.previous, names.current, signal);
     await this.store(after, {
       kind: 'patch',
       source: 'live',
@@ -259,14 +261,18 @@ export class PatchChangesJob {
     }
   }
 
-  private async folderVersion(patch: PatchId): Promise<ContentVersion> {
-    const cv = await this.cdragon.contentVersion(patch);
+  private async folderVersion(patch: PatchId, signal?: AbortSignal): Promise<ContentVersion> {
+    const cv = await this.cdragon.contentVersion(patch, signal);
     if (!cv) throw new Error(`${patch}: no Community Dragon folder`);
     return cv;
   }
 
   /** The newest stored build of the previous patch, else its folder's (final) build, stored. */
-  private async previousBuild(previous: PatchNames, current: PatchNames): Promise<ReadBuild> {
+  private async previousBuild(
+    previous: PatchNames,
+    current: PatchNames,
+    signal?: AbortSignal,
+  ): Promise<ReadBuild> {
     const stored = await newestGameBuildSnapshot(this.db, previous.patch);
     const snapshot = stored ? decodeSnapshot(stored.snapshot) : null;
     if (stored && snapshot) {
@@ -280,7 +286,11 @@ export class PatchChangesJob {
         snapshot,
       };
     }
-    const read = await this.readBuild(await this.folderVersion(previous.patch), current);
+    const read = await this.readBuild(
+      await this.folderVersion(previous.patch, signal),
+      current,
+      signal,
+    );
     await this.store(read, null);
     return read;
   }
@@ -315,19 +325,23 @@ export class PatchChangesJob {
    * new there) and the items file of a folder, reduced to their gameplay values. The folder's build
    * is read again at the end: a folder rewritten meanwhile is an error (retried at the next check).
    */
-  private async readBuild(cv: ContentVersion, names: PatchNames): Promise<ReadBuild> {
+  private async readBuild(
+    cv: ContentVersion,
+    names: PatchNames,
+    signal?: AbortSignal,
+  ): Promise<ReadBuild> {
     const folder = cv.patch;
     const champions: Record<string, ChampionSnapshot> = {};
     const queue = names.champions.map((c) => c.alias);
     const worker = async () => {
       for (let alias = queue.shift(); alias !== undefined; alias = queue.shift()) {
-        const file = await this.cdragon.championFile(folder, alias);
+        const file = await this.cdragon.championFile(folder, alias, signal);
         if (file !== null) champions[alias] = extractChampion(alias, file);
       }
     };
     await Promise.all(Array.from({ length: this.options.concurrency ?? 6 }, worker));
-    const items = extractItems(await this.cdragon.itemsFile(folder));
-    const after = await this.cdragon.contentVersion(folder);
+    const items = extractItems(await this.cdragon.itemsFile(folder, signal));
+    const after = await this.cdragon.contentVersion(folder, signal);
     if (after?.build !== cv.build) {
       throw new Error(`${folder}: build changed while reading (${cv.build} → ${after?.build})`);
     }

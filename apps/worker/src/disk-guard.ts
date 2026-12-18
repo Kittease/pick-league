@@ -28,6 +28,7 @@ import {
   deleteMatchesOfFrozenPatches,
   deleteOldestMatchesOfPatch,
 } from '@pick-league/db';
+import { isAbortError, systemClock } from './clock.ts';
 import { errorMessage, type Logger } from './log.ts';
 
 const GB = 2 ** 30;
@@ -186,17 +187,12 @@ export class DiskGuard {
       } catch (err) {
         this.log?.error('disk guard check failed', { error: errorMessage(err) });
       }
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, this.opts.intervalMs);
-        signal.addEventListener(
-          'abort',
-          () => {
-            clearTimeout(timer);
-            resolve();
-          },
-          { once: true },
-        );
-      });
+      try {
+        await systemClock.sleep(this.opts.intervalMs, signal);
+      } catch (err) {
+        if (isAbortError(err)) return;
+        throw err;
+      }
     }
   }
 }

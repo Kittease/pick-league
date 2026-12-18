@@ -57,13 +57,14 @@ export class CdragonHttpError extends Error {
   }
 }
 
+/** `signal`: stops a read at once (shutdown), without the remaining tries. */
 export interface CdragonClient {
   /** The build of a folder (`16.23`, `latest`); null when the folder does not exist (yet). */
-  contentVersion(folder: string): Promise<ContentVersion | null>;
+  contentVersion(folder: string, signal?: AbortSignal): Promise<ContentVersion | null>;
   /** `<alias>.bin.json` of a champion (alias = Data Dragon id lowercased); null when absent. */
-  championFile(folder: string, alias: string): Promise<unknown | null>;
+  championFile(folder: string, alias: string, signal?: AbortSignal): Promise<unknown | null>;
   /** `items.cdtb.bin.json`. */
-  itemsFile(folder: string): Promise<unknown>;
+  itemsFile(folder: string, signal?: AbortSignal): Promise<unknown>;
 }
 
 export function createCdragonClient(options: CdragonClientOptions = {}): CdragonClient {
@@ -77,7 +78,11 @@ export function createCdragonClient(options: CdragonClientOptions = {}): Cdragon
   const cacheKey = options.cacheKey ?? (() => (counter++).toString(36));
 
   /** The parsed JSON of a folder's file, or null on 404. */
-  async function getJson(folder: string, file: string): Promise<unknown | null> {
+  async function getJson(
+    folder: string,
+    file: string,
+    signal?: AbortSignal,
+  ): Promise<unknown | null> {
     const url =
       folder === LATEST_FOLDER
         ? `${base}/${folder}/${file}`
@@ -85,8 +90,12 @@ export function createCdragonClient(options: CdragonClientOptions = {}): Cdragon
     let lastError: unknown;
     for (let attempt = 1; attempt <= tries; attempt++) {
       if (attempt > 1) await Bun.sleep((attempt - 1) * retryDelayMs);
+      signal?.throwIfAborted();
       try {
-        const res = await doFetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+        const timeout = AbortSignal.timeout(timeoutMs);
+        const res = await doFetch(url, {
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        });
         if (res.status === 404) return null;
         if (!res.ok) {
           lastError = new CdragonHttpError(url, res.status);
@@ -95,7 +104,8 @@ export function createCdragonClient(options: CdragonClientOptions = {}): Cdragon
         }
         return await res.json();
       } catch (err) {
-        if (err instanceof CdragonHttpError) throw err;
+        // A shutdown is not worth another try.
+        if (err instanceof CdragonHttpError || signal?.aborted) throw err;
         lastError = err;
       }
     }
@@ -103,16 +113,16 @@ export function createCdragonClient(options: CdragonClientOptions = {}): Cdragon
   }
 
   return {
-    async contentVersion(folder) {
-      const body = await getJson(folder, 'content-metadata.json');
+    async contentVersion(folder, signal) {
+      const body = await getJson(folder, 'content-metadata.json', signal);
       if (body === null) return null;
       const version = (body as { version?: unknown }).version;
       return typeof version === 'string' ? parseContentVersion(version) : null;
     },
-    championFile: (folder, alias) =>
-      getJson(folder, `game/data/characters/${alias}/${alias}.bin.json`),
-    async itemsFile(folder) {
-      const body = await getJson(folder, 'game/items.cdtb.bin.json');
+    championFile: (folder, alias, signal) =>
+      getJson(folder, `game/data/characters/${alias}/${alias}.bin.json`, signal),
+    async itemsFile(folder, signal) {
+      const body = await getJson(folder, 'game/items.cdtb.bin.json', signal);
       if (body === null)
         throw new CdragonHttpError(`${base}/${folder}/game/items.cdtb.bin.json`, 404);
       return body;

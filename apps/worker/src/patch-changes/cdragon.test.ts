@@ -87,3 +87,31 @@ test('a patch folder is read past the CDN cache: no two requests share a URL', a
   expect(new Set(queries).size).toBe(4);
   expect(f.urls[4]).toBe('http://cd/latest/content-metadata.json');
 });
+
+test('a stopped read rejects at once, without the remaining tries', async () => {
+  const f = fakeFetch([
+    Response.json({ version: '16.23.8418428+branch' }),
+    Response.json({ version: '16.23.8418428+branch' }),
+    Response.json({ version: '16.23.8418428+branch' }),
+  ]);
+  const client = createCdragonClient({ fetch: f.fetch, retryDelayMs: 0, baseUrl: 'http://cd' });
+  const stopped = new AbortController();
+  stopped.abort();
+  await expect(client.contentVersion('latest', stopped.signal)).rejects.toThrow();
+  expect(f.urls.length).toBeLessThanOrEqual(1);
+
+  // Stopped while the first request is out: its failure is not retried.
+  const stopping = new AbortController();
+  let calls = 0;
+  const other = createCdragonClient({
+    fetch: async (_url, init) => {
+      calls++;
+      stopping.abort();
+      throw init.signal.reason;
+    },
+    retryDelayMs: 0,
+    baseUrl: 'http://cd',
+  });
+  await expect(other.itemsFile('16.23', stopping.signal)).rejects.toThrow();
+  expect(calls).toBe(1);
+});
