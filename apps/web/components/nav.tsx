@@ -2,22 +2,25 @@
 
 import { cn } from '@pick-league/ui/lib/utils';
 import { Button } from '@ui-sdk/react/button';
-import { LayoutGridIcon, ListOrderedIcon, ScrollTextIcon } from 'lucide-react';
+import { HistoryIcon, LayoutGridIcon, ListOrderedIcon, ScrollTextIcon } from 'lucide-react';
 import Link from 'next/link';
 
 /** The web app's views, one route each. */
-export type WebView = 'tierlist' | 'draft' | 'patches';
+export type WebView = 'tierlist' | 'draft' | 'patches' | 'history';
 
 export const VIEW_HREF: Record<WebView, string> = {
   tierlist: '/',
   draft: '/draft',
   patches: '/patch-notes',
+  history: '/history',
 };
 
 export function viewOf(pathname: string): WebView {
   const path = pathname.replace(/\/+$/, '');
   if (path === VIEW_HREF.draft) return 'draft';
   if (path === VIEW_HREF.patches) return 'patches';
+  // The search and every player's page (`/history/<platform>/<riotId>`).
+  if (path === VIEW_HREF.history || path.startsWith(`${VIEW_HREF.history}/`)) return 'history';
   return 'tierlist';
 }
 
@@ -25,10 +28,11 @@ const ITEMS: { view: WebView; label: string; Icon: typeof ListOrderedIcon }[] = 
   { view: 'tierlist', label: 'Tier list', Icon: ListOrderedIcon },
   { view: 'draft', label: 'Draft', Icon: LayoutGridIcon },
   { view: 'patches', label: 'Patches', Icon: ScrollTextIcon },
+  { view: 'history', label: 'History', Icon: HistoryIcon },
 ];
 
 /**
- * Switches between the tier list, the draft planner and the patch notes: the desktop's slim left rail from
+ * Switches between the tier list, the draft planner, the patch notes and the ranked history: the desktop's slim left rail from
  * tablet width up, a bottom bar on phones.
  */
 export function ViewNav({ view }: { view: WebView }) {

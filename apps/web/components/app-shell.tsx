@@ -70,7 +70,8 @@ export function AppShell({
   actions: DataActions;
   getServerStatus: () => Promise<ServerStatus>;
 }) {
-  const view = viewOf(usePathname());
+  const pathname = usePathname();
+  const view = viewOf(pathname);
   const live = useInBrowser();
   const status = useServerStatus(initialStatus, getServerStatus);
   const lookup = useMemo(() => (staticData ? createStaticLookup(staticData) : null), [staticData]);
@@ -83,7 +84,7 @@ export function AppShell({
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <ViewNav view={view} />
         <main className="flex min-h-0 min-w-0 flex-1">
-          <Views view={view} lookup={lookup} dataKey={dataKey} />
+          <Views view={view} pathname={pathname} lookup={lookup} dataKey={dataKey} />
         </main>
       </div>
       <AgentBridge />
