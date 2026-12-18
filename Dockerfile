@@ -2,7 +2,7 @@
 # Multi-stage build for the server apps. Targets: `worker`, `api`.
 #   docker build --target api -t pick-league-api .
 
-FROM oven/bun:1.3.14-slim AS base
+FROM oven/bun:1.4.4-slim AS base
 WORKDIR /app
 
 # Only the workspace manifests + lockfile, so the install layer is cached until they change.
