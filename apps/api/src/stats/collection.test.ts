@@ -95,6 +95,16 @@ describe('publicError', () => {
     expect(served).not.toContain('TEST');
   });
 
+  test('a Riot ID holding characters URLs leave as they are is replaced whole', () => {
+    const served = publicError(
+      "lobby: Riot API account-v1.by-riot-id failed with HTTP 503 (/riot/account/v1/accounts/by-riot-id/Fake)Na(me'!/T)G)",
+    );
+    expect(served).toBe(
+      'lobby: Riot API account-v1.by-riot-id failed with HTTP 503 (/riot/account/v1/accounts/by-riot-id/<redacted>)',
+    );
+    for (const part of ['Na(me', "me'", 'T)G', 'Fake']) expect(served).not.toContain(part);
+  });
+
   test('long messages are cut to 300 characters, ids removed first', () => {
     const long = publicError(`match: ${'failed again, '.repeat(40)}`);
     expect(long).toHaveLength(300);

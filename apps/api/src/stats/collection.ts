@@ -42,7 +42,8 @@ export function publicError(message: string | null): string | null {
   if (message === null) return null;
   const clean = message
     .replace(/(by-puuid\/)[A-Za-z0-9_%-]+/g, '$1<redacted>')
-    .replace(/(by-riot-id\/)[^\s)]+/g, '$1<redacted>')
+    // Up to the next whitespace (a Riot ID may hold `)`), keeping the `)` that closes `(path)`.
+    .replace(/(by-riot-id\/)\S*?(\)?)(?=\s|$)/g, '$1<redacted>$2')
     .replace(/[A-Za-z0-9_-]{40,}/g, '<redacted>');
   return clean.length > PUBLIC_ERROR_MAX_LENGTH
     ? `${clean.slice(0, PUBLIC_ERROR_MAX_LENGTH - 1)}…`

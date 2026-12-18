@@ -9,6 +9,7 @@ import {
   RiotHttpError,
   RiotNetworkError,
   redactPuuid,
+  redactRiotId,
 } from './client.ts';
 
 const KEY = 'RGAPI-00000000-0000-0000-0000-000000000000';
@@ -155,6 +156,62 @@ describe('RiotClient', () => {
       'HTTP 400 (/by-puuid/<puuid>) for <puuid>',
     );
     expect(redactPuuid('nothing to hide', puuid)).toBe('nothing to hide');
+  });
+
+  test('redactRiotId removes everything up to the next whitespace, keeping the closing parenthesis', () => {
+    expect(redactRiotId("HTTP 500 (/riot/account/v1/accounts/by-riot-id/Fake)Na(me'!/T)G)")).toBe(
+      'HTTP 500 (/riot/account/v1/accounts/by-riot-id/<riot-id>)',
+    );
+    expect(redactRiotId('/riot/account/v1/accounts/by-riot-id/Fake%20Name/EUW')).toBe(
+      '/riot/account/v1/accounts/by-riot-id/<riot-id>',
+    );
+    expect(
+      redactRiotId(
+        'Unable to connect: https://europe.api.riotgames.com/riot/account/v1/accounts/by-riot-id/Fake)Name/T)G then more words',
+      ),
+    ).toBe(
+      'Unable to connect: https://europe.api.riotgames.com/riot/account/v1/accounts/by-riot-id/<riot-id> then more words',
+    );
+    expect(redactRiotId('(by-riot-id/Fake/ONE) and (by-riot-id/Other)Fake/TWO)')).toBe(
+      '(by-riot-id/<riot-id>) and (by-riot-id/<riot-id>)',
+    );
+    expect(redactRiotId('nothing to hide')).toBe('nothing to hide');
+  });
+
+  test('a Riot ID holding characters URLs leave as they are is redacted whole', async () => {
+    const lines: string[] = [];
+    const lookup = async (fail: 'http' | 'network') => {
+      const clock = new FakeClock();
+      const client = new RiotClient({
+        apiKey: KEY,
+        clock,
+        log: createLogger('debug', {}, (line) => lines.push(line)),
+        limiter: { marginMs: 0 },
+        fetch: async (url) => {
+          if (fail === 'network') throw new TypeError(`Unable to connect: ${url}`);
+          return new Response('', { status: 500 });
+        },
+      });
+      let error: unknown;
+      const done = client
+        .getAccountByRiotId('EUW1', "Fake)Na(me'!", 'T)G', PRIORITY.LOBBY)
+        .catch((e) => {
+          error = e;
+        });
+      for (let i = 0; i < 10; i++) await clock.advance(10_000);
+      await done;
+      return error as RiotHttpError | RiotNetworkError;
+    };
+    const http = await lookup('http');
+    const network = await lookup('network');
+    expect(http).toBeInstanceOf(RiotHttpError);
+    expect(http.message).toEndWith('by-riot-id/<riot-id>)');
+    expect(network).toBeInstanceOf(RiotNetworkError);
+    expect(network.message).toContain('by-riot-id/<riot-id>');
+    expect(lines.length).toBeGreaterThan(0);
+    for (const text of [http.message, http.path, network.message, network.path, ...lines]) {
+      for (const part of ['Na(me', "me'", 'T)G', 'Fake']) expect(text).not.toContain(part);
+    }
   });
 
   test('the Riot ID of an account lookup never reaches an error message or a log line', async () => {

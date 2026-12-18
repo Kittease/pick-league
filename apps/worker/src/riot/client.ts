@@ -106,7 +106,10 @@ export function redactPuuid(message: string, puuid: string): string {
  * player as surely as a puuid does, and error texts reach the public status endpoint.
  */
 export function redactRiotId(message: string): string {
-  return message.replace(/(by-riot-id\/)[^\s)]+/g, '$1<riot-id>');
+  // Up to the next whitespace: URL encoding leaves `(`, `)`, `'`, `!`, `*` and `~` as they are, and
+  // a Riot ID may hold any of them. A `)` right before that whitespace closes the error's own
+  // `(path)` and is kept.
+  return message.replace(/(by-riot-id\/)\S*?(\)?)(?=\s|$)/g, '$1<riot-id>$2');
 }
 
 export class RiotHttpError extends Error {
