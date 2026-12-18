@@ -55,6 +55,11 @@ export interface AppDeps {
   db: Db;
   cache: TtlCache<unknown>;
   limiter: TokenBucketLimiter | null;
+  /**
+   * The one bucket of the gateway's shared reads (token, no `X-Client-IP`); null or absent: not
+   * limited.
+   */
+  gatewayLimiter?: TokenBucketLimiter | null;
   log: Logger;
   /** Serves GET /stats/status (404 when absent). */
   stats?: StatsControl;
@@ -165,14 +170,15 @@ export function createApp(deps: AppDeps): Hono<Env> {
     await next();
   });
   app.use('*', async (c, next) => {
-    // The gateway's shared, cached reads (token, no visitor IP) are bounded by its cache, not by
-    // a per-IP bucket: they would all share the gateway's own address.
+    // The gateway's shared, cached reads (token, no visitor IP) are served to every visitor of
+    // the web app, so they are limited as one caller: they all come from the gateway's address.
     const gatewayShared =
       apiToken !== undefined &&
       !c.req.header('x-client-ip')?.trim() &&
       hasBearerToken(c.req.header('authorization'), apiToken);
-    if (limiter && c.req.path !== API_ROUTES.health && !gatewayShared) {
-      const decision = limiter.take(ipOf(c));
+    const bucket = gatewayShared ? (deps.gatewayLimiter ?? null) : limiter;
+    if (bucket && c.req.path !== API_ROUTES.health) {
+      const decision = bucket.take(gatewayShared ? 'gateway' : ipOf(c));
       if (!decision.allowed) {
         c.header('Retry-After', String(decision.retryAfterS));
         throw new ApiError('RATE_LIMITED', `Too many requests, retry in ${decision.retryAfterS}s`);

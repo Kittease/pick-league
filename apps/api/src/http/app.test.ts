@@ -99,11 +99,13 @@ describe('gateway token (API_TOKEN)', () => {
   };
   /** A database that is down: every query rejects. */
   const downDb = (() => Promise.reject(new Error('database down'))) as unknown as Db;
-  const make = (apiToken?: string, burst = 0) =>
+  const make = (apiToken?: string, burst = 0, gatewayBurst = 0) =>
     createApp({
       db: downDb,
       cache: new TtlCache(60_000),
       limiter: burst > 0 ? new TokenBucketLimiter({ burst, perMinute: 1 }) : null,
+      gatewayLimiter:
+        gatewayBurst > 0 ? new TokenBucketLimiter({ burst: gatewayBurst, perMinute: 1 }) : null,
       log: silentLogger,
       stats: { status: async () => status },
       apiToken,
@@ -168,10 +170,29 @@ describe('gateway token (API_TOKEN)', () => {
     expect((await visitor('203.0.113.2')).status).toBe(200);
   });
 
-  test("the gateway's shared reads (token, no X-Client-IP) are not rate limited", async () => {
+  test("the gateway's shared reads (token, no X-Client-IP) skip the per-IP bucket", async () => {
     const app = make(TOKEN, 1);
     for (let i = 0; i < 3; i++)
       expect((await get(app, '/stats/status', bearer(TOKEN))).status).toBe(200);
+  });
+
+  test("the gateway's shared reads share one bucket; visitors and /health are not affected", async () => {
+    const app = make(TOKEN, 5, 2);
+    const shared = () => get(app, '/stats/status', bearer(TOKEN));
+    expect((await shared()).status).toBe(200);
+    expect((await shared()).status).toBe(200);
+    const refused = await shared();
+    expect(refused.status).toBe(429);
+    expect(await errorCode(refused)).toBe('RATE_LIMITED');
+    expect(Number(refused.headers.get('retry-after'))).toBeGreaterThan(0);
+    // A visitor the gateway forwards keeps their own bucket.
+    const visitor = await get(app, '/stats/status', {
+      ...bearer(TOKEN),
+      'x-client-ip': '203.0.113.7',
+    });
+    expect(visitor.status).toBe(200);
+    // Health is never limited (the database is down here: 503, not 429).
+    for (let i = 0; i < 3; i++) expect((await get(app, '/health', bearer(TOKEN))).status).toBe(503);
   });
 
   test('a wrong token without X-Client-IP is still refused', async () => {

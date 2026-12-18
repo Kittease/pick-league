@@ -40,7 +40,18 @@ const limiter =
   config.rateLimitPerMinute > 0
     ? new TokenBucketLimiter({ burst: config.rateLimitBurst, perMinute: config.rateLimitPerMinute })
     : null;
-const sweep = setInterval(() => limiter?.sweep(), 60_000);
+// The web app's own cached reads carry no visitor IP: one bucket for all of them.
+const gatewayLimiter =
+  config.gatewayReadsPerMinute > 0
+    ? new TokenBucketLimiter({
+        burst: Math.max(1, Math.round(config.gatewayReadsPerMinute / 3)),
+        perMinute: config.gatewayReadsPerMinute,
+      })
+    : null;
+const sweep = setInterval(() => {
+  limiter?.sweep();
+  gatewayLimiter?.sweep();
+}, 60_000);
 
 // The draft pair models (they score picks and drafts unless DRAFT_MODEL_SCORING=off), and their
 // refit after a completed refresh, in a child process (stats/draft-model-refit.ts). The cached
@@ -85,6 +96,7 @@ const app = createApp({
   cache,
   buildPriors,
   limiter,
+  gatewayLimiter,
   log,
   stats: refresher,
   trustProxy: config.trustProxy,

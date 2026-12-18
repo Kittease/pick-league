@@ -82,6 +82,8 @@ services:
       CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-}
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-}
       RATE_LIMIT_BURST: ${RATE_LIMIT_BURST:-}
+      # The web app's own cached reads (no visitor IP) share one bucket: 600 a minute by default.
+      GATEWAY_READS_PER_MINUTE: ${GATEWAY_READS_PER_MINUTE:-}
       TRUST_PROXY: ${TRUST_PROXY:-}
       STATS_REFRESH_MINUTES: ${STATS_REFRESH_MINUTES:-}
       # Draft pair model refit (a child process of ~0.2-0.3 GB, inside this container's 1 GB).

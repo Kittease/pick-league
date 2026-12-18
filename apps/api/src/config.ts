@@ -11,6 +11,11 @@ export interface ApiConfig {
   /** Token bucket per client IP; 0 disables rate limiting. */
   rateLimitPerMinute: number;
   rateLimitBurst: number;
+  /**
+   * Token bucket shared by the web app's own cached reads (gateway token, no visitor IP): they
+   * are served to every visitor, so they are limited together, as one caller; 0 disables it.
+   */
+  gatewayReadsPerMinute: number;
   trustProxy: boolean;
   /**
    * Bearer token every route but `GET /health` requires (the gateway's), which then also gives
@@ -54,6 +59,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     cacheTtlMs: int(env, 'CACHE_TTL_SECONDS', 600) * 1000,
     rateLimitPerMinute: int(env, 'RATE_LIMIT_PER_MINUTE', 120),
     rateLimitBurst: int(env, 'RATE_LIMIT_BURST', 30),
+    gatewayReadsPerMinute: int(env, 'GATEWAY_READS_PER_MINUTE', 600),
     trustProxy: env.TRUST_PROXY === '1' || env.TRUST_PROXY === 'true',
     apiToken: env.API_TOKEN?.trim() || undefined,
     statsRefreshIntervalMs: int(env, 'STATS_REFRESH_MINUTES', 60) * 60_000,
