@@ -37,7 +37,8 @@ its raw matches deleted; `STATS_FROZEN_PATCHES` frozen patches are kept (default
 1. Install Docker Engine with the compose plugin and clone this repository.
 2. `cp .env.example .env`, then set `RIOT_API_KEY`, a strong `POSTGRES_PASSWORD` (**before the
    first start**: Postgres only reads it when it creates its volume), `PUBLIC_HOST` (the VPS's
-   IPv4, or a domain), and `API_TOKEN` (`openssl rand -hex 32`, the same value as the web app's).
+   IPv4, or a domain), and `API_TOKEN` (`openssl rand -hex 32`, the same value as the web app's;
+   the API refuses to start without it, unless `API_ALLOW_NO_TOKEN=true` on a private machine).
 3. `docker compose up -d --build`.
 4. `sudo deploy/install.sh` installs the systemd timers: watchdog, worker socket sampling (see
    "Operations").
@@ -320,9 +321,12 @@ Settings (env): `DATABASE_URL`, `PORT`, `LOG_LEVEL`, `CACHE_TTL_SECONDS` (600),
 `DRAFT_MODEL_REFIT_HOURS` (24: minimum hours between two refits of the draft pair model, each
 after a completed refresh; 0 = never), `DRAFT_MODEL_SCORING` (on; `off` makes the picks and
 the draft evaluation use the engine's statistics even when a draft model exists, without a new
-build), `API_TOKEN` (unset = no auth; when set, every
+build), `API_TOKEN` (unset = no auth, refused at start with `NODE_ENV=production` unless
+`API_ALLOW_NO_TOKEN=true`; when set, every
 route but `GET /health` needs `Authorization: Bearer <API_TOKEN>`, else `401 UNAUTHORIZED`, and
-the per-IP rate limit uses the visitor IP the gateway sends in `X-Client-IP`). No CORS: browsers
+the per-IP rate limit uses the visitor IP the gateway sends in `X-Client-IP`),
+`GATEWAY_READS_PER_MINUTE` (600: one bucket for all the token-carrying reads without
+`X-Client-IP`, the web app's cached reads; 0 = off). No CORS: browsers
 never call the API directly.
 
 ```sh

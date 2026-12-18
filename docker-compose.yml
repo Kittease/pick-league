@@ -98,6 +98,8 @@ services:
       STATS_REFRESH_WORK_MEM: ${STATS_REFRESH_WORK_MEM:-64MB}
       # Gateway token: every route but /health then needs `Authorization: Bearer <API_TOKEN>`.
       API_TOKEN: ${API_TOKEN:-}
+      # Without API_TOKEN the API refuses to start, unless this is `true` (a private machine).
+      API_ALLOW_NO_TOKEN: ${API_ALLOW_NO_TOKEN:-}
     ports:
       # Loopback only: Docker-published ports bypass ufw. The reverse proxy is the public door.
       - "127.0.0.1:${API_PORT:-3000}:3000"

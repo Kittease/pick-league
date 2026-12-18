@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Db } from '@pick-league/db';
 import {
   API_ROUTES,
@@ -319,7 +319,8 @@ export function createApp(deps: AppDeps): Hono<Env> {
 
   // Lobby lookups: never cached (the desktop polls until the worker is done). The client IP is
   // only kept as a keyed hash, to count the Riot IDs an IP brings.
-  const ipKey = apiToken ?? 'pick-league-lobby';
+  // Without a gateway token (local dev) the hashes only need to hold while the process runs.
+  const ipKey = apiToken ?? randomBytes(32).toString('hex');
   app.post(LOBBY_ROUTE, async (c) => {
     const req = await parseBody(c, lobbyRequestSchema);
     return c.json(await lobby.lobby(db, req, lobby.ipHash(ipOf(c), ipKey)));

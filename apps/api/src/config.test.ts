@@ -17,3 +17,45 @@ describe('DRAFT_MODEL_SCORING', () => {
     expect(loadConfig(env('false')).draftModelScoring).toBe(false);
   });
 });
+
+describe('API_TOKEN in production', () => {
+  const base = { DATABASE_URL: 'postgres://x' };
+  const prod = { ...base, NODE_ENV: 'production' };
+
+  test.each([undefined, '', '   '])('production without a token (%p) refuses to start', (token) => {
+    const load = () => loadConfig({ ...prod, API_TOKEN: token });
+    expect(load).toThrow(/API_TOKEN is not set/);
+    expect(load).toThrow(/API_ALLOW_NO_TOKEN=true/);
+  });
+
+  test('production with a token loads', () => {
+    expect(loadConfig({ ...prod, API_TOKEN: ' secret ' }).apiToken).toBe('secret');
+  });
+
+  test('production without a token loads when asked to run open', () => {
+    expect(loadConfig({ ...prod, API_ALLOW_NO_TOKEN: 'true' }).apiToken).toBeUndefined();
+  });
+
+  test('anything but "true" is no opt-out', () => {
+    expect(() => loadConfig({ ...prod, API_ALLOW_NO_TOKEN: '1' })).toThrow(/API_TOKEN/);
+  });
+
+  test('outside production, no token means no auth', () => {
+    expect(loadConfig(base).apiToken).toBeUndefined();
+    expect(loadConfig({ ...base, NODE_ENV: 'development' }).apiToken).toBeUndefined();
+  });
+});
+
+describe('GATEWAY_READS_PER_MINUTE', () => {
+  const env = (value?: string) => ({
+    DATABASE_URL: 'postgres://x',
+    GATEWAY_READS_PER_MINUTE: value,
+  });
+
+  test('600 by default, 0 disables', () => {
+    expect(loadConfig(env()).gatewayReadsPerMinute).toBe(600);
+    expect(loadConfig(env('')).gatewayReadsPerMinute).toBe(600);
+    expect(loadConfig(env('0')).gatewayReadsPerMinute).toBe(0);
+    expect(loadConfig(env('1200')).gatewayReadsPerMinute).toBe(1200);
+  });
+});

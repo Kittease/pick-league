@@ -19,7 +19,8 @@ export interface ApiConfig {
   trustProxy: boolean;
   /**
    * Bearer token every route but `GET /health` requires (the gateway's), which then also gives
-   * the visitor IP in `X-Client-IP`. Unset (local dev): no auth.
+   * the visitor IP in `X-Client-IP`. Unset (local dev): no auth; with `NODE_ENV=production`
+   * (the Docker images) the API refuses to start unless `API_ALLOW_NO_TOKEN=true`.
    */
   apiToken: string | undefined;
   /** How often to check whether the stats views need a refresh. */
@@ -52,6 +53,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const databaseUrl = env.DATABASE_URL;
   if (!databaseUrl) throw new Error('DATABASE_URL is not set');
   const level = (env.LOG_LEVEL ?? 'info') as LogLevel;
+  const apiToken = env.API_TOKEN?.trim() || undefined;
+  // A production image without the token would serve every route to anyone: refuse, unless
+  // that is asked for explicitly (a private machine).
+  if (env.NODE_ENV === 'production' && !apiToken && env.API_ALLOW_NO_TOKEN !== 'true') {
+    throw new Error(
+      'API_TOKEN is not set: the API would serve every route without authentication. Set it (openssl rand -hex 32), or API_ALLOW_NO_TOKEN=true to run open on purpose.',
+    );
+  }
   return {
     port: int(env, 'PORT', API_DEFAULT_PORT),
     databaseUrl,
@@ -61,7 +70,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     rateLimitBurst: int(env, 'RATE_LIMIT_BURST', 30),
     gatewayReadsPerMinute: int(env, 'GATEWAY_READS_PER_MINUTE', 600),
     trustProxy: env.TRUST_PROXY === '1' || env.TRUST_PROXY === 'true',
-    apiToken: env.API_TOKEN?.trim() || undefined,
+    apiToken,
     statsRefreshIntervalMs: int(env, 'STATS_REFRESH_MINUTES', 60) * 60_000,
     statsRefreshParallelWorkers: int(env, 'STATS_REFRESH_PARALLEL_WORKERS', 0),
     statsRefreshWorkMem: /^\d+(kB|MB|GB)$/.test(env.STATS_REFRESH_WORK_MEM ?? '')
