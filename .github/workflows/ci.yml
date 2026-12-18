@@ -1,0 +1,58 @@
+# Runs the Biome check, the typecheck and every test (database tests included, on a Postgres
+# service) with the Bun version in .bun-version.
+# Trigger: every push to main, every pull request, and the desktop release workflow (workflow_call).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer push to the same branch or pull request supersedes a run. When the release workflow
+  # calls this one, github.workflow names the caller, so a release check is never cancelled.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.workflow == 'CI' }}
+
+jobs:
+  test:
+    name: Check, typecheck and test
+    runs-on: ubuntu-latest
+    # The database suite alone takes a long time on a small runner.
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pickleague_test
+          # Throwaway data: trade crash safety for speed, as the local test database does
+          # (initdb -c writes these into postgresql.conf).
+          POSTGRES_INITDB_ARGS: "-c fsync=off -c synchronous_commit=off -c full_page_writes=off"
+        ports:
+          - 5432:5432
+        # Over TCP: the image's first-start setup server only listens on the Unix socket, so this
+        # check passes once the real server is up.
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d pickleague_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun run typecheck
+      # Unit and database tests in one run, as developers run them.
+      - run: bun run test
+        env:
+          DATABASE_URL_TEST: postgres://postgres:postgres@localhost:5432/pickleague_test
