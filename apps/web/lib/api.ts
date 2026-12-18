@@ -24,8 +24,8 @@ const NOT_CONFIGURED: ApiResult<never> = {
 
 /**
  * Cached GET: answers are reused for `revalidate` seconds by the server's data cache, shared by
- * every visitor. So no visitor IP is sent (it would be part of the cache key); the API does not
- * rate-limit these token-carrying shared reads.
+ * every visitor. So no visitor IP is sent (it would be part of the cache key); the API limits
+ * these token-carrying shared reads together, as one caller (`GATEWAY_READS_PER_MINUTE`).
  */
 export async function apiGet<T>(
   path: string,
