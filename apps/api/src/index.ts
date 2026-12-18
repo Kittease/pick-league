@@ -3,11 +3,13 @@
  */
 import { createDb, listDraftModelSets, migrate } from '@pick-league/db';
 import { loadConfig } from './config.ts';
-import { createApp } from './http/app.ts';
+import { createApp, HISTORY_CACHE_MAX_BYTES, HISTORY_CACHE_TTL_MS } from './http/app.ts';
 import { answerBudget, TtlCache } from './http/cache.ts';
 import { TokenBucketLimiter } from './http/rate-limit.ts';
 import { createLogger } from './logger.ts';
+import { ApiMetrics, readDbGauges, serveMetrics } from './metrics.ts';
 import { BuildPriors, dbPriorSource } from './services/build-priors.ts';
+import { HealthCounts } from './services/meta.ts';
 import { PairModelStore } from './services/pair-model.ts';
 import { DraftModelRefitter } from './stats/draft-model-refit.ts';
 import { StatsRefresher } from './stats/refresh.ts';
@@ -97,9 +99,29 @@ const refresher = new StatsRefresher(refreshDb, {
 });
 refresher.start();
 
+// Aggregate metrics on their own port (unset: none). The database gauges read the request pool,
+// at most once a minute.
+const historyCache = new TtlCache<unknown>(
+  HISTORY_CACHE_TTL_MS,
+  undefined,
+  undefined,
+  answerBudget(HISTORY_CACHE_MAX_BYTES),
+);
+const healthCounts = new HealthCounts();
+const metrics = new ApiMetrics({
+  caches: { main: cache, history: historyCache },
+  healthCounts,
+  readDb: () => readDbGauges(db),
+  onCollectError: (err) => log.warn('metrics collect failed', { error: (err as Error).message }),
+});
+const metricsServer = serveMetrics(config.metricsPort, metrics.registry);
+
 const app = createApp({
   db,
   cache,
+  historyCache,
+  healthCounts,
+  usage: metrics,
   buildPriors,
   limiter,
   gatewayLimiter,
@@ -116,12 +138,14 @@ log.info('listening', {
   port: server.port,
   auth: config.apiToken ? 'token' : 'none',
   draftModelScoring: config.draftModelScoring,
+  metricsPort: metricsServer?.port ?? null,
 });
 
 const shutdown = async () => {
   log.info('shutting down');
   clearInterval(sweep);
   await server.stop();
+  await metricsServer?.stop();
   await refresher.stop();
   await refitter.stop();
   await Promise.all([db.end(), refreshDb.end()]);

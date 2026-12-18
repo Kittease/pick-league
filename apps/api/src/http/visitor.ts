@@ -18,11 +18,19 @@ export class VisitorIds {
 
   idOf(ip: string): string {
     if (ip === 'unknown') return ip;
+    return this.hash(ip);
+  }
+
+  /**
+   * The same keyed hash for any other value counted for the day (a player's Riot ID): equal
+   * values give equal hashes until the UTC day changes, and nothing can be read back from it.
+   */
+  hash(value: string): string {
     const day = Math.floor(this.now() / DAY_MS);
     if (day !== this.day) {
       this.key = randomBytes(32);
       this.day = day;
     }
-    return createHmac('sha256', this.key).update(ip).digest('hex').slice(0, 12);
+    return createHmac('sha256', this.key).update(value).digest('hex').slice(0, 12);
   }
 }

@@ -69,3 +69,14 @@ describe('CACHE_MAX_MB', () => {
     expect(loadConfig(env('64')).cacheMaxBytes).toBe(64 * 1024 * 1024);
   });
 });
+
+describe('METRICS_PORT', () => {
+  const env = (value?: string) => ({ DATABASE_URL: 'postgres://x', METRICS_PORT: value });
+
+  test('no metrics listener by default', () => {
+    expect(loadConfig(env()).metricsPort).toBe(0);
+    expect(loadConfig(env('')).metricsPort).toBe(0);
+    expect(loadConfig(env('9464')).metricsPort).toBe(9464);
+    expect(() => loadConfig(env('nine'))).toThrow('METRICS_PORT');
+  });
+});

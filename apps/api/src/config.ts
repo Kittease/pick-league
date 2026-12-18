@@ -41,6 +41,11 @@ export interface ApiConfig {
    * earlier one); off: the engine's statistics always (`DRAFT_MODEL_SCORING=off`, default on).
    */
   draftModelScoring: boolean;
+  /**
+   * Port of the metrics listener (`GET /metrics`, docs/monitoring.md), apart from the public one;
+   * 0 (default): no listener.
+   */
+  metricsPort: number;
 }
 
 function int(env: Record<string, string | undefined>, name: string, fallback: number): number {
@@ -83,5 +88,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     draftModelScoring: !['off', '0', 'false'].includes(
       (env.DRAFT_MODEL_SCORING ?? '').trim().toLowerCase(),
     ),
+    metricsPort: int(env, 'METRICS_PORT', 0),
   };
 }

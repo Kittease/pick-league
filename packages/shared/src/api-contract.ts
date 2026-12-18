@@ -1833,3 +1833,37 @@ export interface HistoryRegisterResponse {
   /** Null when nothing is registered nor queued (`refused`, `unsupported`, `failed`). */
   sync: HistorySync | null;
 }
+
+// ---------------------------------------------------------------------------
+// Web page views and who calls (usage counts)
+//
+// The web app tells the API which of its views a visitor opened (one POST per page view, through
+// a Server Action: no cookie, no identifier), and the gateway tells it which client and country
+// a request comes from. The API keeps aggregate counts only (docs/monitoring.md).
+// ---------------------------------------------------------------------------
+
+export const VISIT_ROUTE = '/visit';
+
+/** The web app's views. */
+export const WEB_PAGES = ['tierlist', 'draft', 'patches', 'history'] as const;
+export type WebPage = (typeof WEB_PAGES)[number];
+
+export const visitRequestSchema = z.object({ page: z.enum(WEB_PAGES) });
+export type VisitRequest = z.infer<typeof visitRequestSchema>;
+
+export interface VisitResponse {
+  ok: true;
+}
+
+/**
+ * Gateway → API: the caller's country, two capital letters (Vercel's `x-vercel-ip-country`).
+ * Like `X-Client-IP`, the API reads it only on requests that carry the gateway token.
+ */
+export const CLIENT_COUNTRY_HEADER = 'X-Client-Country';
+
+/**
+ * Gateway → API values of `CLIENT_HEADER`: the web app's own posts, and a desktop that sent no
+ * readable header (versions up to 0.13.3).
+ */
+export const WEB_CLIENT_HEADER_VALUE = 'web';
+export const UNKNOWN_DESKTOP_HEADER_VALUE = 'desktop/unknown';

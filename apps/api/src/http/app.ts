@@ -3,6 +3,8 @@ import type { Db } from '@pick-league/db';
 import {
   API_ROUTES,
   buildRequestSchema,
+  CLIENT_COUNTRY_HEADER,
+  CLIENT_HEADER,
   draftRequestSchema,
   GAME_ENDED_ROUTE,
   gameEndedRequestSchema,
@@ -17,13 +19,18 @@ import {
   PATCH_CHANGES_INDEX_ROUTE,
   PATCH_CHANGES_ROUTE,
   PATCH_NOTES_ROUTE,
+  type Platform,
   patchChangesQuerySchema,
   patchNotesQuerySchema,
   picksRequestSchema,
+  type RiotId,
   TIER_LIST_CHAMPION_ROUTE,
   TIER_LIST_ROUTE,
   tierListChampionQuerySchema,
   tierListQuerySchema,
+  VISIT_ROUTE,
+  type VisitResponse,
+  visitRequestSchema,
 } from '@pick-league/shared';
 import { type Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -49,6 +56,7 @@ import {
   tierListCacheKey,
 } from './cache.ts';
 import type { TokenBucketLimiter } from './rate-limit.ts';
+import { requestClient, type UsageObserver } from './usage.ts';
 import { VisitorIds } from './visitor.ts';
 
 /** What the HTTP layer needs from the stats refresher. */
@@ -84,6 +92,10 @@ export interface AppDeps {
   draftModel?: reco.DraftModelOf;
   /** The request log's daily visitor ids (default: a new key, replaced each UTC day). */
   visitors?: VisitorIds;
+  /** Told about every request but `/health`, for the aggregate metrics (absent: none). */
+  usage?: UsageObserver;
+  /** The match counts of /health, read at most once a minute (default: the app's own). */
+  healthCounts?: meta.HealthCounts;
 }
 
 /**
@@ -165,19 +177,45 @@ export function createApp(deps: AppDeps): Hono<Env> {
     }
     return clientIp(c, deps.trustProxy ?? false);
   };
+  const trusted = (c: Context<Env>): boolean =>
+    apiToken !== undefined && hasBearerToken(c.req.header('authorization'), apiToken);
 
   // The request log holds no IP and no path (the ranked history's holds a Riot ID): the route
   // pattern, and a visitor id that only links the same visitor's requests of one day.
+  // The same route and visitor id feed the aggregate metrics.
   app.use('*', async (c, next) => {
     const started = performance.now();
     await next();
+    const seconds = (performance.now() - started) / 1000;
+    const route = routeOf(c);
+    const visitor = visitors.idOf(ipOf(c));
+    const cache = c.get('cache');
     log.info('request', {
       method: c.req.method,
-      route: routeOf(c),
+      route,
       status: c.res.status,
-      ms: Math.round((performance.now() - started) * 10) / 10,
-      visitor: visitors.idOf(ipOf(c)),
-      ...(c.get('cache') ? { cache: c.get('cache') } : {}),
+      ms: Math.round(seconds * 10_000) / 10,
+      visitor,
+      ...(cache ? { cache } : {}),
+    });
+    if (!deps.usage || c.req.path === API_ROUTES.health) return;
+    const isTrusted = trusted(c);
+    const forwarded = isTrusted && Boolean(c.req.header('x-client-ip')?.trim());
+    deps.usage.request({
+      route,
+      method: c.req.method,
+      status: c.res.status,
+      seconds,
+      client: requestClient({
+        trusted: isTrusted,
+        header: c.req.header(CLIENT_HEADER),
+        hasVisitorIp: forwarded,
+        country: c.req.header(CLIENT_COUNTRY_HEADER),
+      }),
+      // A visitor is the person the gateway serves (its X-Client-IP), or any caller of an API
+      // without a gateway token (local development). The web pages' shared reads have none.
+      visitor: (forwarded || apiToken === undefined) && visitor !== 'unknown' ? visitor : null,
+      cache,
     });
   });
   // No CORS: browsers never call the API, only the web app's server (the gateway) does.
@@ -199,6 +237,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
     if (bucket && c.req.path !== API_ROUTES.health) {
       const decision = bucket.take(gatewayShared ? 'gateway' : ipOf(c));
       if (!decision.allowed) {
+        deps.usage?.rateLimited(gatewayShared ? 'gateway' : 'visitor');
         c.header('Retry-After', String(decision.retryAfterS));
         throw new ApiError('RATE_LIMITED', `Too many requests, retry in ${decision.retryAfterS}s`);
       }
@@ -252,7 +291,7 @@ export function createApp(deps: AppDeps): Hono<Env> {
   };
 
   // The match counts are read at most once a minute: Docker's health check calls this every 30 s.
-  const healthCounts = new meta.HealthCounts();
+  const healthCounts = deps.healthCounts ?? new meta.HealthCounts();
   app.get(API_ROUTES.health, async (c) => {
     const h = await meta.health(db, healthCounts);
     return c.json(h, h.ok ? 200 : 503);
@@ -359,17 +398,26 @@ export function createApp(deps: AppDeps): Hono<Env> {
   // only kept as a keyed hash, to count the Riot IDs an IP brings.
   // Without a gateway token (local dev) the hashes only need to hold while the process runs.
   const ipKey = apiToken ?? randomBytes(32).toString('hex');
+  // Distinct players a day, for the metrics: a keyed hash of the Riot ID that changes each day.
+  const countAccount = (platform: Platform, me: RiotId) =>
+    deps.usage?.riotAccount(
+      platform,
+      visitors.hash(`riot|${platform}|${me.gameName.toLowerCase()}|${me.tagLine.toLowerCase()}`),
+    );
   app.post(LOBBY_ROUTE, async (c) => {
     const req = await parseBody(c, lobbyRequestSchema);
+    countAccount(req.platform, req.me);
     return c.json(await lobby.lobby(db, req, lobby.ipHash(ipOf(c), ipKey)));
   });
   app.post(GAME_ENDED_ROUTE, async (c) => {
     const req = await parseBody(c, gameEndedRequestSchema);
+    countAccount(req.platform, req.me);
     return c.json(await lobby.gameEnded(db, req));
   });
   // The History tab opened: never cached. A refresh makes the player's cached answers stale.
   app.post(HISTORY_REGISTER_ROUTE, async (c) => {
     const req = await parseBody(c, historyRegisterRequestSchema);
+    countAccount(req.platform, req.me);
     const { response, refreshed } = await history.registerHistory(
       db,
       req,
@@ -380,6 +428,13 @@ export function createApp(deps: AppDeps): Hono<Env> {
       historyCache.deleteWhere((k) => k.includes(`|${key}`));
     }
     return c.json(response);
+  });
+
+  // A view of the web app opened: counted, nothing stored.
+  app.post(VISIT_ROUTE, async (c) => {
+    const { page } = await parseBody(c, visitRequestSchema);
+    deps.usage?.pageView(page);
+    return c.json({ ok: true } satisfies VisitResponse);
   });
 
   if (deps.stats) {

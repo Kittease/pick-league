@@ -18,7 +18,7 @@ import {
 import { ApiError } from '../errors.ts';
 import { pickStatsPatches, statsPatches } from './stats-patches.ts';
 
-interface MatchCounts {
+export interface MatchCounts {
   /** Every stored match. */
   n: number;
   /** The matches of the patch the stats are served from. */
@@ -43,6 +43,7 @@ export const HEALTH_COUNTS_TTL_MS = 60_000;
  */
 export class HealthCounts {
   private memo: { patch: string | null; at: number; counts: Promise<MatchCounts> } | null = null;
+  private settled: { patch: string | null; counts: MatchCounts } | null = null;
 
   constructor(
     private readonly ttlMs = HEALTH_COUNTS_TTL_MS,
@@ -55,10 +56,20 @@ export class HealthCounts {
     if (memo && memo.patch === patch && at - memo.at < this.ttlMs) return memo.counts;
     const fresh = { patch, at, counts: countMatches(q, patch) };
     this.memo = fresh;
-    fresh.counts.catch(() => {
-      if (this.memo === fresh) this.memo = null;
-    });
+    fresh.counts.then(
+      (counts) => {
+        if (this.memo === fresh) this.settled = { patch, counts };
+      },
+      () => {
+        if (this.memo === fresh) this.memo = null;
+      },
+    );
     return fresh.counts;
+  }
+
+  /** The counts last read, without a query (the metrics show them): null before the first. */
+  last(): { patch: string | null; counts: MatchCounts } | null {
+    return this.settled;
   }
 }
 
