@@ -3,8 +3,9 @@
  * history, current summoner and its platform, rune pages, and for a Summoner's Rift game in
  * progress (never champion select) each player's Riot ID, ranked stats and mastery by puuid.
  * Writes are limited to the PickLeague rune page and the local player's summoner spells — the
- * helper never picks, bans, locks in, accepts or reveals hidden players' identities: the Riot IDs,
- * ranks and mastery of hidden players are never shown, and puuids never leave the main process.
+ * helper never picks, bans, locks in, accepts or reveals hidden players' identities: the Riot IDs
+ * and ranks of hidden players are never shown (only their mastery on the champion played, which
+ * the game's loading screen shows to all), and puuids never leave the main process.
  */
 
 import { type HistoryGame, parseMatchHistory } from '../../core/experience.ts';

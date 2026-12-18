@@ -271,7 +271,7 @@ function Half({
           src={iconUrl}
           name={champion}
           size={32}
-          mastery={known?.info.mastery}
+          mastery={known ? known.info.mastery : entry?.status === 'hidden' ? entry.mastery : null}
           masteryOwner={me ? 'You' : null}
         />
       </button>

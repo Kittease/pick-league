@@ -849,7 +849,7 @@ export class Controller {
   }
 
   /**
-   * The players' Riot ID, then rank and mastery (only for players the client does not hide), at
+   * The players' Riot ID, then rank and mastery (only the mastery for a private player), at
    * most `LOBBY_CLIENT_CONCURRENCY` requests at a time; the failures once more after a while.
    */
   private async readLobbyClient(run: LobbyRun, seq: number): Promise<void> {
@@ -870,6 +870,7 @@ export class Controller {
       !p.hidden &&
       p.cell !== null &&
       (p.riotId === undefined ||
+        (p.riotId === 'hidden' && p.mastery === undefined) ||
         (typeof p.riotId === 'object' && (p.clientRank === undefined || p.mastery === undefined)));
 
     const readPlayer = async (p: LobbyRunPlayer): Promise<void> => {
@@ -886,10 +887,12 @@ export class Controller {
           return;
         }
       }
-      // A hidden player's rank and mastery are not even read.
-      if (typeof p.riotId !== 'object') return;
+      if (p.riotId === 'failed') return;
+      // A private player's rank is not even read; their mastery is, as the loading screen shows it.
+      const open = typeof p.riotId === 'object';
       await Promise.all([
-        p.clientRank === undefined &&
+        open &&
+          p.clientRank === undefined &&
           limited(() => api.getRankedStats(puuid)).then(
             (json) => {
               if (stale()) return;
@@ -998,7 +1001,7 @@ export class Controller {
       .catch((e) => this.deps.log(`game end not sent: ${errorInfo(e).message}`));
   }
 
-  /** `AppState.lobby` from the run: no puuid, nothing about hidden players. */
+  /** `AppState.lobby` from the run: no puuid; of a hidden player, only the mastery. */
   private showLobby(): void {
     const run = this.lobbyRun;
     if (!run) return;
@@ -1007,7 +1010,7 @@ export class Controller {
     for (const p of run.players) {
       if (p.cell === null || p.riotId === 'failed') continue;
       if (p.hidden || p.riotId === 'hidden') {
-        lobby[p.cell] = { status: 'hidden' };
+        lobby[p.cell] = { status: 'hidden', mastery: p.hidden ? null : (p.mastery ?? null) };
         continue;
       }
       if (p.riotId === undefined) {

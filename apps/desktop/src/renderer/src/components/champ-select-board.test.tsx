@@ -248,7 +248,7 @@ test('the Riot ID over the champion, rank, record, mastery badge; the user highl
 });
 
 test('a hidden player is their champion and "Hidden", nothing else, at the same height', async () => {
-  board(true, { lobby: { 5: { status: 'hidden' }, 6: done('Fake Six', 61) } });
+  board(true, { lobby: { 5: { status: 'hidden', mastery: null }, 6: done('Fake Six', 61) } });
   await settle();
   const hidden = half('Support', 'enemy');
   // The icon without its image shows "?".
@@ -257,6 +257,17 @@ test('a hidden player is their champion and "Hidden", nothing else, at the same 
   expect(within(hidden).queryByRole('meter')).toBeNull();
   expect(within(hidden).queryByRole('status')).toBeNull();
   expect(row('Support').className).toContain('h-12');
+});
+
+test("a private player's mastery shows on their champion, still without Riot ID or rank", async () => {
+  const mastery = { level: 12, points: 140_000 };
+  board(true, { lobby: { 5: { status: 'hidden', mastery }, 6: done('Fake Six', 61) } });
+  await settle();
+  const hidden = half('Support', 'enemy');
+  expect(hidden.querySelector('[title="Mastery: level 12 · 140,000 pts"]')).not.toBeNull();
+  expect(hidden.textContent).toContain('Hidden');
+  expect(hidden.textContent).not.toContain('#TEST');
+  expect(within(hidden).queryByRole('meter')).toBeNull();
 });
 
 test('the season record shows as a skeleton while the server may answer, then the record', async () => {

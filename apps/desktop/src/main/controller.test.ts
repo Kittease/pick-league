@@ -894,7 +894,7 @@ describe('controller: in-game lobby', () => {
     expect(asked).toBe(0);
   });
 
-  test('hidden players stay hidden: nothing read, nothing shown, not even the server rank', async () => {
+  test('hidden players stay hidden: no Riot ID, no rank, not even the server rank; mastery only with a puuid', async () => {
     const reads: Reads = [];
     const requests: LobbyRequest[] = [];
     const hiddenGameflow = (): LcuGameflowSession => {
@@ -911,6 +911,14 @@ describe('controller: in-game lobby', () => {
           if (puuid === 'fake-puuid-7') return lobbySummoner(puuid, { gameName: '' });
           return lobbySummoner(puuid);
         },
+        getMasteryOf: async (puuid) => {
+          reads.push(`mastery ${puuid}`);
+          return ENEMY_PICKS.map((championId) => ({
+            championId,
+            championLevel: 12,
+            championPoints: 140_000,
+          }));
+        },
       }),
       api: {
         lobby: async (req) => {
@@ -922,12 +930,17 @@ describe('controller: in-game lobby', () => {
     await toGame(lcu);
     const lobby = state().lobby ?? {};
     // No puuid, a private profile, no Riot ID: one of each.
-    for (const i of [0, 1, 2]) expect(lobby[enemyCell(i)]).toEqual({ status: 'hidden' });
+    expect(lobby[enemyCell(0)]).toEqual({ status: 'hidden', mastery: null });
+    // The loading screen shows everyone's mastery: so does the board (on the champion played).
+    const mastery = { level: 12, points: 140_000 };
+    expect(lobby[enemyCell(1)]).toEqual({ status: 'hidden', mastery });
+    expect(lobby[enemyCell(2)]).toEqual({ status: 'hidden', mastery });
     expect(lobby[enemyCell(3)]).toMatchObject({ status: 'done' });
+    expect(reads).not.toContain('mastery fake-puuid-5');
     for (const puuid of ['fake-puuid-6', 'fake-puuid-7']) {
       expect(reads).toContain(`summoner ${puuid}`);
       expect(reads).not.toContain(`ranked ${puuid}`);
-      expect(reads).not.toContain(`mastery ${puuid}`);
+      expect(reads).toContain(`mastery ${puuid}`);
     }
     // The player the client gave no puuid for is not even asked about.
     expect(requests[0]?.players).toHaveLength(9);

@@ -5,8 +5,9 @@
  *
  * Only for a Summoner's Rift game in progress, never in champion select (the game hides the
  * other players there on purpose). A player the client hides (no puuid, no Riot ID, or a
- * privacy other than public) shows nothing. Puuids stay in the main process: `LobbyEntry` (what
- * the renderer gets) carries none.
+ * privacy other than public) shows no Riot ID and no rank; their mastery on the champion played
+ * is still shown when the client gives a puuid, as the game's loading screen shows it to all.
+ * Puuids stay in the main process: `LobbyEntry` (what the renderer gets) carries none.
  */
 
 import {
@@ -57,7 +58,8 @@ export interface LobbyPlayerInfo {
 
 export type LobbyEntry =
   | { status: 'loading' }
-  | { status: 'hidden' }
+  /** No Riot ID, no rank; `mastery` on the champion played (null: no puuid, never played). */
+  | { status: 'hidden'; mastery: MasteryEntry | null }
   /** `serverPending`: the season record may still come from the server. */
   | { status: 'done'; info: LobbyPlayerInfo; serverPending: boolean };
 
