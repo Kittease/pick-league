@@ -503,7 +503,7 @@
     {
       "type": "timeseries",
       "title": "Web page views per day, by page",
-      "description": "Web app page views per UTC day by view (tierlist, draft, patches, history), from the web app's POST /visit: the view name only, no cookie, no id. Pages served from the CDN's cache are still counted (the post is made by the browser).",
+      "description": "Web app page views per UTC day by view (tierlist, draft, patches, history, not-found for an address that is no page), from the web app's POST /visit: the view name only, no cookie, no id. Pages served from the CDN's cache are still counted (the post is made by the browser).",
       "datasource": {
         "type": "prometheus",
         "uid": "pickleague-prometheus"

@@ -35,7 +35,8 @@ agent or request path is ever a metric name or label, and nothing new is stored 
 - **Registered players** (the desktop's `app_users`) are only counted: by platform, by how
   recently their app called the API (1, 7, 30 days) and by their latest solo queue tier. The API
   computes these counts; the dashboard has no access to the database.
-- **Web page views** are counted by view name only (`tierlist`, `draft`, `patches`, `history`):
+- **Web page views** are counted by view name only (`tierlist`, `draft`, `patches`, `history`,
+  and `not-found` for an address that is no page):
   the web app posts the name of the view on each page view, never the path (a ranked history path
   holds a Riot ID). No cookie, no local storage, no identifier.
 - **Bounded labels.** `route` is the matched route pattern (`/history/:platform/:gameName/:tagLine`),
