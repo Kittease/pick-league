@@ -34,7 +34,9 @@ test('one page view on mount, one per change of view, none for a re-render', asy
   // Another player's history is the same view: not a new page view.
   await act(async () => root?.render(<Shell view="history" record={async (p) => record(p)} />));
   await act(async () => root?.render(<Shell view="draft" record={record} />));
-  expect(views).toEqual(['tierlist', 'history', 'draft']);
+  // An address that is no page counts under its own name, not as the tier list.
+  await act(async () => root?.render(<Shell view="not-found" record={record} />));
+  expect(views).toEqual(['tierlist', 'history', 'draft', 'not-found']);
 });
 
 test('a failing record is ignored', async () => {

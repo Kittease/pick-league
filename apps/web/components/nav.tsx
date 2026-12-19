@@ -15,13 +15,19 @@ export const VIEW_HREF: Record<WebView, string> = {
   history: '/history',
 };
 
-export function viewOf(pathname: string): WebView {
+/** What the shell shows: one of the views, or the 404 for an address that is no page. */
+export type ShellView = WebView | 'not-found';
+
+/** The shell's view for a path, matching the app's routes (`app/`): any other path is a 404. */
+export function viewOf(pathname: string): ShellView {
   const path = pathname.replace(/\/+$/, '');
+  if (path === '') return 'tierlist';
   if (path === VIEW_HREF.draft) return 'draft';
   if (path === VIEW_HREF.patches) return 'patches';
-  // The search and every player's page (`/history/<platform>/<gameName>/<tagLine>`).
+  // The search and every link under it: a player's page (`/history/<platform>/<gameName>/<tagLine>`),
+  // or a link that names no one, which the history view answers itself.
   if (path === VIEW_HREF.history || path.startsWith(`${VIEW_HREF.history}/`)) return 'history';
-  return 'tierlist';
+  return 'not-found';
 }
 
 const ITEMS: { view: WebView; label: string; Icon: typeof ListOrderedIcon }[] = [
@@ -33,9 +39,9 @@ const ITEMS: { view: WebView; label: string; Icon: typeof ListOrderedIcon }[] = 
 
 /**
  * Switches between the tier list, the draft planner, the patch notes and the ranked history: the desktop's slim left rail from
- * tablet width up, a bottom bar on phones.
+ * tablet width up, a bottom bar on phones. On a 404 no item is the current one.
  */
-export function ViewNav({ view }: { view: WebView }) {
+export function ViewNav({ view }: { view: ShellView }) {
   return (
     <nav
       aria-label="Views"

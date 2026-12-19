@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ServerStatus } from '@/app/actions';
 import { type DataActions, DataProvider } from './data';
 import { ViewNav, viewOf } from './nav';
+import { NotFoundView } from './not-found-view';
 import { usePageViews } from './page-views';
 import { StatusHeader } from './status-header';
 
@@ -56,7 +57,8 @@ function useServerStatus(initial: ServerStatus, poll: () => Promise<ServerStatus
 
 /**
  * The app around the routes' views: header, navigation, the shared views and their data
- * (Server Actions). Rendered once by the root layout, so the views stay mounted across routes.
+ * (Server Actions), or the 404 for an address that is no page (`app/not-found.tsx`). Rendered once
+ * by the root layout, so the views stay mounted across routes.
  */
 export function AppShell({
   staticData,
@@ -89,7 +91,12 @@ export function AppShell({
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <ViewNav view={view} />
         <main className="flex min-h-0 min-w-0 flex-1">
-          <Views view={view} pathname={pathname} lookup={lookup} dataKey={dataKey} />
+          {/* The 404 is in the server's HTML, unlike the views, which render in the browser only. */}
+          {view === 'not-found' ? (
+            <NotFoundView />
+          ) : (
+            <Views view={view} pathname={pathname} lookup={lookup} dataKey={dataKey} />
+          )}
         </main>
       </div>
       <AgentBridge />

@@ -455,10 +455,15 @@ describe('usage metrics', () => {
     const web = { 'x-pickleague-client': 'web', 'x-client-country': 'fr' };
     expect((await post('/visit', { page: 'draft' }, web)).status).toBe(200);
     expect(await (await post('/visit', { page: 'history' }, web)).json()).toEqual({ ok: true });
+    expect((await post('/visit', { page: 'not-found' }, web)).status).toBe(200);
     expect((await post('/visit', { page: '/history/EUW1/Fake Me/TEST' }, web)).status).toBe(400);
+    expect((await post('/visit', { page: '/nope' }, web)).status).toBe(400);
     const t = await text();
     expect(t).toContain('pickleague_page_views_total{page="draft"} 1\n');
     expect(t).toContain('pickleague_page_views_total{page="history"} 1\n');
+    expect(t).toContain('pickleague_page_views_total{page="not-found"} 1\n');
+    // Every page has its series from the start, at 0 until a first view.
+    expect(t).toContain('pickleague_page_views_total{page="tierlist"} 0\n');
     expect(t).toContain('pickleague_visitors_today{client="web"} 1\n');
     expect(t).toContain('pickleague_visitors_today_by_country{client="web",country="FR"} 1\n');
     expect(t).not.toContain('Fake');

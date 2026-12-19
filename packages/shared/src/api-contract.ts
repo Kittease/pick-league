@@ -1838,8 +1838,8 @@ export interface HistoryRegisterResponse {
 
 export const VISIT_ROUTE = '/visit';
 
-/** The web app's views. */
-export const WEB_PAGES = ['tierlist', 'draft', 'patches', 'history'] as const;
+/** The web app's views, and its 404 (an address that is no page). */
+export const WEB_PAGES = ['tierlist', 'draft', 'patches', 'history', 'not-found'] as const;
 export type WebPage = (typeof WEB_PAGES)[number];
 
 export const visitRequestSchema = z.object({ page: z.enum(WEB_PAGES) });

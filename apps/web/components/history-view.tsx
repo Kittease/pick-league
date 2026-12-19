@@ -13,8 +13,9 @@ import type { StaticLookup } from '@pick-league/ui/lib/static-lookup';
 import type { ApiResult } from '@pick-league/ui/lib/types';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from 'react';
+import { type Ref, useEffect, useMemo, useRef, useState } from 'react';
 import { historyTargetOf, riotIdText } from '@/lib/history-path';
+import { Centered } from './centered';
 import { HistorySearch, storedPlatform } from './history-search';
 
 /** The desktop app's installer (Windows), on the project's GitHub releases. */
@@ -165,20 +166,6 @@ function useFirstAnswer(api: PickLeagueData, ranks: HistoryRanksResponse | null)
       },
     }),
     [api],
-  );
-}
-
-/** A centred block under the search: the states without a history to show. */
-function Centered({ children, label }: { children: ReactNode; label: string }) {
-  return (
-    <section
-      aria-label={label}
-      className="relative grid min-h-0 flex-1 place-items-center overflow-y-auto p-6"
-    >
-      <div className="flex max-w-md min-w-0 flex-col items-center gap-3 text-center">
-        {children}
-      </div>
-    </section>
   );
 }
 
