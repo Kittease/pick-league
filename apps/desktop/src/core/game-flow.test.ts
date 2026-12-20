@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { deriveChampSelect } from './champ-select.ts';
-import { champSelectSession, FAKE_SUMMONER, gameflowSession, LOCKED_CHAMPION } from './fixtures.ts';
+import {
+  champSelectSession,
+  ENEMY_PICKS,
+  FAKE_SUMMONER,
+  gameflowSession,
+  LOCKED_CHAMPION,
+  swiftplaySession,
+} from './fixtures.ts';
 import {
   isInGamePhase,
   type Lobby,
@@ -10,6 +17,7 @@ import {
   queueSupport,
   SUMMONERS_RIFT_MAP_ID,
   sessionFromGameflow,
+  withGameTeams,
 } from './game-flow.ts';
 import type { LcuGameflowSession } from './lcu-types.ts';
 
@@ -171,6 +179,59 @@ describe('champion select rebuilt from a game in progress', () => {
   test('null when the user is not playing (spectating)', () => {
     const other = { summonerId: 999, puuid: 'fake-puuid-someone-else' };
     expect(sessionFromGameflow(gameflowSession([4, 14]), other)).toBeNull();
+  });
+});
+
+describe("a game's teams complete its champion select", () => {
+  const game = sessionFromGameflow(gameflowSession([0, 0]), FAKE_SUMMONER);
+
+  test('a champion select that knew every champion is kept as it was', () => {
+    expect(withGameTeams(selectSession, game)).toBe(selectSession);
+    expect(withGameTeams(selectSession, null)).toBe(selectSession);
+  });
+
+  test("Swiftplay: nothing locked nor any enemy in champion select, the game's teams instead", () => {
+    const swiftplay = swiftplaySession([4, 14]);
+    expect(deriveChampSelect(swiftplay, 'MIDDLE')).toMatchObject({
+      lockedIn: false,
+      enemies: ENEMY_PICKS.map(() => ({ championId: null })),
+    });
+    const view = deriveChampSelect(withGameTeams(swiftplay, game), 'MIDDLE');
+    expect(view).toMatchObject({
+      role: 'UTILITY',
+      lockedIn: true,
+      lockedChampionId: LOCKED_CHAMPION,
+      // The game did not give the spells: champion select's.
+      mySpells: [4, 14],
+    });
+    expect(view.enemies.map((e) => e.championId)).toEqual(ENEMY_PICKS);
+  });
+
+  test("blind pick: the enemies come from the game, the bans stay champion select's", () => {
+    const select = champSelectSession();
+    const blind: typeof select = {
+      ...select,
+      theirTeam: select.theirTeam.map((p) => ({ ...p, championId: 0 })),
+      actions: [
+        ...select.actions.map((group) => group.filter((a) => a.isAllyAction)),
+        [
+          {
+            id: 50,
+            actorCellId: 0,
+            championId: 238,
+            completed: true,
+            isAllyAction: true,
+            isInProgress: false,
+            type: 'ban',
+          },
+        ],
+      ],
+      bans: { myTeamBans: [], theirTeamBans: [55], numBans: 2 },
+    };
+    const view = deriveChampSelect(withGameTeams(blind, game), 'MIDDLE');
+    expect(view.enemies.map((e) => e.championId)).toEqual(ENEMY_PICKS);
+    expect(view.bans).toEqual({ ally: [238], enemy: [55] });
+    expect(view.mySpells).toEqual([14, 4]);
   });
 });
 

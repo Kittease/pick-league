@@ -22,6 +22,7 @@ import {
   LOCAL_CELL,
   LOCKED_CHAMPION,
   lobbySummoner,
+  swiftplaySession,
 } from '../core/fixtures.ts';
 import type {
   LcuChampSelectSession,
@@ -1232,6 +1233,45 @@ describe('controller: in-game lobby', () => {
       info: { riotId: { gameName: 'Fake 9' } },
     });
     expect(reads).toHaveLength(30);
+  });
+
+  test("Swiftplay: the game's teams complete the board, its build follows the champion played", async () => {
+    const { calls, lcu, state } = setup({ lcu: lobbyLcu([]) });
+    lcu.phase('ChampSelect');
+    lcu.session(swiftplaySession());
+    await settle();
+    // Nothing to lock in Swiftplay's champion select: no build, nothing applied.
+    expect(state()).toMatchObject({ inGame: false, champSelect: { lockedIn: false } });
+    expect(calls.build).toBe(0);
+    expect(calls.spells).toBe(0);
+
+    lcu.phase('GameStart');
+    lcu.session(null);
+    await settle();
+    expect(state()).toMatchObject({
+      inGame: true,
+      champSelect: { lockedIn: true, lockedChampionId: LOCKED_CHAMPION, mySpells: [14, 4] },
+      build: { status: 'ok', data: { championId: LOCKED_CHAMPION } },
+      buildTarget: { championId: LOCKED_CHAMPION, preview: false },
+    });
+    expect(state().champSelect?.enemies.map((e) => e.championId)).toEqual(ENEMY_PICKS);
+    // Every player of the game on a row of the board.
+    const lobby = state().lobby ?? {};
+    expect(Object.keys(lobby)).toHaveLength(10);
+    expect(lobby[enemyCell(4)]).toMatchObject({ info: { riotId: { gameName: 'Fake 9' } } });
+    expect(calls.spells).toBe(0);
+
+    // A late update of Swiftplay's champion select does not take the game's teams back.
+    lcu.session(swiftplaySession());
+    await settle();
+    expect(state().champSelect).toMatchObject({
+      lockedIn: true,
+      lockedChampionId: LOCKED_CHAMPION,
+    });
+    expect(calls.build).toBe(1);
+
+    lcu.phase('EndOfGame');
+    expect(state()).toMatchObject({ inGame: false, champSelect: null });
   });
 
   test('started at the end of a game: nobody is looked up', async () => {

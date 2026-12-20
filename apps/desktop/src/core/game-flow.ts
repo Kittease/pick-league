@@ -135,6 +135,43 @@ export function isMe(p: { puuid?: string; summonerId?: number }, me: LcuCurrentS
   return Boolean(p.summonerId && me.summonerId && p.summonerId === me.summonerId);
 }
 
+/** Cells whose champion is settled: a completed pick, or an enemy shown (enemies only show locks). */
+function settledChampions(session: LcuChampSelectSession): number {
+  const cells = new Set<number>();
+  for (const a of session.actions.flat()) {
+    if (a.type === 'pick' && a.completed && a.championId > 0) cells.add(a.actorCellId);
+  }
+  for (const p of session.theirTeam) if (p.championId > 0) cells.add(p.cellId);
+  return cells.size;
+}
+
+/**
+ * The champion select a game came from, or the game's own teams (`sessionFromGameflow`) when
+ * they know more champions: Swiftplay's champion select has no pick to lock (champions are
+ * chosen before queueing) nor enemies, blind pick hides the enemies. The champion select's bans
+ * and the user's spells are kept when the game's teams replace it.
+ */
+export function withGameTeams(
+  select: LcuChampSelectSession,
+  game: LcuChampSelectSession | null,
+): LcuChampSelectSession {
+  if (!game || settledChampions(game) <= settledChampions(select)) return select;
+  const bans = select.actions.flat().filter((a) => a.type === 'ban');
+  const merged: LcuChampSelectSession = {
+    ...game,
+    actions: bans.length > 0 ? [...game.actions, bans] : game.actions,
+    bans: select.bans,
+  };
+  const mine = select.myTeam.find((p) => p.cellId === select.localPlayerCellId);
+  const local = game.myTeam.find((p) => p.cellId === game.localPlayerCellId);
+  if (mine && local && !(local.spell1Id > 0 && local.spell2Id > 0)) {
+    merged.myTeam = game.myTeam.map((p) =>
+      p === local ? { ...p, spell1Id: mine.spell1Id, spell2Id: mine.spell2Id } : p,
+    );
+  }
+  return merged;
+}
+
 /**
  * Champion select rebuilt from a game in progress (`/lol-gameflow/v1/session`): every pick
  * locked, no bans. Player identities are only used to find the user's team and are not kept.

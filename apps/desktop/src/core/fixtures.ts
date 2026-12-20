@@ -70,6 +70,20 @@ export function champSelectSession(
   };
 }
 
+/**
+ * Swiftplay's champion select: the champions were chosen before queueing, so there is nothing to
+ * pick (no action, no bans) and the enemies are not shown.
+ */
+export function swiftplaySession(spells: [number, number] = [14, 4]): LcuChampSelectSession {
+  const session = champSelectSession({ championId: LOCKED_CHAMPION, locked: false }, spells);
+  return {
+    ...session,
+    theirTeam: session.theirTeam.map((p) => ({ ...p, championId: 0 })),
+    actions: [],
+    timer: { phase: 'FINALIZATION', adjustedTimeLeftInPhase: 5_000 },
+  };
+}
+
 /** `/lol-gameflow/v1/session` of the game that follows; `spells` = the local player's [D, F]. */
 export function gameflowSession(spells: [number, number]): LcuGameflowSession {
   const team = (ids: number[], first: number) =>

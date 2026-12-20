@@ -66,7 +66,9 @@ import {
   nextLobby,
   queueSupport,
   sessionFromGameflow,
+  withGameTeams,
 } from '../core/game-flow.ts';
+import type { LcuChampSelectSession } from '../core/lcu-types.ts';
 import {
   cellOf,
   type LobbyPlayer,
@@ -141,6 +143,8 @@ interface LobbyRun {
   queueId: number | null;
   queue: RankQueue;
   players: LobbyRunPlayer[];
+  /** The game's teams as a champion select (`sessionFromGameflow`); null when not read. */
+  teams: LcuChampSelectSession | null;
   /** Null when the server cannot be asked (platform PickLeague does not crawl, no Riot ID). */
   request: LobbyRequest | null;
   startedAt: number;
@@ -243,6 +247,11 @@ export class Controller {
   private lobbyRun: LobbyRun | null = null;
   /** The last game's lookup, kept when its game stops being shown: reused for the same game. */
   private lobbyCache: LobbyRun | null = null;
+  /**
+   * The teams of the game shown, read from the gameflow once it runs: they complete a champion
+   * select that did not know every champion (Swiftplay, blind pick). Null until read.
+   */
+  private gameTeams: LcuChampSelectSession | null = null;
 
   constructor(private readonly deps: ControllerDeps) {
     this.api = deps.createApi(deps.settings.apiUrl);
@@ -654,8 +663,9 @@ export class Controller {
 
   /** Game started: keep its champion select and the locked champion's build, stop the picks. */
   private showGame(entering: boolean): void {
-    const session = this.lobby.session;
-    if (!session || this.queue !== 'supported') return;
+    const shown = this.lobby.session;
+    if (!shown || this.queue !== 'supported') return;
+    const session = withGameTeams(shown, this.gameTeams);
     if (entering) {
       if (this.picksTimer) clearTimeout(this.picksTimer);
       this.picksKey = '';
@@ -682,6 +692,7 @@ export class Controller {
     this.lobbySeq++;
     this.lobbyStarted = false;
     this.lobbyRun = null;
+    this.gameTeams = null;
     this.queue = 'supported';
     this.picksKey = '';
     this.buildKey = '';
@@ -771,7 +782,13 @@ export class Controller {
       }
       if (seq !== this.lobbySeq) return;
       if (read === 'no_teams') continue;
-      if (read !== 'not_rift' && read !== 'spectating') this.runLobby(read, seq);
+      if (read === 'not_rift' || read === 'spectating') return;
+      // The game's teams first: the board rows the lobby is shown on may come from them.
+      if (read.teams && this.lobby.stage === 'game') {
+        this.gameTeams = read.teams;
+        this.showGame(false);
+      }
+      this.runLobby(read, seq);
       return;
     }
   }
@@ -790,12 +807,8 @@ export class Controller {
       return teamOne.length + teamTwo.length === 0 ? 'no_teams' : 'spectating';
     }
     const gameId = gameflow.gameData.gameId;
-    const view = this.state.champSelect;
     const cached = this.lobbyCache;
-    if (cached && cached.gameId === gameId) {
-      for (const p of cached.players) p.cell = view ? cellOf(view, p) : null;
-      return cached;
-    }
+    if (cached && cached.gameId === gameId) return cached;
     // Only players the client does not hide are asked about, each team + champion once.
     const seen = new Set<string>();
     let next = 0;
@@ -809,12 +822,13 @@ export class Controller {
         seen.add(key);
         return {
           ...p,
-          cell: view ? cellOf(view, p) : null,
+          cell: null,
           index: asked ? next++ : null,
           serverRank: null,
           serverLoaded: false,
         };
       }),
+      teams: me ? sessionFromGameflow(gameflow, me) : null,
       request: null,
       startedAt: Date.now(),
       clientDone: false,
@@ -837,6 +851,8 @@ export class Controller {
   }
 
   private runLobby(run: LobbyRun, seq: number): void {
+    const view = this.state.champSelect;
+    for (const p of run.players) p.cell = view ? cellOf(view, p) : null;
     this.lobbyRun = run;
     this.lobbyCache = run;
     const hidden = run.players.filter((p) => p.hidden).length;
