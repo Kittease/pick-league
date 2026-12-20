@@ -798,7 +798,11 @@ export class PlatformWorker {
   /** Failed listings: consecutive failures, and when the player may be listed again. */
   private readonly listingFailures = new Map<string, number>();
   private readonly listingCooldown = new Map<string, number>();
-  /** Players whose listing started while `loadPendingListings` was querying (null otherwise). */
+  /**
+   * Players whose listing was running or started while `loadPendingListings` was querying (null
+   * otherwise). A single set: the worker's own loads never overlap (one runs before the loops
+   * start, the others in the ladder loop, one refresh at a time).
+   */
   private listingsStartedDuringLoad: Set<string> | null = null;
   /**
    * Highest game id seen with a patch that is no longer collected: older ids are skipped unfetched, and
@@ -1663,9 +1667,11 @@ export class PlatformWorker {
    * restarts) and those never listed (e.g. a restart interrupted their first listing).
    */
   private async loadPendingListings(): Promise<void> {
-    // The rows may be stale by the time they arrive: a listing that started meanwhile (or is
-    // still running) already covers them. A genuinely new "played" signal comes from the ladder.
-    const started = new Set<string>();
+    // The rows may be stale by the time they arrive: a listing that was running when the query
+    // started, or that started meanwhile, already covers them, even if it has ended since. A
+    // genuinely new "played" signal comes from the ladder (added before this load), and a failed
+    // listing puts its player back itself (`listingDone`).
+    const started = new Set<string>(this.listingInFlight);
     this.listingsStartedDuringLoad = started;
     let pending: string[];
     try {

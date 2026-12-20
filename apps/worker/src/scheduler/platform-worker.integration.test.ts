@@ -12,6 +12,7 @@ import {
   upsertPatchStaticData,
 } from '@pick-league/db';
 import type { LeagueListDto } from '@pick-league/shared';
+import { type Logger, silentLogger } from '../log.ts';
 import { PRIORITY, RiotAuthError, RiotHttpError, RiotNetworkError } from '../riot/client.ts';
 import { PlatformWorker } from './platform-worker.ts';
 import {
@@ -443,6 +444,130 @@ d('PlatformWorker (Postgres)', () => {
     expect(idsCalls()).toBe(2);
     expect(await listingRequestedAt(p)).toEqual(new Date(NOW + 60_000));
     expect(await getMatchesSyncedUntil(db, p)).toEqual(new Date(NOW - 3_600_000));
+  });
+
+  /**
+   * A restarted worker whose listing of `p` (requested before the restart) is in flight when its
+   * first ladder refresh starts: that refresh waits at Riot until the listing has called Riot,
+   * and the listing waits at `idsGate`. The refresh then reads the pending listings, and the rows
+   * of that query (`playersWithListingRequested`, still naming `p`) are held back until
+   * `whileHeld` has run: what the listing does meanwhile happens between the read and the arrival
+   * of rows that are stale by then.
+   */
+  const listingDuringPendingLoad = async (
+    whileHeld: (held: {
+      w: PlatformWorker;
+      gate: { open: () => void; fail: (e: Error) => void };
+      logged: readonly string[];
+    }) => Promise<void>,
+  ) => {
+    const p = ladderPuuid(0);
+    riot.leagues.CHALLENGER.entries = ladder(1, () => 50);
+    await worker.refreshLadder();
+    expect(await listingRequestedAt(p)).toEqual(new Date(NOW));
+
+    const gate = { open: () => {}, fail: (_e: Error) => {} };
+    riot.idsGate = new Promise<void>((resolve, reject) => {
+      gate.open = resolve;
+      gate.fail = reject;
+    });
+    // A rejected gate nobody awaits yet must not fail the test run.
+    riot.idsGate.catch(() => {});
+    const listingStarted = () => riot.calls.includes(`ids:${p}:0`);
+    const getLeague = riot.getLeague.bind(riot);
+    riot.getLeague = async (...args: Parameters<FakeRiot['getLeague']>) => {
+      for (let i = 0; i < 400 && !listingStarted(); i++) await Bun.sleep(5);
+      return getLeague(...args);
+    };
+    let held = 0;
+    const heldDb = new Proxy(db, {
+      apply(target, self, args) {
+        const query = Reflect.apply(target, self, args);
+        const text = Array.isArray(args[0]) ? args[0].join('?') : '';
+        // Only `playersWithListingRequested`, and only once the listing runs (the read made by
+        // `start()` itself comes before any listing).
+        if (
+          held > 0 ||
+          !listingStarted() ||
+          !text.includes('ORDER BY p.listing_requested_at, p.puuid')
+        )
+          return query;
+        held++;
+        return query.then(async (rows: unknown) => {
+          await whileHeld({ w, gate, logged });
+          return rows;
+        });
+      },
+    });
+    const logged: string[] = [];
+    const log: Logger = {
+      ...silentLogger,
+      info: (msg) => logged.push(msg),
+      error: (msg) => logged.push(msg),
+      child: () => log,
+    };
+    let t = NOW;
+    const clock = { ...fixedClock, now: () => t };
+    const w = new PlatformWorker({
+      platform: 'EUW1',
+      db: heldDb,
+      riot,
+      patches,
+      clock,
+      log,
+      options: { idleMs: 10, concurrency: { listing: 1, match: 0, daily: 0, enrichment: 0 } },
+    });
+    const ac = new AbortController();
+    const running = w.start(ac.signal);
+    const waitFor = async (cond: () => boolean | Promise<boolean>) => {
+      for (let i = 0; i < 400 && !(await cond()); i++) await Bun.sleep(5);
+    };
+    await waitFor(() => logged.includes('ladder refreshed'));
+    expect(held).toBe(1);
+    return {
+      p,
+      w,
+      logged,
+      waitFor,
+      later: (ms: number) => {
+        t += ms;
+      },
+      listings: () => riot.calls.filter((c) => c === `ids:${p}:0`).length,
+      stop: async () => {
+        await Bun.sleep(80);
+        ac.abort();
+        await running;
+      },
+    };
+  };
+
+  test('start(): a listing that ends while the pending listings are read is not run again from the stale rows', async () => {
+    const run = await listingDuringPendingLoad(async ({ w, gate }) => {
+      gate.open();
+      // Until the listing is over: the player's request is cleared and nobody is left to list.
+      for (let i = 0; i < 400 && (await w.progress()).playedToList > 0; i++) await Bun.sleep(5);
+    });
+    // The rows named the player, but the listing they asked for has run meanwhile.
+    expect((await run.w.progress()).playedToList).toBe(0);
+    await run.stop();
+    expect(run.listings()).toBe(1);
+    expect(await listingRequestedAt(run.p)).toBeNull();
+  });
+
+  test('start(): a listing that fails while the pending listings are read is still retried', async () => {
+    const run = await listingDuringPendingLoad(async ({ gate, logged }) => {
+      gate.fail(new RiotHttpError(400, 'match-v5.ids-by-puuid', '/x'));
+      for (let i = 0; i < 400 && !logged.includes('listing failed'); i++) await Bun.sleep(5);
+    });
+    // Waiting for its retry, with the request still in the database.
+    expect((await run.w.progress()).playedToList).toBe(1);
+    expect(await listingRequestedAt(run.p)).toEqual(new Date(NOW));
+    riot.idsGate = null;
+    run.later(5 * 60_000);
+    await run.waitFor(() => run.listings() === 2);
+    await run.stop();
+    expect(run.listings()).toBe(2);
+    expect(await listingRequestedAt(run.p)).toBeNull();
   });
 
   test('match of a kept patch is stored with all child tables and enriches others', async () => {
