@@ -50,7 +50,12 @@ export class WorkSource<T> {
   }
 
   private async refill(): Promise<void> {
-    const batch = await this.fetchBatch(this.inFlight);
-    this.buffer = batch.filter((item) => !this.inFlight.has(this.key(item)));
+    // The rows may be stale by the time they arrive: an item in flight when the read started can
+    // finish meanwhile and still be in them. It is left out of this batch; if it still has work,
+    // the next refill reads it again (nothing is claimed for good by a read). Nothing is handed
+    // out during a refill, so the items in flight now are a subset of these.
+    const busy = new Set(this.inFlight);
+    const batch = await this.fetchBatch(busy);
+    this.buffer = batch.filter((item) => !busy.has(this.key(item)));
   }
 }
