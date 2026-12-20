@@ -101,11 +101,17 @@ const half = (name: string, team: 'ally' | 'enemy') =>
 const champions = (team: 'ally' | 'enemy') =>
   ROWS.map((r) => half(r, team).textContent?.match(/#\d+/)?.[0]);
 
-function done(gameName: string, losses: number | null, serverPending = false): LobbyEntry {
+function done(
+  gameName: string,
+  losses: number | null,
+  serverPending = false,
+  level: number | null = null,
+): LobbyEntry {
   return {
     status: 'done',
     info: {
       riotId: { gameName, tagLine: 'TEST' },
+      level,
       mastery: { level: 7, points: 85_000 },
       rank: {
         queue: 'solo',
@@ -257,6 +263,15 @@ test('a hidden player is their champion and "Hidden", nothing else, at the same 
   expect(within(hidden).queryByRole('meter')).toBeNull();
   expect(within(hidden).queryByRole('status')).toBeNull();
   expect(row('Support').className).toContain('h-12');
+});
+
+test("a player's account level follows their Riot ID, when the client gives it", async () => {
+  board(true, { lobby: { 5: done('Fake Five', 61, false, 42), 6: done('Fake Six', 61) } });
+  await settle();
+  expect(half('Support', 'enemy').textContent).toContain('Fake Five#TEST (42)');
+  // No level given: the Riot ID alone.
+  const six = page().getByText('Fake Six').textContent;
+  expect(six).toBe('Fake Six#TEST');
 });
 
 test('a bot is its champion and "Bot", nothing else', async () => {

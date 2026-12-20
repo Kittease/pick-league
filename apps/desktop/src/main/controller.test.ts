@@ -871,6 +871,7 @@ describe('controller: in-game lobby', () => {
       status: 'done',
       info: {
         riotId: { gameName: 'Fake 5', tagLine: 'TEST' },
+        level: 100,
         mastery: { level: 7, points: 85_000 },
         rank: {
           queue: 'solo',
@@ -1033,6 +1034,7 @@ describe('controller: in-game lobby', () => {
       status: 'done',
       info: {
         riotId: { gameName: 'Fake 6', tagLine: 'TEST' },
+        level: 100,
         mastery: null,
         rank: {
           queue: 'solo',

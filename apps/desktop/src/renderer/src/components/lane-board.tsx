@@ -289,6 +289,9 @@ function Half({
                 #{known.info.riotId.tagLine}
               </span>
             )}
+            {known.info.level !== null && (
+              <span className="font-normal text-muted-foreground"> ({known.info.level})</span>
+            )}
           </span>
         ) : entry?.status === 'hidden' ? (
           <span className="text-[13px] text-muted-foreground">Hidden</span>

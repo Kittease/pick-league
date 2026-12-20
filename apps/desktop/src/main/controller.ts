@@ -82,6 +82,7 @@ import {
   parseClientRank,
   parseMasteryOn,
   parseSummoner,
+  parseSummonerLevel,
   type QueueRecord,
   type RankQueue,
   type RiotId,
@@ -138,6 +139,8 @@ interface LobbyRunPlayer extends LobbyPlayer {
   index: number | null;
   /** Undefined = not read yet; `failed` = the client would not say (nothing shown). */
   riotId?: RiotId | 'hidden' | 'failed';
+  /** Account level, read with the Riot ID; null = not given. */
+  level?: number | null;
   /** Undefined = not read yet; null = could not be read. */
   clientRank?: { record: QueueRecord | null } | null;
   /** Undefined = not read yet; null = never played, or could not be read. */
@@ -974,6 +977,7 @@ export class Controller {
           const summoner = await limited(() => api.getSummonerByPuuid(puuid));
           if (stale()) return;
           p.riotId = parseSummoner(summoner) ?? 'hidden';
+          p.level = parseSummonerLevel(summoner);
           this.showLobby();
         } catch {
           return;
@@ -1121,7 +1125,7 @@ export class Controller {
           : null;
       lobby[p.cell] = {
         status: 'done',
-        info: { riotId: p.riotId, mastery: p.mastery ?? null, rank },
+        info: { riotId: p.riotId, level: p.level ?? null, mastery: p.mastery ?? null, rank },
         serverPending: serverRunning && !p.serverLoaded && !p.serverRank,
       };
     }

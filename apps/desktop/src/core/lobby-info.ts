@@ -47,6 +47,8 @@ export interface RiotId {
 
 export interface LobbyPlayerInfo {
   riotId: RiotId;
+  /** Account level; null when the client did not say. */
+  level: number | null;
   /** On the champion played in this game; null = never played it, or not read. */
   mastery: MasteryEntry | null;
   /**
@@ -96,6 +98,13 @@ export function parseSummoner(json: unknown): RiotId | null {
   const gameName = nonEmpty(json.gameName);
   if (!gameName || json.privacy !== 'PUBLIC') return null;
   return { gameName, tagLine: nonEmpty(json.tagLine) ?? '' };
+}
+
+/** Account level of the same answer; null when it gives none. Only shown with the Riot ID. */
+export function parseSummonerLevel(json: unknown): number | null {
+  if (!isObject(json)) return null;
+  const level = json.summonerLevel;
+  return typeof level === 'number' && Number.isInteger(level) && level > 0 ? level : null;
 }
 
 const CLIENT_QUEUE_KEY: Record<RankQueue, string> = {

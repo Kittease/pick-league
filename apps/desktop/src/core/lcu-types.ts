@@ -91,6 +91,7 @@ export interface LcuSummoner {
   gameName?: string;
   tagLine?: string;
   privacy?: string;
+  summonerLevel?: number;
 }
 
 /** One queue of `GET /lol-ranked/v1/ranked-stats/{puuid}` (unranked: `tier` '', `division` 'NA'). */
