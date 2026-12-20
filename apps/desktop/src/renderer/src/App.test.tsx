@@ -153,3 +153,13 @@ test('a champion select left without a game goes back to the tier list', async (
   await update(fakeState({ lastAccount: PLAYER }));
   expect(selected()).toBe('Tier list');
 });
+
+test('the header shows the account level after the Riot ID', async () => {
+  const s = fakeState();
+  state = { ...s, lcu: { ...s.lcu, level: 312 } };
+  render(<App />);
+  await act(() => new Promise((r) => setTimeout(r, 0)));
+  expect(page().getByText('Tester#0000 (312)')).toBeTruthy();
+  await update(s);
+  expect(page().getByText('Tester#0000')).toBeTruthy();
+});

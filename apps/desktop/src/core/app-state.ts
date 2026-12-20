@@ -52,6 +52,8 @@ export interface LcuStatus {
   state: 'searching' | 'connected';
   /** The user's own Riot ID (never other players'). */
   account: string | null;
+  /** The user's account level; null when unknown. */
+  level: number | null;
   message: string | null;
 }
 

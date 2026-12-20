@@ -84,6 +84,7 @@ export interface LcuCurrentSummoner {
   gameName?: string;
   tagLine?: string;
   displayName?: string;
+  summonerLevel?: number;
 }
 
 /**

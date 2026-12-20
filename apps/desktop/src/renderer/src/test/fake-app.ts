@@ -33,7 +33,7 @@ export function fakeState(settings: Partial<Settings> = {}): AppState {
       lastAccount: null,
       ...settings,
     },
-    lcu: { state: 'connected', account: 'Tester#0000', message: null },
+    lcu: { state: 'connected', account: 'Tester#0000', level: null, message: null },
     api: {
       state: 'ok',
       url: 'https://api.example.test/api/v1',

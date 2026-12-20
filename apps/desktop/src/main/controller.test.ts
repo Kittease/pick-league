@@ -1289,6 +1289,20 @@ describe('controller: in-game lobby', () => {
 const DONE = { state: 'done', games: 0, seasonGames: null } as const;
 
 describe('controller: ranked history', () => {
+  test('the account level is shown with the Riot ID, and dropped when the client goes', async () => {
+    const { lcu, state } = setup({
+      lcu: { getCurrentSummoner: async () => ({ ...FAKE_SUMMONER, summonerLevel: 312 }) },
+    });
+    await settle();
+    expect(state().lcu).toMatchObject({ account: 'FakePlayer#TEST', level: 312 });
+    lcu.disconnect();
+    expect(state().lcu).toMatchObject({ account: null, level: null });
+
+    const unknown = setup();
+    await settle();
+    expect(unknown.state().lcu).toMatchObject({ account: 'FakePlayer#TEST', level: null });
+  });
+
   test("the account logged in is remembered as the history's player, with its platform", async () => {
     const { state } = setup({ lcu: { getPlatformId: async () => 'EUW1' } });
     await settle();
