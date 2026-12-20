@@ -502,15 +502,26 @@ d('PlatformWorker: listing skip rule (Postgres)', () => {
       await waitFor(() => ids().length === 2);
       await Bun.sleep(150);
       expect(ids()).toEqual([`ids:${P}`, `ids:${P1}`]);
-      // P2 waits for P1's match only.
+      // P2 waits for P1's match only. Their listing is held at Riot: the apex players have work
+      // for as long as it runs.
+      let openP2 = () => {};
+      riot.idsGate = new Promise<void>((r) => {
+        openP2 = r;
+      });
       mine.release();
       await waitFor(() => ids().length === 3);
+      await Bun.sleep(150);
       expect(ids()).toEqual([`ids:${P}`, `ids:${P1}`, `ids:${P2}`]);
       // The apex players never waited for the matches of the tiers below, nor for the back of
       // the queue; and the Diamond player's match was not even asked for while they had work.
       expect(riot.calls).not.toContain(`timeline:${untracked.id}`);
       expect(riot.calls).not.toContain(`timeline:${retried.id}`);
       expect(riot.calls).not.toContain(`match:${diamond}`);
+      // Once P2's listing is over it is the Diamond player's turn.
+      riot.idsGate = null;
+      openP2();
+      await waitFor(() => riot.calls.includes(`match:${diamond}`));
+      expect(riot.calls).toContain(`match:${diamond}`);
 
       untracked.release();
       retried.release();
