@@ -9,6 +9,7 @@ import type {
   LcuChampSelectSession,
   LcuCurrentSummoner,
   LcuGameflowSession,
+  LiveGamePlayer,
 } from './lcu-types.ts';
 
 export const LOCAL_CELL = 4;
@@ -98,16 +99,88 @@ export function gameflowSession(spells: [number, number]): LcuGameflowSession {
       gameId: 1,
       teamOne: team([...ALLY_PICKS, LOCKED_CHAMPION], 0),
       teamTwo: team(ENEMY_PICKS, 5),
+      // Every human of the game, as the client lists them.
       playerChampionSelections: [
-        {
-          championId: LOCKED_CHAMPION,
-          puuid: LOCAL_PUUID,
-          spell1Id: spells[0],
-          spell2Id: spells[1],
-        },
-      ],
+        ...[...ALLY_PICKS, LOCKED_CHAMPION].map((championId, i) => ({ championId, cell: i })),
+        ...ENEMY_PICKS.map((championId, i) => ({ championId, cell: 5 + i })),
+      ].map(({ championId, cell }) => ({
+        championId,
+        puuid: cell === LOCAL_CELL ? LOCAL_PUUID : `fake-puuid-${cell}`,
+        spell1Id: cell === LOCAL_CELL ? spells[0] : 4,
+        spell2Id: cell === LOCAL_CELL ? spells[1] : 12,
+      })),
     },
   };
+}
+
+/** Data Dragon ids of the fixtures' champions (`StaticChampionDto.slug`). */
+export const CHAMPION_SLUGS: Record<number, string> = {
+  516: 'Ornn',
+  64: 'LeeSin',
+  103: 'Ahri',
+  222: 'Jinx',
+  267: 'Nami',
+  122: 'Darius',
+  254: 'Vi',
+  134: 'Syndra',
+  145: 'Kaisa',
+  111: 'Nautilus',
+};
+
+const SWIFTPLAY = { id: 480, mapId: 11, gameMode: 'SWIFTPLAY', description: 'Swiftplay' };
+
+/**
+ * Swiftplay's gameflow as captured from a real client in a game of ten humans: one of them (the
+ * ally jungler) left out of their team's list, still in the champion selections.
+ */
+export function swiftplayGameflowMissingPlayer(): LcuGameflowSession {
+  const session = gameflowSession([14, 4]);
+  session.gameData.queue = SWIFTPLAY;
+  session.gameData.teamOne = session.gameData.teamOne.filter((p) => p.puuid !== 'fake-puuid-1');
+  return session;
+}
+
+/**
+ * Swiftplay's gameflow as captured from a real client in a game against bots, the user the only
+ * human: their team lists only them (bots are never listed), the other side still lists the
+ * user's previous game (where the user played Nautilus), the champion selections only the user.
+ */
+export function swiftplayGameflowWithBots(): LcuGameflowSession {
+  const session = gameflowSession([14, 4]);
+  const [me] = session.gameData.teamOne.filter((p) => p.puuid === LOCAL_PUUID);
+  const previous = [17, 238, 99, 81, 111].map((championId, i) => ({
+    championId,
+    selectedPosition: (POSITIONS[i] ?? '').toUpperCase(),
+    puuid: i === 4 ? LOCAL_PUUID : `fake-puuid-previous-${i}`,
+  }));
+  session.gameData.queue = SWIFTPLAY;
+  session.gameData.teamOne = me ? [me] : [];
+  session.gameData.teamTwo = previous;
+  session.gameData.playerChampionSelections = session.gameData.playerChampionSelections?.filter(
+    (s) => s.puuid === LOCAL_PUUID,
+  );
+  return session;
+}
+
+/** The game's own player list (Live Client Data API) of the fixtures' game; `bots`: all but the user. */
+export function livePlayerList(bots = false): LiveGamePlayer[] {
+  const player = (championId: number, i: number, team: string): LiveGamePlayer => {
+    const me = championId === LOCKED_CHAMPION && team === 'ORDER';
+    const slug = CHAMPION_SLUGS[championId] ?? '';
+    return {
+      team,
+      position: (POSITIONS[i] ?? '').toUpperCase(),
+      rawChampionName: `game_character_displayname_${slug}`,
+      championName: slug,
+      riotIdGameName: me ? (FAKE_SUMMONER.gameName ?? '') : `Fake ${team === 'ORDER' ? i : 5 + i}`,
+      riotIdTagLine: 'TEST',
+      isBot: bots && !me,
+    };
+  };
+  return [
+    ...[...ALLY_PICKS, LOCKED_CHAMPION].map((id, i) => player(id, i, 'ORDER')),
+    ...ENEMY_PICKS.map((id, i) => player(id, i, 'CHAOS')),
+  ];
 }
 
 /** `/lol-summoner/v2/summoners/puuid/{puuid}` of a made-up player (`privacy` public). */

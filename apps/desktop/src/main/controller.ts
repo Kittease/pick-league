@@ -68,7 +68,12 @@ import {
   sessionFromGameflow,
   withGameTeams,
 } from '../core/game-flow.ts';
-import type { LcuChampSelectSession } from '../core/lcu-types.ts';
+import type {
+  LcuChampSelectSession,
+  LcuCurrentSummoner,
+  LcuGameflowSession,
+} from '../core/lcu-types.ts';
+import { gameflowTeamsTrusted, teamsFromLive } from '../core/live-game.ts';
 import {
   cellOf,
   type LobbyPlayer,
@@ -106,6 +111,11 @@ const LOBBY_RETRY_MS = 5_000;
 const LOBBY_CLIENT_CONCURRENCY = 4;
 /** Failed `POST /lobby` in a row after which the server is taken as down for this game. */
 const LOBBY_SERVER_ERRORS = 3;
+/**
+ * How long the teams of a game are waited for (asked every `LOBBY_RETRY_MS`): its loading screen,
+ * when the client's teams have to be checked against the game's own player list.
+ */
+const LIVE_WAIT_MS = 5 * 60_000;
 /**
  * Gameflow phases that start the lobby's lookups: the game is loading or running. Never champion
  * select, where the game hides the other players on purpose.
@@ -155,7 +165,16 @@ interface LobbyRun {
   over: boolean;
 }
 
-type GameRead = LobbyRun | 'not_rift' | 'spectating' | 'no_teams';
+/**
+ * The game in progress and the user. `waiting`: its teams are not known yet (the game still
+ * loading, or the client's teams to be checked against the game's own player list).
+ */
+type TeamsRead =
+  | { status: 'ok'; gameflow: LcuGameflowSession; me: LcuCurrentSummoner }
+  | { status: 'not_rift'; name: string | null }
+  | { status: 'waiting' };
+
+type GameRead = LobbyRun | 'not_rift' | 'spectating' | 'waiting';
 
 export interface ControllerDeps {
   settings: Settings;
@@ -168,7 +187,7 @@ export interface ControllerDeps {
   /** Delay before a failed auto-apply is tried again (tests shorten it). */
   autoApplyRetryMs?: number;
   /** Lobby view delays (tests shorten them). */
-  lobbyTimings?: { retryMs: number; pollMs: number; pollMaxMs: number };
+  lobbyTimings?: { retryMs: number; pollMs: number; pollMaxMs: number; liveWaitMs?: number };
   /** How long a final register answer is reused (tests shorten it). */
   historyRegisterThrottleMs?: number;
   /** An API call was refused as coming from a too old version (called once per run). */
@@ -723,27 +742,35 @@ export class Controller {
     });
   }
 
-  /** Teams of the game in progress, read from the client when its champion select was missed. */
+  /**
+   * Teams of the game in progress, read from the client when its champion select was missed;
+   * asked again while they are not known yet (the game loading), as long as the game is on.
+   */
   private async recoverGame(): Promise<void> {
     const api = this.lcuApi;
     if (!api || this.recovering) return;
     this.recovering = true;
+    const started = Date.now();
     try {
-      const [gameflow, me] = await Promise.all([
-        api.getGameflowSession(),
-        api.getCurrentSummoner(),
-      ]);
-      const support = queueSupport(gameflow);
-      if (!support.supported) {
-        if (api === this.lcuApi && this.state.unsupportedQueue === null) {
-          this.patch({ unsupportedQueue: support.name ?? '' });
+      for (;;) {
+        const read = await this.readTeams(api);
+        if (api !== this.lcuApi || this.lobby.stage !== 'none' || !isInGamePhase(this.lobby.phase))
+          return;
+        if (read.status === 'not_rift') {
+          if (this.state.unsupportedQueue === null)
+            this.patch({ unsupportedQueue: read.name ?? '' });
+          return;
         }
-        return;
-      }
-      const session = gameflow && me ? sessionFromGameflow(gameflow, me) : null;
-      if (session && api === this.lcuApi) {
-        this.deps.log('game in progress: teams read from the League client');
-        this.dispatch({ type: 'recovered', session });
+        if (read.status === 'ok') {
+          const session = sessionFromGameflow(read.gameflow, read.me);
+          if (session) {
+            this.deps.log('game in progress: teams read from the League client');
+            this.dispatch({ type: 'recovered', session });
+          }
+          return;
+        }
+        if (Date.now() - started >= this.lobbyTimings.liveWaitMs) return;
+        await new Promise((r) => setTimeout(r, this.lobbyTimings.retryMs));
       }
     } catch (e) {
       this.deps.log(`game in progress not read: ${errorInfo(e).message}`);
@@ -752,18 +779,50 @@ export class Controller {
     }
   }
 
+  /**
+   * The game in progress and the user, its teams checked against its champion selections. Teams
+   * that disagree (seen in Swiftplay) are rebuilt from the game's own player list, `waiting` until
+   * the game has loaded and serves it.
+   */
+  private async readTeams(api: LcuApi): Promise<TeamsRead> {
+    const [gameflow, me] = await Promise.all([api.getGameflowSession(), api.getCurrentSummoner()]);
+    const support = queueSupport(gameflow);
+    if (!support.supported) return { status: 'not_rift', name: support.name };
+    if (!gameflow || !me) return { status: 'waiting' };
+    if (gameflowTeamsTrusted(gameflow, me)) return { status: 'ok', gameflow, me };
+    const live = await api.getLivePlayers();
+    if (!live || live.length === 0) return { status: 'waiting' };
+    await this.ensureStatic();
+    const rebuilt = teamsFromLive(gameflow, live, me, (slug, name) =>
+      this.championIdOf(slug, name),
+    );
+    if (!rebuilt) return { status: 'waiting' };
+    this.deps.log("teams read from the game's player list: the client's did not add up");
+    return { status: 'ok', gameflow: rebuilt, me };
+  }
+
+  /** A champion's id from its Data Dragon id, else its name (static data); null when unknown. */
+  private championIdOf(slug: string | null, name: string | null): number | null {
+    const champions = this.staticData?.champions ?? [];
+    const lower = (x: string) => x.toLowerCase();
+    const found =
+      (slug && champions.find((c) => lower(c.slug) === lower(slug))) ||
+      (name && champions.find((c) => lower(c.name) === lower(name)));
+    return found ? found.id : null;
+  }
+
   // ---------------------------------------------------------------------------
   // Lobby view (game in progress)
   // ---------------------------------------------------------------------------
 
   private get lobbyTimings() {
-    return (
-      this.deps.lobbyTimings ?? {
-        retryMs: LOBBY_RETRY_MS,
-        pollMs: LOBBY_POLL_MS,
-        pollMaxMs: LOBBY_POLL_MAX_MS,
-      }
-    );
+    return {
+      retryMs: LOBBY_RETRY_MS,
+      pollMs: LOBBY_POLL_MS,
+      pollMaxMs: LOBBY_POLL_MAX_MS,
+      liveWaitMs: LIVE_WAIT_MS,
+      ...this.deps.lobbyTimings,
+    };
   }
 
   /**
@@ -777,25 +836,32 @@ export class Controller {
     if (!this.lcuApi || this.queue !== 'supported') return;
     this.lobbyStarted = true;
     const seq = ++this.lobbySeq;
-    // The teams can still be empty while the game loads: asked once more a little later.
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (attempt > 0) {
-        await new Promise((r) => setTimeout(r, this.lobbyTimings.retryMs));
-        if (seq !== this.lobbySeq) return;
-      }
+    const started = Date.now();
+    // A failed read is tried once more a little later; teams not known yet (the game loading)
+    // are asked again until the game serves them, for at most `liveWaitMs`.
+    for (let failures = 0; ; ) {
       const api = this.lcuApi;
       if (!api) return;
-      let read: GameRead;
+      let read: GameRead | null = null;
       try {
         read = await this.readGame(api);
       } catch (e) {
         if (seq !== this.lobbySeq) return;
         this.deps.log(`lobby not read: ${errorInfo(e).message}`);
-        continue;
+        failures++;
       }
       if (seq !== this.lobbySeq) return;
-      if (read === 'no_teams') continue;
       if (read === 'not_rift' || read === 'spectating') return;
+      if (read === null || read === 'waiting') {
+        if (failures >= 2) return;
+        if (Date.now() - started >= this.lobbyTimings.liveWaitMs) {
+          this.deps.log('lobby not read: the teams of the game are not known');
+          return;
+        }
+        await new Promise((r) => setTimeout(r, this.lobbyTimings.retryMs));
+        if (seq !== this.lobbySeq) return;
+        continue;
+      }
       // The game's teams first: the board rows the lobby is shown on may come from them.
       if (read.teams && this.lobby.stage === 'game') {
         this.gameTeams = read.teams;
@@ -808,17 +874,14 @@ export class Controller {
 
   /** The game in progress, as a lobby run (the same one when this game was read before). */
   private async readGame(api: LcuApi): Promise<GameRead> {
-    const [gameflow, me, platformId] = await Promise.all([
-      api.getGameflowSession(),
-      api.getCurrentSummoner(),
+    const [teams, platformId] = await Promise.all([
+      this.readTeams(api),
       api.getPlatformId().catch(() => null),
     ]);
-    if (!queueSupport(gameflow).supported) return 'not_rift';
+    if (teams.status !== 'ok') return teams.status;
+    const { gameflow, me } = teams;
     const players = lobbyPlayers(gameflow, me);
-    if (!gameflow || !players) {
-      const { teamOne = [], teamTwo = [] } = gameflow?.gameData ?? {};
-      return teamOne.length + teamTwo.length === 0 ? 'no_teams' : 'spectating';
-    }
+    if (!players) return 'spectating';
     const gameId = gameflow.gameData.gameId;
     const cached = this.lobbyCache;
     if (cached && cached.gameId === gameId) return cached;
@@ -841,7 +904,7 @@ export class Controller {
           serverLoaded: false,
         };
       }),
-      teams: me ? sessionFromGameflow(gameflow, me) : null,
+      teams: sessionFromGameflow(gameflow, me),
       request: null,
       startedAt: Date.now(),
       clientDone: false,
@@ -1038,6 +1101,10 @@ export class Controller {
     const lobby: Record<number, LobbyEntry> = {};
     for (const p of run.players) {
       if (p.cell === null || p.riotId === 'failed') continue;
+      if (p.bot) {
+        lobby[p.cell] = { status: 'bot' };
+        continue;
+      }
       if (p.hidden || p.riotId === 'hidden') {
         lobby[p.cell] = { status: 'hidden', mastery: p.hidden ? null : (p.mastery ?? null) };
         continue;

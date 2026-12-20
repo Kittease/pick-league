@@ -1,7 +1,8 @@
 /**
  * Typed LCU endpoints. Reads: champion select, gameflow, owned champions, mastery, match
  * history, current summoner and its platform, rune pages, and for a Summoner's Rift game in
- * progress (never champion select) each player's Riot ID, ranked stats and mastery by puuid.
+ * progress (never champion select) each player's Riot ID, ranked stats and mastery by puuid, and
+ * the game's own player list (Live Client Data API) when the client's teams do not add up.
  * Writes are limited to the PickLeague rune page and the local player's summoner spells — the
  * helper never picks, bans, locks in, accepts or reveals hidden players' identities: the Riot IDs
  * and ranks of hidden players are never shown (only their mastery on the champion played, which
@@ -22,6 +23,7 @@ import type {
   LcuPerkPageInput,
   LcuRankedStats,
   LcuSummoner,
+  LiveGamePlayer,
 } from '../../core/lcu-types.ts';
 
 export type LcuMethod = 'GET' | 'POST' | 'PUT' | 'PATCH';
@@ -75,7 +77,14 @@ export interface LcuApi {
   replacePerkPage(id: number, page: LcuPerkPageInput): Promise<void>;
   setCurrentPerkPage(id: number): Promise<void>;
   patchMySelection(patch: LcuMySelectionPatch): Promise<void>;
+  /**
+   * The players of the game in progress as the game itself lists them (Live Client Data API, not
+   * the League client): null until the game has loaded, or when it cannot be read.
+   */
+  getLivePlayers(): Promise<LiveGamePlayer[] | null>;
 }
+
+export const LIVE_PLAYER_LIST_PATH = '/liveclientdata/playerlist';
 
 async function orNullOn404<T>(p: Promise<unknown>): Promise<T | null> {
   try {
@@ -90,7 +99,11 @@ async function orNullOn404<T>(p: Promise<unknown>): Promise<T | null> {
 const HISTORY_PAGE = 20;
 const HISTORY_PAGES = 5;
 
-export function createLcuApi(send: LcuTransport): LcuApi {
+/**
+ * `send` talks to the League client, `live` to the game's Live Client Data API (none: the live
+ * player list is never read).
+ */
+export function createLcuApi(send: LcuTransport, live?: LcuTransport): LcuApi {
   return {
     getChampSelectSession: () => orNullOn404(send('GET', CHAMP_SELECT_SESSION_PATH)),
     async getGameflowPhase() {
@@ -169,6 +182,14 @@ export function createLcuApi(send: LcuTransport): LcuApi {
     },
     async patchMySelection(patch) {
       await send('PATCH', `${CHAMP_SELECT_SESSION_PATH}/my-selection`, patch);
+    },
+    async getLivePlayers() {
+      if (!live) return null;
+      // Refused or 404 while the game loads: not up yet.
+      const list = await live('GET', LIVE_PLAYER_LIST_PATH).catch(() => null);
+      return Array.isArray(list)
+        ? list.filter((p): p is LiveGamePlayer => typeof p === 'object' && p !== null)
+        : null;
     },
   };
 }

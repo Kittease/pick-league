@@ -51,6 +51,7 @@ function fakeLcu(pages: LcuPerkPage[], ownedPageCount: number) {
     getRankedStats: async () => null,
     getMasteryOf: async () => null,
     getPlatformId: async () => null,
+    getLivePlayers: async () => null,
     getPerkPages: async () => pages,
     getPerkInventory: async () => ({ ownedPageCount }),
     async createPerkPage(page) {

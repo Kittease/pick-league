@@ -1,6 +1,7 @@
 /**
  * Connection to the real League client: HTTPS + WAMP WebSocket on 127.0.0.1 with Riot's
- * self-signed certificate, basic auth `riot:<token>`, and a reconnect loop.
+ * self-signed certificate, basic auth `riot:<token>`, and a reconnect loop. Also the game's own
+ * Live Client Data API (HTTPS on 127.0.0.1:2999, no credentials) while a game runs.
  */
 
 import { Agent, request as httpsRequest } from 'node:https';
@@ -25,6 +26,9 @@ const WAMP_SUBSCRIBE = 5;
 const WAMP_EVENT = 8;
 const RETRY_MS = 3_000;
 const REQUEST_TIMEOUT_MS = 10_000;
+/** The game's own HTTPS server (Live Client Data API), up while a game runs. */
+const LIVE_CLIENT_PORT = 2999;
+const LIVE_REQUEST_TIMEOUT_MS = 3_000;
 /** A WebSocket upgrade the client never answers would otherwise block the reconnect loop. */
 const HANDSHAKE_TIMEOUT_MS = 10_000;
 
@@ -40,19 +44,32 @@ function authHeader(token: string): string {
 const loopbackAgent = new Agent({ rejectUnauthorized: false, keepAlive: true });
 
 export function createHttpsTransport(creds: LcuCredentials): LcuTransport {
+  return loopbackTransport(creds.port, authHeader(creds.token), REQUEST_TIMEOUT_MS);
+}
+
+/** The game's Live Client Data API: its own port, no credentials (read only, game running). */
+export function createLiveTransport(): LcuTransport {
+  return loopbackTransport(LIVE_CLIENT_PORT, null, LIVE_REQUEST_TIMEOUT_MS);
+}
+
+function loopbackTransport(
+  port: number,
+  authorization: string | null,
+  timeoutMs: number,
+): LcuTransport {
   return (method, path, body) =>
     new Promise((resolve, reject) => {
       const payload = body === undefined ? undefined : JSON.stringify(body);
       const req = httpsRequest(
         {
           host: LCU_HOST,
-          port: creds.port,
+          port,
           path,
           method,
           agent: loopbackAgent,
-          timeout: REQUEST_TIMEOUT_MS,
+          timeout: timeoutMs,
           headers: {
-            Authorization: authHeader(creds.token),
+            ...(authorization ? { Authorization: authorization } : {}),
             Accept: 'application/json',
             ...(payload !== undefined
               ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }
@@ -115,7 +132,7 @@ export interface RealLcuDeps {
 
 const DEFAULT_DEPS: RealLcuDeps = {
   discover: discoverLcu,
-  createApi: (creds) => createLcuApi(createHttpsTransport(creds)),
+  createApi: (creds) => createLcuApi(createHttpsTransport(creds), createLiveTransport()),
   openSocket: (creds) => openLcuSocket(creds),
   retryMs: RETRY_MS,
 };

@@ -147,7 +147,14 @@ describe('lobbyPlayers', () => {
     };
     const hidden = lobbyPlayers(withHidden, FAKE_SUMMONER)?.filter((p) => p.hidden);
     expect(hidden).toEqual([
-      { team: 'enemy', championId: ENEMY_PICKS[0] ?? 0, hidden: true, puuid: null, me: false },
+      {
+        team: 'enemy',
+        championId: ENEMY_PICKS[0] ?? 0,
+        hidden: true,
+        bot: false,
+        puuid: null,
+        me: false,
+      },
     ]);
   });
 

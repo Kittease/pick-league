@@ -9,10 +9,12 @@ import type {
   LobbyRequest,
   LobbyResponse,
   PicksRequestInput,
+  StaticDataResponse,
 } from '@pick-league/shared';
 import { type AppState, parseApplyChoice } from '../core/app-state.ts';
 import {
   ALLY_PICKS,
+  CHAMPION_SLUGS,
   champSelectSession,
   clientQueue,
   clientRankedStats,
@@ -21,7 +23,10 @@ import {
   gameflowSession,
   LOCAL_CELL,
   LOCKED_CHAMPION,
+  livePlayerList,
   lobbySummoner,
+  swiftplayGameflowMissingPlayer,
+  swiftplayGameflowWithBots,
   swiftplaySession,
 } from '../core/fixtures.ts';
 import type {
@@ -160,6 +165,7 @@ function setup(
     getRankedStats: async () => null,
     getMasteryOf: async () => null,
     getPlatformId: async () => null,
+    getLivePlayers: async () => null,
     getPerkPages: async () => {
       calls.applies++;
       return [];
@@ -1330,6 +1336,85 @@ describe('controller: in-game lobby', () => {
 
     lcu.phase('EndOfGame');
     expect(state()).toMatchObject({ inGame: false, champSelect: null });
+  });
+
+  /** Static data with the fixtures' champions only (their Data Dragon ids and names). */
+  const fixtureStatic = async () =>
+    ({
+      ddragonVersion: '15.22.1',
+      champions: Object.entries(CHAMPION_SLUGS).map(([id, slug]) => ({
+        id: Number(id),
+        slug,
+        name: slug,
+      })),
+    }) as unknown as StaticDataResponse;
+
+  test("Swiftplay against bots: the board waits for the game's own player list", async () => {
+    let loaded = false;
+    const requests: LobbyRequest[] = [];
+    const { lcu, state, logs } = setup({
+      api: {
+        staticData: fixtureStatic,
+        lobby: async (req) => {
+          requests.push(req);
+          return Promise.reject(new Error('no lobby in tests'));
+        },
+      },
+      lcu: lobbyLcu([], {
+        // The client lists the user alone, and the other side of the user's last game.
+        getGameflowSession: async () => swiftplayGameflowWithBots(),
+        getLivePlayers: async () => (loaded ? livePlayerList(true) : null),
+      }),
+    });
+    lcu.phase('ChampSelect');
+    lcu.session(swiftplaySession());
+    await settle();
+    lcu.phase('GameStart');
+    lcu.session(null);
+    await settle();
+    // Loading screen: the client's teams do not add up, the game's own list is not up yet.
+    expect(state()).toMatchObject({ inGame: true, lobby: null });
+    expect(state().champSelect?.enemies.every((e) => e.championId === null)).toBe(true);
+
+    loaded = true;
+    lcu.phase('InProgress');
+    await settle();
+    const view = state().champSelect;
+    expect(view).toMatchObject({ lockedChampionId: LOCKED_CHAMPION, role: 'UTILITY' });
+    expect(view?.allies.map((a) => a.championId)).toEqual(ALLY_PICKS);
+    expect(view?.enemies.map((e) => e.championId)).toEqual(ENEMY_PICKS);
+    // The bots shown as bots: the enemy support is not the user (their last game's champion).
+    const lobby = state().lobby ?? {};
+    expect(Object.keys(lobby)).toHaveLength(10);
+    const support = view?.enemies[4]?.cellId ?? -1;
+    expect(lobby[support]).toEqual({ status: 'bot' });
+    expect(Object.values(lobby).filter((e) => e.status === 'bot')).toHaveLength(9);
+    expect(lobby[view?.me.cellId ?? -1]).toMatchObject({
+      info: { riotId: { gameName: 'Fake local' } },
+    });
+    // Only the user is looked up on the server.
+    expect(requests.at(-1)?.players).toEqual([{ championId: LOCKED_CHAMPION, team: 'ally' }]);
+    expect(logs.join('\n')).toContain("game's player list");
+  });
+
+  test("started during a Swiftplay game a player is missing from: the game's list tells", async () => {
+    const { lcu, state } = setup({
+      api: { staticData: fixtureStatic },
+      lcu: lobbyLcu([], {
+        getGameflowSession: async () => swiftplayGameflowMissingPlayer(),
+        getLivePlayers: async () => livePlayerList(),
+      }),
+    });
+    lcu.phase('InProgress');
+    lcu.session(null);
+    await settle();
+    expect(state()).toMatchObject({
+      inGame: true,
+      champSelect: { lockedChampionId: LOCKED_CHAMPION },
+      build: { status: 'ok', data: { championId: LOCKED_CHAMPION } },
+    });
+    expect(state().champSelect?.allies.map((a) => a.championId)).toEqual(ALLY_PICKS);
+    expect(Object.keys(state().lobby ?? {})).toHaveLength(10);
   });
 
   test('started at the end of a game: nobody is looked up', async () => {

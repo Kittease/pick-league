@@ -292,6 +292,8 @@ function Half({
           </span>
         ) : entry?.status === 'hidden' ? (
           <span className="text-[13px] text-muted-foreground">Hidden</span>
+        ) : entry?.status === 'bot' ? (
+          <span className="text-[13px] text-muted-foreground">Bot</span>
         ) : loading ? (
           <Bar className="my-[3px] h-2.5 w-24" />
         ) : null}

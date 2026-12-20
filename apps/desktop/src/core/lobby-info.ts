@@ -60,6 +60,8 @@ export type LobbyEntry =
   | { status: 'loading' }
   /** No Riot ID, no rank; `mastery` on the champion played (null: no puuid, never played). */
   | { status: 'hidden'; mastery: MasteryEntry | null }
+  /** A bot (Riot fills some Swiftplay games with them): nothing to read. */
+  | { status: 'bot' }
   /** `serverPending`: the season record may still come from the server. */
   | { status: 'done'; info: LobbyPlayerInfo; serverPending: boolean };
 
@@ -69,6 +71,8 @@ export interface LobbyPlayer {
   championId: number;
   /** The client gave no puuid: nothing is read or shown for this player. */
   hidden: boolean;
+  /** A bot (no puuid either): shown as one. */
+  bot: boolean;
   /** For the League client's own endpoints only; never leaves the main process. */
   puuid: string | null;
   /** The user. */
@@ -188,6 +192,7 @@ export function lobbyPlayers(
         team,
         championId: p.championId,
         hidden: puuid === null,
+        bot: p.bot === true,
         puuid,
         me: isMe(p, me),
       });

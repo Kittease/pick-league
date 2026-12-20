@@ -159,6 +159,26 @@ export interface LcuGameflowPlayer {
    */
   puuid?: string;
   summonerId?: number;
+  /** A bot (never sent by the client: set when the teams are rebuilt from the game's list). */
+  bot?: boolean;
+}
+
+/**
+ * One player of the game's Live Client Data API (`GET https://127.0.0.1:2999/liveclientdata/
+ * playerlist`, served by the game itself once it has loaded). Only the fields used.
+ */
+export interface LiveGamePlayer {
+  /** 'ORDER' (blue, the gameflow's `teamOne`) or 'CHAOS' (red). */
+  team?: string;
+  /** 'TOP' … 'UTILITY'; '' when the game does not say. */
+  position?: string;
+  /** Data Dragon id in a localization key: `game_character_displayname_LeeSin`. */
+  rawChampionName?: string;
+  /** The champion's name in the client's language. */
+  championName?: string;
+  riotIdGameName?: string;
+  riotIdTagLine?: string;
+  isBot?: boolean;
 }
 
 /** `GET /lol-gameflow/v1/session`, read to recover the teams when the app starts in game. */

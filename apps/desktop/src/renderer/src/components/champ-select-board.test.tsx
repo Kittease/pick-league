@@ -259,6 +259,16 @@ test('a hidden player is their champion and "Hidden", nothing else, at the same 
   expect(row('Support').className).toContain('h-12');
 });
 
+test('a bot is its champion and "Bot", nothing else', async () => {
+  board(true, { lobby: { 5: { status: 'bot' }, 6: done('Fake Six', 61) } });
+  await settle();
+  const bot = half('Support', 'enemy');
+  expect(bot.textContent?.replace('?', '')).toBe(`Bot#${e0}`);
+  expect(bot.querySelector('[title*="astery"]')).toBeNull();
+  expect(within(bot).queryByRole('meter')).toBeNull();
+  expect(within(bot).queryByRole('status')).toBeNull();
+});
+
 test("a private player's mastery shows on their champion, still without Riot ID or rank", async () => {
   const mastery = { level: 12, points: 140_000 };
   board(true, { lobby: { 5: { status: 'hidden', mastery }, 6: done('Fake Six', 61) } });
