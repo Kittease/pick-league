@@ -163,5 +163,8 @@ exposure through Caddy: [monitoring/README.md](../monitoring/README.md).
     storage size. Network traffic is not shown: node exporter runs in its own network namespace
     (it publishes no port and is not on the host's network), where it only sees its own
     interface.
+  - The number tiles show the value at the end of the selected time range (now, by default).
+    The charts over time need history: right after a first start they are nearly empty at the
+    default 7-day / 24-hour ranges, and "Last 1 hour" shows the first points.
 - **Metric names are an interface**: a renamed metric or label empties its panels without an
   error. Check the dashboards' queries against the tables above when either changes.

@@ -42,7 +42,10 @@ Grafana listens on `127.0.0.1:3001` of the server only (`GRAFANA_PORT`). Sign in
 `GRAFANA_ADMIN_PASSWORD`, whichever way you reach it. The dashboards are in the folder
 "PickLeague": Usage, Crawler, Host. They are files (`grafana/dashboards/*.json`), read-only in
 Grafana: change a file and Grafana reloads it within a minute (save a changed copy from the UI
-with "Save as" to experiment, then copy its JSON back into the file).
+with "Save as" to experiment, then copy its JSON back into the file). The number tiles show the
+value at the end of the selected time range (now, by default). The charts over time need history:
+right after a first start they are nearly empty at the default 7-day / 24-hour ranges, and
+"Last 1 hour" shows the first points.
 
 ### From anywhere: Tailscale
 
