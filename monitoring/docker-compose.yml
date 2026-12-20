@@ -89,7 +89,8 @@ services:
       - ./grafana/dashboards:/etc/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     ports:
-      # Loopback only: Docker-published ports bypass ufw. Reach it through an SSH tunnel.
+      # Loopback only: Docker-published ports bypass ufw. Reach it through Tailscale or an SSH
+      # tunnel (see README.md).
       - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
     networks:
       - default

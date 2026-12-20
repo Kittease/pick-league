@@ -131,8 +131,10 @@ exposure through Caddy: [monitoring/README.md](../monitoring/README.md).
   `GRAFANA_ADMIN_PASSWORD` (`openssl rand -base64 24`; without it the stack refuses to start),
   then `sudo docker compose -f monitoring/docker-compose.yml up -d`. Prometheus joins the
   product's network (`pick-league_default`) to scrape `api:9464` and `worker:9464` every 30 s.
-- **Reach**: Grafana is published on `127.0.0.1:3001` only; from a computer,
-  `ssh -L 3001:127.0.0.1:3001 <server>` then `http://localhost:3001` (user `admin`). Prometheus
+- **Reach**: Grafana is published on `127.0.0.1:3001` only. Tailscale Serve publishes it to the
+  tailnet only (`tailscale serve --bg --https=8443 3001`, steps in `monitoring/README.md`); the
+  fallback from one computer is `ssh -L 3001:127.0.0.1:3001 <server>` then
+  `http://localhost:3001` (user `admin` either way). Prometheus
   and node exporter publish nothing. Grafana makes no call home (no usage report, update check
   or news feed), has no sign-up and no anonymous access.
 - **Stop**: `sudo docker compose -f monitoring/docker-compose.yml down` (data kept); add `-v` to

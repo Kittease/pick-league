@@ -38,16 +38,68 @@ sudo docker compose -f monitoring/docker-compose.yml exec prometheus \
 
 ## Reach Grafana
 
-Grafana listens on `127.0.0.1:3001` of the server only (`GRAFANA_PORT`). From your computer:
+Grafana listens on `127.0.0.1:3001` of the server only (`GRAFANA_PORT`). Sign in as `admin` with
+`GRAFANA_ADMIN_PASSWORD`, whichever way you reach it. The dashboards are in the folder
+"PickLeague": Usage, Crawler, Host. They are files (`grafana/dashboards/*.json`), read-only in
+Grafana: change a file and Grafana reloads it within a minute (save a changed copy from the UI
+with "Save as" to experiment, then copy its JSON back into the file).
+
+### From anywhere: Tailscale
+
+Tailscale Serve publishes Grafana to your private Tailscale network (the tailnet) only: devices
+signed into the same tailnet reach it, nobody else does. It is Serve, not Funnel. Nothing changes
+in `docker-compose.yml`, no `ufw` rule is added and port 8443 stays closed on the public address.
+
+1. Install Tailscale's package for the distribution (<https://tailscale.com/download/linux>), with
+   the `tailscaled` service enabled at boot. Join the tailnet (it prints a login link to open
+   once):
+   ```sh
+   sudo tailscale up --accept-dns=false
+   ```
+   `--accept-dns=false`: the server only has to be reachable; its own DNS resolution (the
+   worker's calls to Riot) is left as it is.
+2. In the Tailscale admin console, enable MagicDNS and HTTPS certificates in the tailnet's DNS
+   settings.
+3. Publish Grafana on port 8443 of the tailnet:
+   ```sh
+   sudo tailscale serve --bg --https=8443 3001
+   ```
+   It answers at `https://<machine>.<tailnet>.ts.net:8443/`, with a Let's Encrypt certificate
+   Tailscale fetches itself (the first one took about 35 s). `--bg` keeps the setting across
+   restarts of `tailscaled` and reboots.
+4. Set `GRAFANA_ROOT_URL=https://<machine>.<tailnet>.ts.net:8443/` in `monitoring/.env`, then
+   apply it so that Grafana's links and redirects use that address:
+   ```sh
+   sudo docker compose -f monitoring/docker-compose.yml up -d
+   ```
+5. Check:
+   ```sh
+   tailscale serve status
+   ```
+   shows `https://<machine>.<tailnet>.ts.net:8443 (tailnet only)` → `proxy http://127.0.0.1:3001`.
+   While Grafana is not running the address answers 502: Tailscale works, the stack is down.
+6. On each device that should reach Grafana, install the Tailscale app and sign in with the same
+   account, then open `https://<machine>.<tailnet>.ts.net:8443/`.
+
+To turn it off: `sudo tailscale serve --https=8443 off`. `tailscaled` uses about 45 MB of memory
+on the server.
+
+Why 8443 and not 443: the product's Caddy publishes 443 on every address of the host, and
+Docker's port forwarding (a DNAT rule for every local address) takes 443 on the Tailscale address
+too. With `tailscale serve` on 443, `tailscaled` got no listener and the connection reached Caddy,
+which has no certificate for the `ts.net` name (a TLS error). On 8443 `tailscaled` listens on the
+Tailscale address (`ss -ltn` shows `100.x.y.z%tailscale0:8443`).
+
+### From one computer: an SSH tunnel
+
+The fallback, from your computer:
 
 ```sh
 ssh -L 3001:127.0.0.1:3001 <user>@<server>
 ```
 
-then open `http://localhost:3001` and sign in as `admin`. The dashboards are in the folder
-"PickLeague": Usage, Crawler, Host. They are files (`grafana/dashboards/*.json`), read-only in
-Grafana: change a file and Grafana reloads it within a minute (save a changed copy from the UI
-with "Save as" to experiment, then copy its JSON back into the file).
+then open `http://localhost:3001`. With `GRAFANA_ROOT_URL` set to the Tailscale address, Grafana's
+redirects point to that address.
 
 ## Stop, remove, upgrade
 
@@ -83,9 +135,10 @@ Both are Docker volumes on the host's disk, which the product's database shares.
 
 ## Optional: Grafana on the internet through Caddy
 
-Not set up: the default is the SSH tunnel. To open Grafana on its own HTTPS port, the trade-off is
-a login page on the internet (Grafana locks a user out for a few minutes after repeated failed
-logins, but the password is the only defence: keep it long and random). The steps:
+Not set up: Grafana is reached through Tailscale or the SSH tunnel, and neither opens it to the
+internet. To open Grafana on its own HTTPS port, the trade-off is a login page on the internet
+(Grafana locks a user out for a few minutes after repeated failed logins, but the password is the
+only defence: keep it long and random). The steps:
 
 1. In `monitoring/docker-compose.override.yml` (git-ignored), put Grafana on the product's network
    as well, and set `GRAFANA_ROOT_URL=https://<PUBLIC_HOST>:3443/` in `monitoring/.env`:
