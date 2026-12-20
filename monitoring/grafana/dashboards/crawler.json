@@ -118,8 +118,8 @@
           "editorMode": "code",
           "expr": "time() - max by (platform) (pickleague_worker_heartbeat_timestamp_seconds{platform=~\"$platform\"})",
           "legendFormat": "{{platform}}",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
@@ -200,8 +200,8 @@
           "editorMode": "code",
           "expr": "max by (platform) (pickleague_worker_auth_rejected{platform=~\"$platform\"})",
           "legendFormat": "{{platform}}",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
@@ -282,8 +282,8 @@
           "editorMode": "code",
           "expr": "max by (platform) (pickleague_worker_latest_patch_live{platform=~\"$platform\"})",
           "legendFormat": "{{platform}}",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
@@ -344,8 +344,8 @@
           "editorMode": "code",
           "expr": "max by (latest, previous) (pickleague_patch_info)",
           "legendFormat": "{{latest}} (previous {{previous}})",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
@@ -426,8 +426,8 @@
           "editorMode": "code",
           "expr": "max(pickleague_stats_refresh_running)",
           "legendFormat": "refresh",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
@@ -488,8 +488,8 @@
           "editorMode": "code",
           "expr": "max(pickleague_stats_refresh_last_duration_seconds)",
           "legendFormat": "duration",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
@@ -558,8 +558,8 @@
           "editorMode": "code",
           "expr": "time() - max(pickleague_stats_refresh_last_end_timestamp_seconds)",
           "legendFormat": "since",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
@@ -628,8 +628,8 @@
           "editorMode": "code",
           "expr": "time() - max(pickleague_draft_model_last_fit_timestamp_seconds)",
           "legendFormat": "since",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
@@ -710,8 +710,8 @@
           "editorMode": "code",
           "expr": "max by (job) (up)",
           "legendFormat": "{{job}}",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
@@ -777,8 +777,8 @@
           "editorMode": "code",
           "expr": "sum(increase(pickleague_db_gauges_failed_total[1h]))",
           "legendFormat": "failed",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]

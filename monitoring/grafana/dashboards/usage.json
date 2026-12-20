@@ -72,7 +72,7 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "textMode": "auto",
@@ -88,8 +88,8 @@
           "editorMode": "code",
           "expr": "sum(pickleague_visitors_today{client=\"desktop\"})",
           "legendFormat": "desktop",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
@@ -134,7 +134,7 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "textMode": "auto",
@@ -150,8 +150,8 @@
           "editorMode": "code",
           "expr": "sum(pickleague_visitors_today{client=\"web\"})",
           "legendFormat": "web",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
@@ -196,7 +196,7 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "textMode": "auto",
@@ -212,8 +212,8 @@
           "editorMode": "code",
           "expr": "sum(pickleague_riot_accounts_today)",
           "legendFormat": "accounts",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
@@ -258,7 +258,7 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "textMode": "auto",
@@ -274,8 +274,8 @@
           "editorMode": "code",
           "expr": "sum(pickleague_app_users)",
           "legendFormat": "registered",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
@@ -320,7 +320,7 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "textMode": "auto",
@@ -336,8 +336,8 @@
           "editorMode": "code",
           "expr": "sum(pickleague_app_users_active{window=\"7d\"})",
           "legendFormat": "active 7 d",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
@@ -418,8 +418,8 @@
           "editorMode": "code",
           "expr": "max(pickleague_usage_sets_capped)",
           "legendFormat": "capped",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]

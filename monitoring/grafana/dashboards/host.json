@@ -68,7 +68,7 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "textMode": "auto",
@@ -84,8 +84,8 @@
           "editorMode": "code",
           "expr": "node_memory_MemAvailable_bytes{job=\"node\"}",
           "legendFormat": "available",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
@@ -138,7 +138,7 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "textMode": "auto",
@@ -154,8 +154,8 @@
           "editorMode": "code",
           "expr": "node_filesystem_avail_bytes{job=\"node\", mountpoint=\"/\"}",
           "legendFormat": "free",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
@@ -208,7 +208,7 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "textMode": "auto",
@@ -224,8 +224,8 @@
           "editorMode": "code",
           "expr": "1 - avg(rate(node_cpu_seconds_total{job=\"node\", mode=\"idle\"}[$__rate_interval]))",
           "legendFormat": "busy",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
@@ -279,7 +279,7 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "textMode": "auto",
@@ -295,8 +295,8 @@
           "editorMode": "code",
           "expr": "node_load1{job=\"node\"} / scalar(count(node_cpu_seconds_total{job=\"node\", mode=\"idle\"}))",
           "legendFormat": "load per CPU",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
@@ -357,8 +357,8 @@
           "editorMode": "code",
           "expr": "time() - node_boot_time_seconds{job=\"node\"}",
           "legendFormat": "uptime",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
@@ -407,7 +407,7 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "textMode": "auto",
@@ -423,8 +423,8 @@
           "editorMode": "code",
           "expr": "prometheus_tsdb_storage_blocks_bytes{job=\"prometheus\"}",
           "legendFormat": "blocks",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "refId": "A"
         }
       ]
