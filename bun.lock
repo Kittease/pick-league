@@ -22,7 +22,7 @@
     },
     "apps/desktop": {
       "name": "@pick-league/desktop",
-      "version": "0.14.2",
+      "version": "0.14.3",
       "devDependencies": {
         "@fontsource-variable/figtree": "5.3.1",
         "@fontsource-variable/jetbrains-mono": "5.3.1",
