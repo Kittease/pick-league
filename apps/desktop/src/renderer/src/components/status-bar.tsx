@@ -51,9 +51,7 @@ export function StatusBar({ state }: { state: AppState }) {
           <span className="hidden text-muted-foreground lg:inline">League</span>
           <span className="truncate">
             {lcu.state === 'connected'
-              ? lcu.account
-                ? `${lcu.account}${lcu.level !== null ? ` (${lcu.level})` : ''}`
-                : 'connected'
+              ? (lcu.account ?? 'connected')
               : (lcu.message ?? 'searching…')}
           </span>
         </span>

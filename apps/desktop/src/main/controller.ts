@@ -288,7 +288,7 @@ export class Controller {
     this.api = this.connect(deps.settings.apiUrl);
     this.state = {
       settings: deps.settings,
-      lcu: { state: 'searching', account: null, level: null, message: null },
+      lcu: { state: 'searching', account: null, message: null },
       api: {
         state: 'checking',
         url: this.api.baseUrl,
@@ -544,7 +544,7 @@ export class Controller {
       this.platform = null;
       this.account = null;
       this.patch({
-        lcu: { state: 'searching', account: null, level: null, message: status.message },
+        lcu: { state: 'searching', account: null, message: status.message },
       });
       return;
     }
@@ -570,9 +570,7 @@ export class Controller {
     if (summoner.status === 'fulfilled' && summoner.value) {
       const s = summoner.value;
       const account = s.gameName ? `${s.gameName}#${s.tagLine ?? ''}` : (s.displayName ?? null);
-      const n = s.summonerLevel;
-      const level = typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : null;
-      this.patch({ lcu: { ...this.state.lcu, account, level } });
+      this.patch({ lcu: { ...this.state.lcu, account } });
       if (this.platform && s.gameName && s.tagLine) {
         this.account = { platform: this.platform, gameName: s.gameName, tagLine: s.tagLine };
         void this.rememberAccount(this.account);
