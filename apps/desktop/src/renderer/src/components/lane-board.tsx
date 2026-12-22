@@ -282,15 +282,20 @@ function Half({
         )}
       >
         {known ? (
-          <span className={cn('max-w-full truncate text-[13px]', me && 'font-semibold')}>
-            {known.info.riotId.gameName}
-            {known.info.riotId.tagLine && (
-              <span className="font-normal text-muted-foreground">
-                #{known.info.riotId.tagLine}
-              </span>
-            )}
+          // Only the Riot ID is cut when the column is narrow: the level stays whole after it.
+          <span className={cn('flex max-w-full text-[13px]', me && 'font-semibold')}>
+            <span className="truncate">
+              {known.info.riotId.gameName}
+              {known.info.riotId.tagLine && (
+                <span className="font-normal text-muted-foreground">
+                  #{known.info.riotId.tagLine}
+                </span>
+              )}
+            </span>
             {known.info.level !== null && (
-              <span className="font-normal text-muted-foreground"> ({known.info.level})</span>
+              <span className="shrink-0 font-normal whitespace-pre text-muted-foreground">
+                {` (${known.info.level})`}
+              </span>
             )}
           </span>
         ) : entry?.status === 'hidden' ? (

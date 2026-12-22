@@ -269,6 +269,8 @@ test("a player's account level follows their Riot ID, when the client gives it",
   board(true, { lobby: { 5: done('Fake Five', 61, false, 42), 6: done('Fake Six', 61) } });
   await settle();
   expect(half('Support', 'enemy').textContent).toContain('Fake Five#TEST (42)');
+  // A long Riot ID is cut before the level, which is outside the truncated text.
+  expect(page().getByText('(42)').closest('.truncate')).toBeNull();
   // No level given: the Riot ID alone.
   const six = page().getByText('Fake Six').textContent;
   expect(six).toBe('Fake Six#TEST');
