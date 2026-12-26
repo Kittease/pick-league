@@ -149,6 +149,7 @@ function setup(
     lobby: async () => Promise.reject(new Error('no lobby in tests')),
     gameEnded: async () => Promise.reject(new Error('no lobby in tests')),
     history: async () => Promise.reject(new Error('no history in tests')),
+    historyChampions: async () => Promise.reject(new Error('no history in tests')),
     historyRanks: async () => Promise.reject(new Error('no history in tests')),
     registerHistory: async () => Promise.reject(new Error('no history in tests')),
     ...options.api,
@@ -1456,6 +1457,7 @@ describe('controller: ranked history', () => {
           asked.push([player, query]);
           return { player, games: [], nextBefore: null, sync: DONE };
         },
+        historyChampions: async (player) => ({ player, games: [], masteries: null, sync: DONE }),
         historyRanks: async (player) => ({ player, queues: [], sync: DONE }),
       },
     });
@@ -1467,6 +1469,11 @@ describe('controller: ranked history', () => {
     });
     expect(asked).toEqual([[player, { queue: '440', before: 'EUW1_1', limit: 20 }]]);
     expect(await controller.rankedHistoryRanks(player)).toMatchObject({ ok: true });
+    expect(await controller.rankedHistoryChampions(player)).toMatchObject({ ok: true });
+    expect(await controller.rankedHistoryChampions({ platform: 'EUW1' })).toMatchObject({
+      ok: false,
+      code: 'BAD_REQUEST',
+    });
     for (const bad of [null, { ...player, platform: 'OC1' }, { ...player, gameName: '' }]) {
       expect(await controller.rankedHistory(bad, {})).toMatchObject({
         ok: false,

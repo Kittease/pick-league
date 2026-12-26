@@ -3,6 +3,7 @@ import type {
   BuildResponse,
   DraftEvaluationResponse,
   DraftRequestInput,
+  HistoryChampionsResponse,
   HistoryPlayer,
   HistoryQueryInput,
   HistoryRanksResponse,
@@ -61,6 +62,8 @@ export interface PickLeagueData {
   ): Promise<ApiResult<HistoryResponse>>;
   /** The rank cards (current rank and LP graph of both ranked queues) of the same player. */
   getRankedHistoryRanks?(player: HistoryPlayer): Promise<ApiResult<HistoryRanksResponse>>;
+  /** Every stored game of the same player from their side, for the champion stats. */
+  getRankedHistoryChampions?(player: HistoryPlayer): Promise<ApiResult<HistoryChampionsResponse>>;
   /**
    * The History view became visible: the host registers the account logged into the League
    * client (its own reading of it, never one the view passes), or reads its rank and games again.

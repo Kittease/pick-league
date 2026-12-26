@@ -11,6 +11,7 @@ import {
   type DraftEvaluationResponse,
   draftRequestSchema,
   EXPERIENCE_WINDOW_DAYS,
+  type HistoryChampionsResponse,
   type HistoryPlayer,
   type HistoryRanksResponse,
   type HistoryResponse,
@@ -486,6 +487,13 @@ export class Controller {
     if (!p.success || !q.success)
       return { ok: false, code: 'BAD_REQUEST', message: 'Invalid ranked history request' };
     return toResult(this.api.history(p.data, q.data));
+  }
+
+  async rankedHistoryChampions(player: unknown): Promise<ApiResult<HistoryChampionsResponse>> {
+    const p = historyPlayerSchema.safeParse(player);
+    if (!p.success)
+      return { ok: false, code: 'BAD_REQUEST', message: 'Invalid ranked history request' };
+    return toResult(this.api.historyChampions(p.data));
   }
 
   async rankedHistoryRanks(player: unknown): Promise<ApiResult<HistoryRanksResponse>> {

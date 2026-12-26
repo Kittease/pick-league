@@ -234,6 +234,9 @@ async function main(): Promise<void> {
     controller.rankedHistory(player, query),
   );
   ipcMain.handle(IPC.registerRankedHistory, () => controller.registerRankedHistory());
+  ipcMain.handle(IPC.rankedHistoryChampions, (_e, player: unknown) =>
+    controller.rankedHistoryChampions(player),
+  );
   ipcMain.handle(IPC.rankedHistoryRanks, (_e, player: unknown) =>
     controller.rankedHistoryRanks(player),
   );

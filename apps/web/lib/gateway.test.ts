@@ -88,6 +88,9 @@ describe('gatewayRoute', () => {
     expect(gatewayRoute('GET', ['history', 'EUW1', 'Fäke/Ñame', 'TÉST', 'ranks'], '')?.path).toBe(
       `/history/EUW1/${encodeURIComponent('Fäke/Ñame')}/${encodeURIComponent('TÉST')}/ranks`,
     );
+    expect(gatewayRoute('GET', ['history', 'EUW1', 'Fake Me', 'TEST', 'champions'], '')?.path).toBe(
+      '/history/EUW1/Fake%20Me/TEST/champions',
+    );
     expect(gatewayRoute('POST', ['history', 'EUW1', 'Fake Me', 'TEST'], '')).toBeNull();
     expect(gatewayRoute('GET', ['history', 'XX', 'Fake Me', 'TEST'], '')).toBeNull();
     expect(gatewayRoute('GET', ['history', 'EUW1', 'Fake Me'], '')).toBeNull();

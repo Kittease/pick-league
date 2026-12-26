@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
-import { historyRanksRoute, historyRoute, VISIT_ROUTE } from '@pick-league/shared';
+import {
+  historyChampionsRoute,
+  historyRanksRoute,
+  historyRoute,
+  VISIT_ROUTE,
+} from '@pick-league/shared';
 
 // The actions read through `lib/api.ts`, which needs Next's request scope: the test answers in its
 // place and records what would have been asked of the API.
@@ -17,7 +22,8 @@ mock.module('../lib/api.ts', () => ({
   },
 }));
 
-const { getRankedHistory, getRankedHistoryRanks, recordVisit } = await import('./actions.ts');
+const { getRankedHistory, getRankedHistoryChampions, getRankedHistoryRanks, recordVisit } =
+  await import('./actions.ts');
 
 const ME = { platform: 'EUW1', gameName: 'Fake Me', tagLine: 'TEST' } as const;
 
@@ -68,11 +74,22 @@ describe('ranked history actions', () => {
     ]);
   });
 
+  test('read the champion stats of the same route', async () => {
+    await getRankedHistoryChampions(ME);
+    expect(asked).toEqual([
+      {
+        path: historyChampionsRoute('EUW1', 'Fake Me', 'TEST'),
+        cache: { revalidate: 5, tags: ['api:history'] },
+      },
+    ]);
+  });
+
   test('an invalid player or query never reaches the API', async () => {
     const invalid = [
       getRankedHistoryRanks({ platform: 'EUW', gameName: 'Fake Me', tagLine: 'TEST' }),
       getRankedHistoryRanks({ platform: 'EUW1', gameName: '', tagLine: 'TEST' }),
       getRankedHistoryRanks(null),
+      getRankedHistoryChampions(null),
       getRankedHistory(ME, { queue: '450' }),
       getRankedHistory(ME, { before: '../../health' }),
       getRankedHistory(ME, { limit: 500 }),

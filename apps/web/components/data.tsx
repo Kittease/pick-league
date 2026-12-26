@@ -11,7 +11,9 @@ import { type ReactNode, useMemo, useRef } from 'react';
  * the ranked history reads included, never its registration.
  */
 export type DataActions = PickLeagueData &
-  Required<Pick<PickLeagueData, 'getRankedHistory' | 'getRankedHistoryRanks'>>;
+  Required<
+    Pick<PickLeagueData, 'getRankedHistory' | 'getRankedHistoryRanks' | 'getRankedHistoryChampions'>
+  >;
 
 /**
  * Gives the shared views their API calls: the Server Actions, behind a value that stays the same

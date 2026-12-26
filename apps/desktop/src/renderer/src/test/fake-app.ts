@@ -111,6 +111,7 @@ export function installFakeBridge(update: UpdateState): FakeBridge {
       getPatchNotesIndex: fail,
       getPatchNotes: fail,
       getRankedHistory: fail,
+      getRankedHistoryChampions: fail,
       getRankedHistoryRanks: fail,
       registerRankedHistory: async () => ({ ok: true, data: null }),
     },

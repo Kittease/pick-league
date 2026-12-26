@@ -6,6 +6,7 @@ import {
   GAME_ENDED_ROUTE,
   HISTORY_REGISTER_ROUTE,
   HISTORY_ROUTE,
+  historyChampionsRoute,
   historyPlayerSchema,
   historyRanksRoute,
   historyRoute,
@@ -62,19 +63,25 @@ function staticRoute(path: string): boolean {
 }
 
 /**
- * `GET /history/:platform/:gameName/:tagLine[/ranks]`: a Riot ID may hold spaces and any letter,
+ * `GET /history/:platform/:gameName/:tagLine[/ranks|/champions]`: a Riot ID may hold spaces and any letter,
  * so its parts are checked against the contract and encoded again for the API.
  */
 function historyPath(segments: readonly string[]): string | null {
-  const [root, platform, gameName, tagLine, ranks, ...rest] = segments;
+  const [root, platform, gameName, tagLine, part, ...rest] = segments;
   if (`/${root}` !== HISTORY_ROUTE || rest.length > 0) return null;
-  if (ranks !== undefined && ranks !== 'ranks') return null;
+  const route =
+    part === undefined
+      ? historyRoute
+      : part === 'ranks'
+        ? historyRanksRoute
+        : part === 'champions'
+          ? historyChampionsRoute
+          : null;
+  if (!route) return null;
   const player = historyPlayerSchema.safeParse({ platform, gameName, tagLine });
   if (!player.success) return null;
   const p = player.data;
-  return ranks === undefined
-    ? historyRoute(p.platform, p.gameName, p.tagLine)
-    : historyRanksRoute(p.platform, p.gameName, p.tagLine);
+  return route(p.platform, p.gameName, p.tagLine);
 }
 
 /**

@@ -11,6 +11,7 @@ import {
   getPatchNotes,
   getPatchNotesIndex,
   getRankedHistory,
+  getRankedHistoryChampions,
   getRankedHistoryRanks,
   getServerStatus,
   getTierList as getTierListAction,
@@ -56,6 +57,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             getPatchNotesIndex,
             getPatchNotes,
             getRankedHistory,
+            getRankedHistoryChampions,
             getRankedHistoryRanks,
           }}
           getServerStatus={getServerStatus}

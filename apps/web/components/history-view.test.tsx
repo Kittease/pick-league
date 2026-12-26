@@ -151,6 +151,7 @@ describe('PlayerHistory', () => {
         calls.history++;
         return { ok: true, data: HISTORY };
       },
+      getRankedHistoryChampions: async () => ({ ok: false, code: null, message: 'unused' }),
       getRankedHistoryRanks: async () => {
         const answer = answers[Math.min(calls.ranks, answers.length - 1)];
         calls.ranks++;

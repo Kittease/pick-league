@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
 import type {
+  HistoryChampionGame,
+  HistoryChampionsResponse,
   HistoryGame,
   HistoryParticipant,
   HistoryPlayer,
@@ -603,4 +605,111 @@ test("someone else's empty history and unknown Riot ID speak of the player", asy
   render(visitorView(data));
   await page().findByText('Ranked games appear here after the next game.');
   expect(document.body.textContent).not.toMatch(/\byour\b|\byou\b/i);
+});
+
+const championGame = (n: number, over: Partial<HistoryChampionGame>): HistoryChampionGame => ({
+  matchId: `EUW1_${n}`,
+  queueId: 420,
+  season: 2026,
+  startedAt: new Date(n * 3_600_000).toISOString(),
+  durationS: 1800,
+  championId: 11,
+  position: 'UTILITY',
+  win: true,
+  kills: 2,
+  deaths: 4,
+  assists: 10,
+  teamKills: 24,
+  goldEarned: 9000,
+  cs: 60,
+  visionScore: 60,
+  wardsPlaced: 20,
+  wardsKilled: 6,
+  controlWardsBought: 4,
+  lp: { delta: 20, run: `EUW1_${n}`, games: 1 },
+  ...over,
+});
+
+test('the Champions tab: one row per champion, filtered by queue, lane and season, sortable', async () => {
+  const { data, asked } = fakeData({
+    '420:': { player: PLAYER, games: [game(1)], nextBefore: null, sync: DONE },
+    '440:': { player: PLAYER, games: [], nextBefore: null, sync: DONE },
+  });
+  let reads = 0;
+  const champions: HistoryChampionsResponse = {
+    player: PLAYER,
+    games: [
+      championGame(1, { championId: 13, season: 2025 }),
+      championGame(2, {}),
+      championGame(3, { win: false, lp: { delta: -5, run: 'EUW1_3', games: 1 } }),
+      championGame(4, { championId: 12, position: 'TOP', lp: null }),
+      championGame(5, { championId: 14, queueId: 440 }),
+    ],
+    masteries: [{ championId: 11, level: 23, points: 312_000 }],
+    sync: DONE,
+  };
+  data.getRankedHistoryChampions = async () => {
+    reads++;
+    return { ok: true, data: champions };
+  };
+  renderPage(data);
+  await page().findByRole('list', { name: 'Games' });
+  expect(reads).toBe(0);
+
+  const user = userEvent.setup();
+  await user.click(page().getByRole('tab', { name: 'Champions' }));
+  const table = await page().findByRole('table', { name: 'Champion stats' });
+  const names = () =>
+    within(table)
+      .getAllByRole('rowheader')
+      .map((h) => /Champion \d\d/.exec(h.textContent ?? '')?.[0]);
+  // The newest season, solo queue; 1 win in 1 before 1 in 2.
+  expect(names()).toEqual(['Champion 12', 'Champion 11']);
+  const row = within(table).getAllByRole('row')[2] as HTMLElement;
+  for (const text of [
+    '2 games · Support',
+    'Lv 23',
+    '312k',
+    '50%',
+    '1W 1L',
+    '+15 LP',
+    'every game',
+    '3.00',
+    '50% KP',
+    '2.0 / 4.0 / 10.0',
+    '2.0 CS/m',
+    '300 g/m',
+    '60.0',
+    '20.0',
+    '6.0',
+    '4.0',
+  ]) {
+    expect(row.textContent).toContain(text);
+  }
+
+  await user.click(within(table).getByRole('button', { name: 'Games' }));
+  expect(names()).toEqual(['Champion 11', 'Champion 12']);
+  expect(
+    within(table)
+      .getByRole('columnheader', { name: /Champion/ })
+      .getAttribute('aria-sort'),
+  ).toBe('descending');
+
+  await user.click(page().getByRole('radio', { name: 'Top' }));
+  expect(names()).toEqual(['Champion 12']);
+  await user.click(page().getByRole('radio', { name: 'All lanes' }));
+  await user.click(page().getByRole('radio', { name: 'Ranked Flex' }));
+  expect(names()).toEqual(['Champion 14']);
+  // The filters ask nothing; the games of the other tab follow the same queue.
+  expect(reads).toBe(1);
+  await waitFor(() => expect(asked.at(-1)).toEqual({ queue: '440' }));
+});
+
+test('a host without champion stats has no Champions tab', async () => {
+  const { data } = fakeData({
+    '420:': { player: PLAYER, games: [game(1)], nextBefore: null, sync: DONE },
+  });
+  renderPage(data);
+  await page().findByRole('list', { name: 'Games' });
+  expect(page().queryByRole('tab', { name: 'Champions' })).toBeNull();
 });

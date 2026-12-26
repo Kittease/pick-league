@@ -2,10 +2,12 @@ import 'server-only';
 import {
   API_ROUTES,
   type HealthResponse,
+  type HistoryChampionsResponse,
   type HistoryPlayer,
   type HistoryQuery,
   type HistoryRanksResponse,
   type HistoryResponse,
+  historyChampionsRoute,
   historyRanksRoute,
   historyRoute,
   PATCH_CHANGES_INDEX_ROUTE,
@@ -92,6 +94,15 @@ export function getRankedHistory(
   const params = new URLSearchParams({ queue, limit: String(limit) });
   if (before) params.set('before', before);
   return apiGet(`${historyRoute(player.platform, player.gameName, player.tagLine)}?${params}`, {
+    revalidate: REVALIDATE.history,
+    tags: [TAGS.history],
+  });
+}
+
+export function getRankedHistoryChampions(
+  player: HistoryPlayer,
+): Promise<ApiResult<HistoryChampionsResponse>> {
+  return apiGet(historyChampionsRoute(player.platform, player.gameName, player.tagLine), {
     revalidate: REVALIDATE.history,
     tags: [TAGS.history],
   });

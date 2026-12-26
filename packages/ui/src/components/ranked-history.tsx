@@ -14,8 +14,10 @@ import {
   type HistorySync,
   type SoloTier,
 } from '@pick-league/shared';
+import { ChampionStatsView } from '@pick-league/ui/components/champion-stats';
 import { usePickLeagueData } from '@pick-league/ui/components/data-provider';
 import { GameIcon } from '@pick-league/ui/components/game-icon';
+import { Fetching } from '@pick-league/ui/components/history-fetching';
 import { Notice } from '@pick-league/ui/components/notice';
 import {
   SegmentedControl,
@@ -28,6 +30,7 @@ import {
   CollapsibleTrigger,
 } from '@pick-league/ui/components/ui/collapsible';
 import { Skeleton } from '@pick-league/ui/components/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@pick-league/ui/components/ui/tabs';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@pick-league/ui/components/ui/tooltip';
 import { useApiCall } from '@pick-league/ui/hooks/use-api-call';
 import type { PickLeagueData } from '@pick-league/ui/lib/data';
@@ -63,7 +66,8 @@ import { type PointerEvent, useCallback, useEffect, useId, useRef, useState } fr
 
 /*
  * The ranked history of a player who uses the desktop app: rank cards with an LP graph for both
- * ranked queues on the left, their ranked games on the right, with Riot's tier emblems.
+ * ranked queues on the left; on the right, in tabs, their ranked games and their stats on each
+ * champion (`champion-stats.tsx`). With Riot's tier emblems.
  */
 
 /** The tier's emblem; unranked shows a muted dash in the same space. Decorative: the rank is written next to it. */
@@ -286,6 +290,10 @@ export function RankedHistoryPage({
 }) {
   const api = usePickLeagueData();
   const [queue, setQueue] = useState<HistoryQueue>('420');
+  const [tab, setTab] = useState<'games' | 'champions'>('games');
+  // Asked on its first visit, then kept: its filters survive the games.
+  const [championsVisited, setChampionsVisited] = useState(false);
+  if (tab === 'champions' && !championsVisited) setChampionsVisited(true);
   const { registration, sync, setSync, refresh } = useHistorySync(
     api,
     player,
@@ -308,6 +316,8 @@ export function RankedHistoryPage({
   // Both counters only grow: their sum changes whenever either asks the reads again.
   const reads = refresh + pending.refresh;
   const readsKey = `${dataKey}|${reads}`;
+  // An older host has no champion stats to give.
+  const hasChampions = api.getRankedHistoryChampions !== undefined;
   const fetching = registration === 'asking' || registration === 'pending' || isActive(sync);
   return (
     // The page is a container: from 880 px the rank cards are a sticky column beside the games,
@@ -331,9 +341,24 @@ export function RankedHistoryPage({
           onSync={setSync}
           own={own}
         />
-        <section aria-label="Match History" className="flex min-w-0 flex-1 flex-col gap-2">
+        <Tabs
+          value={tab}
+          onValueChange={(next) => {
+            if (next === 'games' || next === 'champions') setTab(next);
+          }}
+          className="min-w-0 flex-1 gap-2"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold tracking-widest uppercase">Match History</h2>
+            <TabsList variant="line" aria-label="Ranked history" className="-ml-1 p-0">
+              <TabsTrigger value="games" className="px-2.5">
+                Match History
+              </TabsTrigger>
+              {hasChampions && (
+                <TabsTrigger value="champions" className="px-2.5">
+                  Champions
+                </TabsTrigger>
+              )}
+            </TabsList>
             <SegmentedControl<HistoryQueue>
               aria-label="Queue"
               value={queue}
@@ -348,21 +373,39 @@ export function RankedHistoryPage({
               ))}
             </SegmentedControl>
           </div>
-          <GameList
-            api={api}
-            player={player}
-            queue={queue}
-            lookup={lookup}
-            dataKey={dataKey}
-            refresh={reads}
-            pending={pending.game}
-            registration={registration}
-            fetching={fetching}
-            onSync={setSync}
-            pollMs={pollMs}
-            own={own}
-          />
-        </section>
+          {/* Kept mounted: the pages of games loaded survive the other tab. */}
+          <TabsContent value="games" keepMounted className="min-w-0">
+            <GameList
+              api={api}
+              player={player}
+              queue={queue}
+              lookup={lookup}
+              dataKey={dataKey}
+              refresh={reads}
+              pending={pending.game}
+              registration={registration}
+              fetching={fetching}
+              onSync={setSync}
+              pollMs={pollMs}
+              own={own}
+            />
+          </TabsContent>
+          {hasChampions && (
+            <TabsContent value="champions" keepMounted={championsVisited} className="min-w-0">
+              <ChampionStatsView
+                api={api}
+                player={player}
+                queue={queue}
+                lookup={lookup}
+                dataKey={readsKey}
+                fetching={fetching}
+                unregistered={unregisteredText(registration, own)}
+                onSync={setSync}
+                own={own}
+              />
+            </TabsContent>
+          )}
+        </Tabs>
       </div>
     </div>
   );
@@ -399,18 +442,6 @@ function Refreshing() {
       <LoaderCircleIcon aria-hidden="true" className="size-3 motion-safe:animate-spin" />
       Refreshing…
     </span>
-  );
-}
-
-/** A sync whose games are not in yet: an indeterminate bar with what is being fetched. */
-function Fetching({ label }: { label: string }) {
-  return (
-    <Progress value={null} className="flex flex-col gap-2 border border-border bg-card p-6">
-      <ProgressLabel className="text-center text-sm text-muted-foreground">{label}</ProgressLabel>
-      <ProgressTrack className="h-1 w-full overflow-hidden bg-secondary">
-        <ProgressIndicator className="h-full w-1/3 bg-primary motion-safe:animate-pulse" />
-      </ProgressTrack>
-    </Progress>
   );
 }
 

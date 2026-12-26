@@ -7,6 +7,7 @@ import {
   type DraftEvaluationResponse,
   draftRequestSchema,
   type HealthResponse,
+  type HistoryChampionsResponse,
   type HistoryRanksResponse,
   type HistoryResponse,
   historyPlayerSchema,
@@ -131,6 +132,13 @@ export async function getRankedHistoryRanks(
 ): Promise<ApiResult<HistoryRanksResponse>> {
   const who = parse(historyPlayerSchema, player);
   return who.ok ? queries.getRankedHistoryRanks(who.data) : who.result;
+}
+
+export async function getRankedHistoryChampions(
+  player: unknown,
+): Promise<ApiResult<HistoryChampionsResponse>> {
+  const who = parse(historyPlayerSchema, player);
+  return who.ok ? queries.getRankedHistoryChampions(who.data) : who.result;
 }
 
 /**

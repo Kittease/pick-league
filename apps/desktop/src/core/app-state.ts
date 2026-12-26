@@ -210,6 +210,7 @@ export const IPC = {
   patchNotesIndex: 'pickleague:patch-notes-index',
   patchNotes: 'pickleague:patch-notes',
   rankedHistory: 'pickleague:ranked-history',
+  rankedHistoryChampions: 'pickleague:ranked-history-champions',
   rankedHistoryRanks: 'pickleague:ranked-history-ranks',
   registerRankedHistory: 'pickleague:register-ranked-history',
 } as const;
