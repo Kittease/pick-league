@@ -40,7 +40,7 @@ import {
   kdaRatio,
   kdaTone,
   killParticipation,
-  lpGrid,
+  lpBands,
   lpLine,
   type PendingGame,
   type PendingGamePlayer,
@@ -50,6 +50,7 @@ import {
   rankText,
   samePlayer,
   seriesChange,
+  TIER_COLOR,
   thousands,
   winRateText,
 } from '@pick-league/ui/lib/ranked-history';
@@ -58,7 +59,7 @@ import { cn } from '@pick-league/ui/lib/utils';
 import { Meter, MeterIndicator, MeterTrack } from '@ui-sdk/react/meter';
 import { Progress, ProgressIndicator, ProgressLabel, ProgressTrack } from '@ui-sdk/react/progress';
 import { ChevronDownIcon, LoaderCircleIcon } from 'lucide-react';
-import { type PointerEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { type PointerEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 
 /*
  * The ranked history of a player who uses the desktop app: rank cards with an LP graph for both
@@ -549,15 +550,19 @@ function RankCard({
   );
 }
 
-const CHART = { width: 264, height: 132, left: 30, right: 8, top: 8, bottom: 18 } as const;
+const CHART = { width: 264, height: 168, left: 36, right: 10, bottom: 16 } as const;
+const LINE_WIDTH = 2;
+/** A thinner band (the end of a tier at the edge of a wide range) has no room for its label. */
+const BAND_LABEL_MIN_HEIGHT = 10;
 
 function pointLabel(p: HistorySeriesPoint): string {
   return rankText({ tier: p.tier, division: p.division, lp: p.lp });
 }
 
 /**
- * The rank after each game on one LP scale, a line at each division. Hover shows the point under
- * the pointer; every point is also in the table below it.
+ * The rank after each game on one LP scale, over a band per division in the colour of its tier;
+ * the line takes the colour of the tier it is in. The dot marks where the player stands now, or
+ * the point under the pointer.
  */
 export function LpChart({
   queueName,
@@ -567,16 +572,17 @@ export function LpChart({
   series: readonly HistorySeriesPoint[];
 }) {
   const [hover, setHover] = useState<number | null>(null);
-  const grid = lpGrid(series);
+  const gradient = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const { min, max, bands } = lpBands(series);
   const plotW = CHART.width - CHART.left - CHART.right;
-  const plotH = CHART.height - CHART.top - CHART.bottom;
+  const plotH = CHART.height - CHART.bottom;
   const x = (i: number) => CHART.left + (series.length > 1 ? (i / (series.length - 1)) * plotW : 0);
-  const y = (v: number) => CHART.top + (1 - (v - grid.min) / (grid.max - grid.min)) * plotH;
+  const y = (v: number) => (1 - (v - min) / (max - min)) * plotH;
   const path = series.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(i)},${y(p.ladderLp)}`).join(' ');
-  const area = `${path} L${x(series.length - 1)},${y(grid.min)} L${x(0)},${y(grid.min)} Z`;
   const first = series[0] as HistorySeriesPoint;
   const last = series.at(-1) as HistorySeriesPoint;
   const shown = hover === null ? null : (series[hover] ?? null);
+  const dot = shown ?? last;
 
   const onMove = (e: PointerEvent<SVGSVGElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -588,113 +594,114 @@ export function LpChart({
 
   return (
     // The graph keeps the size it has in the column when the cards sit above the games, full width.
-    <div className="flex w-full max-w-80 flex-col gap-1">
-      <div className="relative">
-        <svg
-          role="img"
-          aria-label={`${queueName} LP: ${pointLabel(first)} to ${pointLabel(last)}`}
-          viewBox={`0 0 ${CHART.width} ${CHART.height}`}
-          className="w-full touch-none"
-          onPointerMove={onMove}
-          onPointerLeave={() => setHover(null)}
-        >
-          {grid.lines.map((l) => (
-            <g key={l.ladderLp}>
-              <line
-                x1={CHART.left}
-                x2={CHART.width - CHART.right}
-                y1={y(l.ladderLp)}
-                y2={y(l.ladderLp)}
-                className={l.tier ? 'stroke-muted-foreground/50' : 'stroke-border'}
-                strokeWidth={1}
-              />
-              <text
-                x={CHART.left - 4}
-                y={y(l.ladderLp)}
-                textAnchor="end"
-                dominantBaseline="middle"
-                className="fill-muted-foreground text-[9px]"
-              >
-                {l.label}
-              </text>
-            </g>
-          ))}
-          <path d={area} className="fill-primary/10" />
-          <path
-            d={path}
-            fill="none"
-            className="stroke-primary"
-            strokeWidth={2}
-            strokeLinejoin="round"
-            strokeLinecap="round"
-          />
-          {shown && hover !== null && (
-            <line
-              x1={x(hover)}
-              x2={x(hover)}
-              y1={CHART.top}
-              y2={CHART.top + plotH}
-              className="stroke-muted-foreground"
-              strokeWidth={1}
+    <div className="relative w-full max-w-80">
+      <svg
+        role="img"
+        aria-label={`${queueName} LP: ${pointLabel(first)} to ${pointLabel(last)}`}
+        viewBox={`0 0 ${CHART.width} ${CHART.height}`}
+        className="w-full touch-none"
+        onPointerMove={onMove}
+        onPointerLeave={() => setHover(null)}
+      >
+        <defs>
+          {/* Hard stops at the band edges, half a line lower: 0 LP in a division is in it. */}
+          <linearGradient
+            id={gradient}
+            gradientUnits="userSpaceOnUse"
+            x1={0}
+            x2={0}
+            y1={plotH + LINE_WIDTH / 2}
+            y2={LINE_WIDTH / 2}
+          >
+            {bands.flatMap((b) =>
+              [b.from, b.to].map((v) => (
+                <stop
+                  key={`${b.from}-${v}`}
+                  offset={(v - min) / (max - min)}
+                  style={{ stopColor: TIER_COLOR[b.tier] }}
+                />
+              )),
+            )}
+          </linearGradient>
+        </defs>
+        {bands.map((b) => (
+          <g key={b.from} style={{ color: TIER_COLOR[b.tier] }}>
+            <rect
+              x={0}
+              y={y(b.to)}
+              width={CHART.width}
+              height={y(b.from) - y(b.to)}
+              className="fill-current/15"
             />
-          )}
-          <circle
-            cx={x(hover ?? series.length - 1)}
-            cy={y((shown ?? last).ladderLp)}
-            r={4}
-            className="fill-primary stroke-card"
-            strokeWidth={2}
-          />
-          <text
-            x={CHART.width - CHART.right}
-            y={CHART.height - 4}
-            textAnchor="end"
-            className="fill-muted-foreground text-[9px]"
-          >
-            Last game
-          </text>
-        </svg>
+            {b.to < max && (
+              <line
+                x1={0}
+                x2={CHART.width}
+                y1={y(b.to)}
+                y2={y(b.to)}
+                className="stroke-current/50"
+                strokeWidth={1}
+                strokeDasharray="4 3"
+              />
+            )}
+            {y(b.from) - y(b.to) >= BAND_LABEL_MIN_HEIGHT && (
+              <text
+                x={6}
+                y={(y(b.from) + y(b.to)) / 2}
+                dominantBaseline="central"
+                className="fill-current text-[9px] font-medium"
+              >
+                {b.label}
+              </text>
+            )}
+          </g>
+        ))}
         {shown && hover !== null && (
-          <div
-            className="pointer-events-none absolute top-0 flex -translate-x-1/2 flex-col bg-popover px-2 py-1 text-[11px] whitespace-nowrap text-popover-foreground shadow-md ring-1 ring-foreground/10"
-            style={{ left: `${(x(hover) / CHART.width) * 100}%` }}
-          >
-            <strong className="tabular-nums">{pointLabel(shown)}</strong>
-            <span className="text-muted-foreground">
-              {shown.matchId ? 'after a game' : 'LP adjustment'} · {timeAgo(shown.at)}
-            </span>
-          </div>
+          <line
+            x1={x(hover)}
+            x2={x(hover)}
+            y1={0}
+            y2={plotH}
+            className="stroke-muted-foreground"
+            strokeWidth={1}
+          />
         )}
-      </div>
-      <Collapsible>
-        <CollapsibleTrigger className="group flex items-center gap-1 text-[11px] text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground">
-          Show as a table
-          <ChevronDownIcon aria-hidden="true" className="size-3 group-data-open:rotate-180" />
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <table className="mt-1 w-full text-[11px]">
-            <caption className="sr-only">{queueName} LP, oldest first</caption>
-            <thead className="text-muted-foreground">
-              <tr>
-                <th className="text-left font-normal">When</th>
-                <th className="text-left font-normal">Rank</th>
-                <th className="text-right font-normal">After</th>
-              </tr>
-            </thead>
-            <tbody>
-              {series.map((p) => (
-                <tr key={`${p.at}-${p.matchId ?? 'adjustment'}`}>
-                  <td>{timeAgo(p.at)}</td>
-                  <td className="tabular-nums">{pointLabel(p)}</td>
-                  <td className="text-right text-muted-foreground">
-                    {p.matchId ? 'game' : 'adjustment'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </CollapsibleContent>
-      </Collapsible>
+        <path
+          d={path}
+          fill="none"
+          stroke={`url(#${gradient})`}
+          strokeWidth={LINE_WIDTH}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+        <circle
+          cx={x(hover ?? series.length - 1)}
+          cy={y(dot.ladderLp)}
+          r={4}
+          className="stroke-card"
+          style={{ fill: TIER_COLOR[dot.tier] }}
+          strokeWidth={2}
+        />
+        <text
+          x={CHART.width}
+          y={CHART.height - 4}
+          textAnchor="end"
+          className="fill-muted-foreground text-[9px]"
+        >
+          Last game
+        </text>
+      </svg>
+      {shown && hover !== null && (
+        <div
+          className="pointer-events-none absolute top-0 flex -translate-x-1/2 flex-col bg-popover px-2 py-1 text-[11px] whitespace-nowrap text-popover-foreground shadow-md ring-1 ring-foreground/10"
+          style={{ left: `${(x(hover) / CHART.width) * 100}%` }}
+        >
+          <strong className="tabular-nums">{pointLabel(shown)}</strong>
+          <span className="text-muted-foreground">
+            {shown.matchId ? 'after a game' : 'LP adjustment'} · {timeAgo(shown.at)}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
@@ -1032,20 +1039,6 @@ const TEAMS = [
 ] as const;
 
 const KDA_TONE = { great: 'text-gold', good: 'text-up', plain: 'text-muted-foreground' } as const;
-
-/** Tier colours of the pills that show a player's rank at the game. */
-const TIER_PILL: Record<SoloTier, string> = {
-  IRON: 'border-[#8a8079]/60 text-[#a99f97]',
-  BRONZE: 'border-[#a8704f]/60 text-[#c98d69]',
-  SILVER: 'border-[#93a3ad]/60 text-[#b4c2ca]',
-  GOLD: 'border-gold/60 text-gold',
-  PLATINUM: 'border-[#4fb3a9]/60 text-[#64c8be]',
-  EMERALD: 'border-[#3fb370]/60 text-[#52c785]',
-  DIAMOND: 'border-[#6f8ef0]/60 text-[#8ea7f5]',
-  MASTER: 'border-[#b06fe0]/60 text-[#c38ced]',
-  GRANDMASTER: 'border-[#e0595f]/60 text-[#ec7a7f]',
-  CHALLENGER: 'border-[#7fd3f0]/60 text-[#9fe0f5]',
-};
 
 function LpLine({ game }: { game: HistoryGame }) {
   const line = lpLine(game.lp);
@@ -1534,7 +1527,12 @@ function RankAtGame({ rank }: { rank: HistoryParticipant['rankAtGame'] }) {
   return (
     <span className="flex items-center gap-1 text-[10px] leading-3.5 whitespace-nowrap text-muted-foreground tabular-nums">
       {pill && tier && (
-        <span className={cn('border px-1 font-semibold', TIER_PILL[tier])}>{pill}</span>
+        <span
+          className="border border-current/50 px-1 font-semibold"
+          style={{ color: TIER_COLOR[tier] }}
+        >
+          {pill}
+        </span>
       )}
       {pill && rest ? ' · ' : null}
       {rest}

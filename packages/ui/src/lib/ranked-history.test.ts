@@ -6,7 +6,7 @@ import {
   kdaRatio,
   kdaTone,
   killParticipation,
-  lpGrid,
+  lpBands,
   lpLine,
   rankAtGameParts,
   rankAtGameText,
@@ -109,27 +109,58 @@ describe('LP graph', () => {
     expect(rankAtLadderLp(2850)).toEqual({ tier: 'MASTER', division: null, lp: 50 });
   });
 
-  test('lines at each division of the domain, labelled', () => {
-    const grid = lpGrid([{ ladderLp: 1340 }, { ladderLp: 1461 }, { ladderLp: 1620 }]);
-    expect(grid.min).toBe(1300);
-    expect(grid.max).toBe(1700);
-    expect(grid.lines.map((l) => l.label)).toEqual(['G3', 'G2', 'G1', 'P4', 'P3']);
-    expect(grid.lines.filter((l) => l.tier).map((l) => l.label)).toEqual(['P4']);
+  test('LP graph bands: one per division, from the one below the lowest to the one above the highest', () => {
+    const { min, max, bands } = lpBands([
+      { ladderLp: 1440, tier: 'GOLD' },
+      { ladderLp: 1582, tier: 'GOLD' },
+    ]);
+    expect([min, max]).toEqual([1300, 1700]);
+    expect(bands).toEqual([
+      { from: 1300, to: 1400, tier: 'GOLD', label: 'G3' },
+      { from: 1400, to: 1500, tier: 'GOLD', label: 'G2' },
+      { from: 1500, to: 1600, tier: 'GOLD', label: 'G1' },
+      { from: 1600, to: 1700, tier: 'PLATINUM', label: 'P4' },
+    ]);
   });
 
-  test('a wide domain keeps the tier lines only; above Master every 100 LP', () => {
-    expect(lpGrid([{ ladderLp: 300 }, { ladderLp: 2000 }]).lines.map((l) => l.label)).toEqual([
-      'B4',
-      'S4',
-      'G4',
+  test('0 LP in a division still shows that division; nothing below Iron 4', () => {
+    expect(lpBands([{ ladderLp: 1600, tier: 'PLATINUM' }]).bands.map((b) => b.label)).toEqual([
+      'G1',
       'P4',
-      'E4',
+      'P3',
     ]);
-    expect(lpGrid([{ ladderLp: 2750 }, { ladderLp: 2920 }]).lines.map((l) => l.label)).toEqual([
-      'D1',
-      'M',
-      'M+100',
-      'M+200',
+    expect(lpBands([{ ladderLp: 20, tier: 'IRON' }]).bands.map((b) => b.label)).toEqual([
+      'I4',
+      'I3',
+    ]);
+  });
+
+  test('a wide range has one band per tier, cut at its ends', () => {
+    const { bands } = lpBands([
+      { ladderLp: 410, tier: 'BRONZE' },
+      { ladderLp: 1720, tier: 'PLATINUM' },
+    ]);
+    expect(bands.map((b) => [b.label, b.from, b.to])).toEqual([
+      ['I', 300, 400],
+      ['B', 400, 800],
+      ['S', 800, 1200],
+      ['G', 1200, 1600],
+      ['P', 1600, 1900],
+    ]);
+  });
+
+  test('above Diamond: every 100 LP, in the last apex tier of the player', () => {
+    const { bands } = lpBands([
+      { ladderLp: 2790, tier: 'DIAMOND' },
+      { ladderLp: 2850, tier: 'MASTER' },
+      { ladderLp: 2920, tier: 'GRANDMASTER' },
+    ]);
+    expect(bands.map((b) => [b.label, b.tier])).toEqual([
+      ['D2', 'DIAMOND'],
+      ['D1', 'DIAMOND'],
+      ['GM', 'GRANDMASTER'],
+      ['100 LP', 'GRANDMASTER'],
+      ['200 LP', 'GRANDMASTER'],
     ]);
   });
 

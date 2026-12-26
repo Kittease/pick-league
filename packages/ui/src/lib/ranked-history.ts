@@ -228,38 +228,62 @@ export function rankAtLadderLp(ladderLp: number): {
   return { tier, division: 4 - Math.floor((v % 400) / 100), lp: v % 100 };
 }
 
-export interface LpGridLine {
-  ladderLp: number;
+/** Tier colours on the dark theme: the rank pills' text, the LP graph's line and bands. */
+export const TIER_COLOR: Record<SoloTier, string> = {
+  IRON: '#a99f97',
+  BRONZE: '#c98d69',
+  SILVER: '#b4c2ca',
+  GOLD: 'var(--gold)',
+  PLATINUM: '#64c8be',
+  EMERALD: '#52c785',
+  DIAMOND: '#8ea7f5',
+  MASTER: '#c38ced',
+  GRANDMASTER: '#ec7a7f',
+  CHALLENGER: '#9fe0f5',
+};
+
+export interface LpBand {
+  /** Ladder LP where the band starts and ends. */
+  from: number;
+  to: number;
+  tier: SoloTier;
+  /** `G1`; `G` when bands are whole tiers; `M`, then `100 LP`, above Diamond. */
   label: string;
-  /** The start of a tier (drawn a little stronger). */
-  tier: boolean;
 }
 
+/** Above this many LP the bands of an LP graph are whole tiers: divisions would be too thin. */
+const DIVISION_BANDS_MAX_LP = 1000;
+
 /**
- * The horizontal lines of an LP graph: the domain, rounded out to whole divisions, and a line at
- * each division start (`G1`…; above Master, every 100 LP), every tier only when there are many.
+ * The background of an LP graph: one band per division from the one under the lowest point to the
+ * one over the highest (what is next on the climb), or per tier over a wide range; every 100 LP
+ * above Diamond. The ladder LP does not say where Grandmaster and Challenger start, so all of it
+ * above Diamond takes the tier of the last point there.
  */
-export function lpGrid(series: readonly Pick<HistorySeriesPoint, 'ladderLp'>[]): {
+export function lpBands(series: readonly Pick<HistorySeriesPoint, 'ladderLp' | 'tier'>[]): {
   min: number;
   max: number;
-  lines: LpGridLine[];
+  bands: LpBand[];
 } {
   const values = series.map((p) => p.ladderLp);
-  const lo = Math.floor(Math.min(...values) / 100) * 100;
-  let hi = Math.ceil(Math.max(...values) / 100) * 100;
-  if (hi === lo) hi = lo + 100;
-  const step = hi - lo > 1200 ? 400 : 100;
-  const lines: LpGridLine[] = [];
-  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
-    const apex = v >= APEX_LADDER_LP;
-    const rank = rankAtLadderLp(v);
-    lines.push({
-      ladderLp: v,
-      label: apex ? (v === APEX_LADDER_LP ? 'M' : `M+${v - APEX_LADDER_LP}`) : rankShort(rank),
-      tier: apex ? v === APEX_LADDER_LP : v % 400 === 0,
-    });
+  const min = Math.max(0, Math.floor(Math.min(...values) / 100) * 100 - 100);
+  const max = Math.floor(Math.max(...values) / 100) * 100 + 200;
+  const apexTier = series.findLast((p) => isApex(p.tier))?.tier ?? 'MASTER';
+  const step = max - min > DIVISION_BANDS_MAX_LP ? 400 : 100;
+  const bands: LpBand[] = [];
+  for (let from = min; from < max; ) {
+    const to = Math.min((Math.floor(from / step) + 1) * step, max);
+    const rank = rankAtLadderLp(from);
+    if (from >= APEX_LADDER_LP) {
+      const label = from === APEX_LADDER_LP ? TIER_SHORT[apexTier] : `${rank.lp} LP`;
+      bands.push({ from, to, tier: apexTier, label });
+    } else {
+      const label = step === 100 ? rankShort(rank) : TIER_SHORT[rank.tier];
+      bands.push({ from, to, tier: rank.tier, label });
+    }
+    from = to;
   }
-  return { min: lo, max: hi, lines };
+  return { min, max, bands };
 }
 
 /**
