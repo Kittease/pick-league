@@ -1605,6 +1605,15 @@ export function historyRanksRoute(platform: Platform, gameName: string, tagLine:
   return `${historyRoute(platform, gameName, tagLine)}/ranks`;
 }
 
+/** The same player's games as the champion stats read them, and their masteries. */
+export function historyChampionsRoute(
+  platform: Platform,
+  gameName: string,
+  tagLine: string,
+): string {
+  return `${historyRoute(platform, gameName, tagLine)}/champions`;
+}
+
 /** Games a history page holds by default, and at most. */
 export const HISTORY_PAGE_SIZE = 20;
 export const HISTORY_MAX_PAGE_SIZE = 50;
@@ -1796,6 +1805,67 @@ export interface HistoryRanksResponse {
   player: HistoryPlayerInfo;
   /** Solo/duo, then flex. */
   queues: HistoryQueueRanks[];
+  sync: HistorySync;
+}
+
+/**
+ * The LP change a champion's games are summed from. Games between the same two snapshots (a
+ * `run`) share one change: it belongs to a champion only when every game of the run does.
+ */
+export interface HistoryChampionLp {
+  /** The LP of the whole run. */
+  delta: number;
+  /** The run's id and how many games it holds (1: the game's own LP). */
+  run: string;
+  games: number;
+}
+
+/** One ranked game from the player's side only (remakes left out). */
+export interface HistoryChampionGame {
+  matchId: string;
+  /** 420 solo/duo or 440 flex. */
+  queueId: number;
+  /** The year of the ranked season (2026: the patches 16.x). */
+  season: number;
+  /** ISO time the game started. */
+  startedAt: string;
+  durationS: number;
+  championId: number;
+  /** Null when Riot could not tell the lane, or the game was not read for it yet. */
+  position: Position | null;
+  win: boolean;
+  kills: number;
+  deaths: number;
+  assists: number;
+  /** Kills of the player's team. */
+  teamKills: number;
+  goldEarned: number;
+  cs: number;
+  visionScore: number;
+  wardsPlaced: number;
+  wardsKilled: number;
+  /** Null when the game was not read for them yet. */
+  controlWardsBought: number | null;
+  /** Null when the rank snapshots do not cover the game. */
+  lp: HistoryChampionLp | null;
+}
+
+export interface HistoryMasteryDto {
+  championId: number;
+  level: number;
+  points: number;
+}
+
+/**
+ * Every stored game of the player, for the champion stats: the view filters (lane, queue,
+ * season) and sums them itself, so changing a filter asks nothing.
+ */
+export interface HistoryChampionsResponse {
+  player: HistoryPlayerInfo;
+  /** Oldest first. */
+  games: HistoryChampionGame[];
+  /** Null while never read. */
+  masteries: HistoryMasteryDto[] | null;
   sync: HistorySync;
 }
 

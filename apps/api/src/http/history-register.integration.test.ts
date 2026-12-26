@@ -14,11 +14,12 @@ import {
   storeRankSnapshots,
   touchWorkerStatus,
 } from '@pick-league/db';
-import type {
-  HistoryRanksResponse,
-  HistoryRegisterResponse,
-  HistoryResponse,
-  LobbyResponse,
+import {
+  type HistoryRanksResponse,
+  type HistoryRegisterResponse,
+  type HistoryResponse,
+  type LobbyResponse,
+  POSITIONS,
 } from '@pick-league/shared';
 import { silentLogger } from '../logger.ts';
 import { resetApiTestDb, withDatabase } from '../testing/seed.ts';
@@ -53,6 +54,7 @@ function game(n: number): ParsedHistoryMatch {
       teamId: i < 5 ? 100 : 200,
       win: i < 5,
       championId: 10 + i,
+      position: POSITIONS[i % 5] ?? null,
       champLevel: 14,
       spell1Id: 4,
       spell2Id: 14,
@@ -70,6 +72,7 @@ function game(n: number): ParsedHistoryMatch {
       wardsPlaced: 9,
       wardsKilled: 3,
       controlWardsPlaced: 2,
+      controlWardsBought: 2,
     })),
   };
 }

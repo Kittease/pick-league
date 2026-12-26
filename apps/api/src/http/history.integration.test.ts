@@ -9,12 +9,19 @@ import {
   type ParsedHistoryMatch,
   registerAppUser,
   requestLobbyLookup,
+  storeAppUserMasteries,
   storeHistoryMatch,
   storeLobbyGame,
   storeLobbyPlayerRanks,
   storeRankSnapshots,
 } from '@pick-league/db';
-import type { ApiErrorResponse, HistoryRanksResponse, HistoryResponse } from '@pick-league/shared';
+import {
+  type ApiErrorResponse,
+  type HistoryChampionsResponse,
+  type HistoryRanksResponse,
+  type HistoryResponse,
+  POSITIONS,
+} from '@pick-league/shared';
 import { silentLogger } from '../logger.ts';
 import { resetApiTestDb, withDatabase } from '../testing/seed.ts';
 import { createApp } from './app.ts';
@@ -57,6 +64,7 @@ function game(n: number, queueId: 420 | 440, win: boolean): ParsedHistoryMatch {
         teamId,
         win: teamId === 100 ? win : !win,
         championId: 10 + id,
+        position: POSITIONS[(id - 1) % 5] ?? null,
         champLevel: 14,
         spell1Id: 4,
         spell2Id: 14,
@@ -74,6 +82,7 @@ function game(n: number, queueId: 420 | 440, win: boolean): ParsedHistoryMatch {
         wardsPlaced: 9,
         wardsKilled: 3,
         controlWardsPlaced: 2,
+        controlWardsBought: 2,
       };
     }),
   };
@@ -297,5 +306,71 @@ describe.skipIf(!URL_)('GET /history (Postgres)', () => {
       ],
     });
     expect(flex).toEqual({ queueId: 440, current: null, series: [] });
+  });
+
+  test("the champion stats: every game from the user's side, with the LP it shares", async () => {
+    const snap = (at: number, lp: number, wins: number, losses: number) =>
+      storeRankSnapshots(db, ME, new Date(at), 'poll', [
+        { queue: 420, rank: { tier: 'GOLD', division: 2, lp, wins, losses }, mode: 'always' },
+      ]);
+    await snap(startOf(1) + 5 * MIN, 40, 10, 10);
+    await snap(startOf(1) + 40 * MIN, 61, 11, 10);
+    await snap(startOf(3) + 40 * MIN, 43, 11, 12);
+    await storeHistoryMatch(db, game(1, 420, true), ME);
+    await storeHistoryMatch(db, game(2, 420, false), ME);
+    await storeHistoryMatch(db, game(3, 420, false), ME);
+    // Of the season before, in flex, stored without the lane and the control wards bought.
+    const old = game(-9000, 440, true);
+    old.match.gameVersion = '15.24.734.7485';
+    await storeHistoryMatch(db, old, ME);
+    await db`UPDATE history_participants SET position = NULL, control_wards_bought = NULL
+      WHERE match_id = ${matchId(-9000)}`;
+    const remake = game(4, 420, false);
+    remake.match.remake = true;
+    await storeHistoryMatch(db, remake, ME);
+
+    const path = '/history/EUW1/fake%20me/TEST/champions';
+    const { status, json } = await get<HistoryChampionsResponse>(path);
+    expect(status).toBe(200);
+    expect(json.masteries).toBeNull();
+    expect(json.games.map((g) => g.matchId)).toEqual([-9000, 1, 2, 3].map(matchId));
+    expect(json.games[1]).toEqual({
+      matchId: matchId(1),
+      queueId: 420,
+      season: 2026,
+      startedAt: new Date(startOf(1)).toISOString(),
+      durationS: 1800,
+      championId: 11,
+      position: 'TOP',
+      win: true,
+      kills: 1,
+      deaths: 2,
+      assists: 3,
+      teamKills: 1 + 2 + 3 + 4 + 5,
+      goldEarned: 9000,
+      cs: 150,
+      visionScore: 20,
+      wardsPlaced: 9,
+      wardsKilled: 3,
+      controlWardsBought: 2,
+      lp: { delta: 21, run: matchId(1), games: 1 },
+    });
+    const shared = { delta: -18, run: matchId(2), games: 2 };
+    expect(json.games[2]?.lp).toEqual(shared);
+    expect(json.games[3]?.lp).toEqual(shared);
+    expect(json.games[0]).toMatchObject({
+      season: 2025,
+      position: null,
+      controlWardsBought: null,
+      lp: null,
+    });
+    expect(JSON.stringify(json)).not.toContain('fake-api-puuid');
+    expect((await get('/history/EUW1/Nobody/TEST/champions')).status).toBe(404);
+
+    // Read by the worker after a listing (the answer is not cached while a sync is under way).
+    await storeAppUserMasteries(db, ME, [{ championId: 11, level: 12, points: 123_456 }]);
+    expect((await get<HistoryChampionsResponse>(path)).json.masteries).toEqual([
+      { championId: 11, level: 12, points: 123_456 },
+    ]);
   });
 });

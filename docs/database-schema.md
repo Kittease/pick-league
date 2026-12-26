@@ -684,7 +684,7 @@ CREATE INDEX lobby_players_end_check_idx
 
 ## Ranked history
 
-`0043_ranked_history.sql`, then `0044_history_on_open.sql` (registration from the History tab, season backfill). The ranked solo/duo and flex games of the app's users (docs/architecture.md, Ranked history), from match-v5 without timelines. **Tables of their own**: nothing here references or writes `matches`, `participants` or `players`, so the stats stay high-elo data; a user's game the crawler stored too is stored again here. Kept with no time limit (only registered users, about 20 KB a game).
+`0043_ranked_history.sql`, then `0044_history_on_open.sql` (registration from the History tab, season backfill) and `0052_history_champion_stats.sql` (champion stats). The ranked solo/duo and flex games of the app's users (docs/architecture.md, Ranked history), from match-v5 without timelines. **Tables of their own**: nothing here references or writes `matches`, `participants` or `players`, so the stats stay high-elo data; a user's game the crawler stored too is stored again here. Kept with no time limit (only registered users, about 20 KB a game).
 
 ```sql
 CREATE TABLE history_matches (
@@ -784,6 +784,23 @@ ALTER TABLE app_users
   ADD COLUMN season_tries smallint NOT NULL DEFAULT 0;
 CREATE INDEX app_users_season_idx ON app_users (platform, season_next_at)
   WHERE season_done_at IS NULL;
+```
+
+```sql
+-- 0052_history_champion_stats.sql: the champion stats (GET /history/.../champions).
+ALTER TABLE history_participants
+  ADD COLUMN position "position",             -- teamPosition; NULL = Riot could not tell, or not read yet
+  ADD COLUMN control_wards_bought smallint;   -- visionWardsBoughtInGame; NULL = not read yet
+
+-- The games stored before these columns are fetched once more, in the background.
+ALTER TABLE history_matches
+  ADD COLUMN refetch_at timestamptz,          -- due then (set to now() by the migration); NULL = nothing to read again
+  ADD COLUMN refetch_tries smallint NOT NULL DEFAULT 0;  -- errors so far (5 at most)
+CREATE INDEX history_matches_refetch_idx ON history_matches (platform, refetch_at)
+  WHERE refetch_at IS NOT NULL;
+
+ALTER TABLE app_users
+  ADD COLUMN masteries jsonb;                 -- champion-mastery-v4 after the last listing: [{"championId", "level", "points"}]; NULL = never read
 ```
 
 Nothing derived is stored: the LP of each game and the rank cards' graphs are computed by the API on read from `rank_snapshots` and these games, and each player's rank at the game is read from `lobby_players` (`platform`, `game_id`, `puuid`). A player's data deletion (`apps/api/scripts/delete-players.ts`, see Players' identity columns below) deletes `app_users` (which cascades to `app_user_matches` and `rank_snapshots`) and anonymises that puuid's `history_participants` and `lobby_players` rows in other users' games.

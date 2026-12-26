@@ -1,4 +1,4 @@
-import type { Platform, RankedQueueId } from '@pick-league/shared';
+import type { Platform, Position, RankedQueueId } from '@pick-league/shared';
 import { inTransaction, type Queryable } from '../client.ts';
 import type { SoloRankInput } from '../types.ts';
 
@@ -26,6 +26,8 @@ export interface HistoryParticipantInput {
   teamId: number;
   win: boolean;
   championId: number;
+  /** Null: Riot could not tell the lane. */
+  position: Position | null;
   champLevel: number;
   spell1Id: number;
   spell2Id: number;
@@ -44,6 +46,7 @@ export interface HistoryParticipantInput {
   wardsPlaced: number;
   wardsKilled: number;
   controlWardsPlaced: number;
+  controlWardsBought: number;
 }
 
 export interface ParsedHistoryMatch {
@@ -79,6 +82,7 @@ export async function storeHistoryMatch(
           team_id: p.teamId,
           win: p.win,
           champion_id: p.championId,
+          position: p.position,
           champ_level: p.champLevel,
           spell1_id: p.spell1Id,
           spell2_id: p.spell2Id,
@@ -96,11 +100,69 @@ export async function storeHistoryMatch(
           wards_placed: p.wardsPlaced,
           wards_killed: p.wardsKilled,
           control_wards_placed: p.controlWardsPlaced,
+          control_wards_bought: p.controlWardsBought,
         })),
       )}`;
     }
     await linkAppUserMatches(tx, puuid, [m.matchId]);
   });
+}
+
+// ---------------------------------------------------------------------------
+// Games stored before migration 0052, fetched once more (worker)
+// ---------------------------------------------------------------------------
+
+export interface HistoryRefetch {
+  matchId: string;
+  tries: number;
+}
+
+/** The next game of a platform to fetch again (newest first), among those due. */
+export async function nextHistoryRefetch(
+  q: Queryable,
+  platform: Platform,
+  now: Date,
+): Promise<HistoryRefetch | null> {
+  const [row] = await q<{ match_id: string; refetch_tries: number }[]>`
+    SELECT match_id, refetch_tries FROM history_matches
+    WHERE platform = ${platform} AND refetch_at <= ${now}
+    ORDER BY started_at DESC, match_id DESC
+    LIMIT 1`;
+  return row ? { matchId: row.match_id, tries: row.refetch_tries } : null;
+}
+
+/**
+ * The end of a game's second fetch: the lane and control wards bought of its players (none when
+ * Riot no longer serves the game). Never due again.
+ */
+export async function finishHistoryRefetch(
+  q: Queryable,
+  matchId: string,
+  participants: readonly Pick<
+    HistoryParticipantInput,
+    'participantId' | 'position' | 'controlWardsBought'
+  >[],
+): Promise<void> {
+  await inTransaction(q, async (tx) => {
+    for (const p of participants) {
+      await tx`
+        UPDATE history_participants
+        SET position = ${p.position}, control_wards_bought = ${p.controlWardsBought}
+        WHERE match_id = ${matchId} AND participant_id = ${p.participantId}`;
+    }
+    await tx`UPDATE history_matches SET refetch_at = NULL WHERE match_id = ${matchId}`;
+  });
+}
+
+/** A second fetch that hit an error: due again at `retryAt` (null: given up). */
+export async function failHistoryRefetch(
+  q: Queryable,
+  matchId: string,
+  retryAt: Date | null,
+): Promise<void> {
+  await q`
+    UPDATE history_matches SET refetch_at = ${retryAt}, refetch_tries = refetch_tries + 1
+    WHERE match_id = ${matchId}`;
 }
 
 /** The ids among `matchIds` whose game is stored. */
@@ -337,7 +399,116 @@ export async function listHistoryGamesOfQueue(
   return rows.map(toGame);
 }
 
-export interface HistoryParticipantRow extends HistoryParticipantInput {
+export interface HistoryMastery {
+  championId: number;
+  level: number;
+  points: number;
+}
+
+/** Replaces the masteries of a registered user (their whole champion-mastery-v4 answer). */
+export async function storeAppUserMasteries(
+  q: Queryable,
+  puuid: string,
+  masteries: readonly HistoryMastery[],
+): Promise<void> {
+  const rows = masteries.map(({ championId, level, points }) => ({ championId, level, points }));
+  await q`UPDATE app_users SET masteries = ${q.json(rows)} WHERE puuid = ${puuid}`;
+}
+
+/** The masteries of a registered user; null while never read. */
+export async function getAppUserMasteries(
+  q: Queryable,
+  puuid: string,
+): Promise<HistoryMastery[] | null> {
+  const [row] = await q<{ masteries: HistoryMastery[] | null }[]>`
+    SELECT masteries FROM app_users WHERE puuid = ${puuid}`;
+  return row?.masteries ?? null;
+}
+
+/** A user's own figures in one of their games, with their team's kills. */
+export interface HistoryOwnGameRow {
+  matchId: string;
+  queueId: number;
+  startedAt: Date;
+  durationS: number;
+  gameVersion: string;
+  win: boolean;
+  championId: number;
+  position: Position | null;
+  kills: number;
+  deaths: number;
+  assists: number;
+  teamKills: number;
+  goldEarned: number;
+  cs: number;
+  visionScore: number;
+  wardsPlaced: number;
+  wardsKilled: number;
+  /** Null: stored before the column, not fetched again yet. */
+  controlWardsBought: number | null;
+}
+
+/** Every game of a user (both queues) from their side, oldest first; remakes left out. */
+export async function listHistoryOwnGames(
+  q: Queryable,
+  puuid: string,
+): Promise<HistoryOwnGameRow[]> {
+  const rows = await q<
+    {
+      match_id: string;
+      queue_id: number;
+      started_at: Date;
+      duration_s: number;
+      game_version: string;
+      win: boolean;
+      champion_id: number;
+      position: Position | null;
+      kills: number;
+      deaths: number;
+      assists: number;
+      team_kills: number;
+      gold_earned: number;
+      cs: number;
+      vision_score: number;
+      wards_placed: number;
+      wards_killed: number;
+      control_wards_bought: number | null;
+    }[]
+  >`
+    SELECT hm.match_id, hm.queue_id, hm.started_at, hm.duration_s, hm.game_version, me.win,
+      me.champion_id, me.position, me.kills, me.deaths, me.assists, me.gold_earned, me.cs,
+      me.vision_score, me.wards_placed, me.wards_killed, me.control_wards_bought,
+      (SELECT sum(t.kills)::integer FROM history_participants t
+        WHERE t.match_id = hm.match_id AND t.team_id = me.team_id) AS team_kills
+    FROM app_user_matches um
+    JOIN history_matches hm ON hm.match_id = um.match_id
+    JOIN history_participants me ON me.match_id = um.match_id AND me.puuid = um.puuid
+    WHERE um.puuid = ${puuid} AND NOT hm.remake
+    ORDER BY hm.started_at, hm.match_id`;
+  return rows.map((r) => ({
+    matchId: r.match_id,
+    queueId: r.queue_id,
+    startedAt: r.started_at,
+    durationS: r.duration_s,
+    gameVersion: r.game_version,
+    win: r.win,
+    championId: r.champion_id,
+    position: r.position,
+    kills: r.kills,
+    deaths: r.deaths,
+    assists: r.assists,
+    teamKills: r.team_kills,
+    goldEarned: r.gold_earned,
+    cs: r.cs,
+    visionScore: r.vision_score,
+    wardsPlaced: r.wards_placed,
+    wardsKilled: r.wards_killed,
+    controlWardsBought: r.control_wards_bought,
+  }));
+}
+
+export interface HistoryParticipantRow
+  extends Omit<HistoryParticipantInput, 'position' | 'controlWardsBought'> {
   matchId: string;
   /**
    * Their ranks when the game started, from the lobby lookup of the game: null when no lookup

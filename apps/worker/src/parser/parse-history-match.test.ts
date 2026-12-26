@@ -10,7 +10,10 @@ describe('parseHistoryMatch', () => {
   test("keeps the game and the ten players' end-of-game figures", () => {
     const m = fixture();
     const first = m.info.participants[0];
-    if (first) first.detectorWardsPlaced = 3;
+    if (first) {
+      first.detectorWardsPlaced = 3;
+      first.visionWardsBoughtInGame = 5;
+    }
     const parsed = parseHistoryMatch(m);
     expect(parsed?.match).toEqual({
       matchId: 'EUW1_7000000001',
@@ -31,6 +34,7 @@ describe('parseHistoryMatch', () => {
       teamId: 100,
       win: true,
       championId: 266,
+      position: 'TOP',
       champLevel: 15,
       spell1Id: 4,
       spell2Id: 14,
@@ -48,6 +52,7 @@ describe('parseHistoryMatch', () => {
       wardsPlaced: 12,
       wardsKilled: 4,
       controlWardsPlaced: 3,
+      controlWardsBought: 5,
     });
     // A field Riot left out is 0.
     expect(parsed?.participants[1]?.controlWardsPlaced).toBe(0);

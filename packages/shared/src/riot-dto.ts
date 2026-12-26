@@ -227,6 +227,8 @@ export interface MatchParticipantDto {
   wardsKilled?: number;
   /** Control wards placed. */
   detectorWardsPlaced?: number;
+  /** Control wards bought. */
+  visionWardsBoughtInGame?: number;
 
   /** True for remakes. */
   gameEndedInEarlySurrender: boolean;

@@ -379,6 +379,16 @@ export function createApp(deps: AppDeps): Hono<Env> {
       syncDone,
     );
   });
+  app.get(`${HISTORY_ROUTE}/:platform/:gameName/:tagLine/champions`, (c) => {
+    const { player, key } = historyPlayer(c);
+    return cached(
+      c,
+      `history-champions|${key}`,
+      () => history.historyChampions(db, player),
+      historyCache,
+      syncDone,
+    );
+  });
   app.get(`${HISTORY_ROUTE}/:platform/:gameName/:tagLine`, (c) => {
     const { player, key } = historyPlayer(c);
     const parsed = historyQuerySchema.safeParse(c.req.query());

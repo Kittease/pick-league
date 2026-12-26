@@ -446,4 +446,71 @@ d('PlatformWorker: ranked history of the app users (Postgres)', () => {
       SELECT game_id, ip_hash FROM lobby_lookups`;
     expect([...kept]).toEqual([{ game_id: String(GAME_ID), ip_hash: null }]);
   });
+
+  test("a listing reads the user's masteries again; an error leaves those stored", async () => {
+    await register();
+    const masteries = async () =>
+      (await db`SELECT masteries FROM app_users WHERE puuid = ${ME}`)[0]?.masteries;
+    const worker = makeWorker();
+    await worker.processHistory();
+    expect(riot.calls).toContain(`mastery:${ME}:${PRIORITY.HISTORY}`);
+    const read = [{ championId: 412, level: 30, points: 400_000 }];
+    expect(await masteries()).toEqual(read);
+
+    riot.masteryChampionIds = [1];
+    riot.errors.set(`mastery:${ME}`, [new Error('boom')]);
+    await requestHistorySync(db, ME, new Date(t), { expectsGame: false });
+    await worker.processHistory();
+    expect(await masteries()).toEqual(read);
+    // The listing itself is over.
+    expect((await userRow())?.history_sync_at).toBeNull();
+  });
+
+  test('a game stored without the lane and control wards bought is fetched once more', async () => {
+    await register();
+    await backfilled();
+    const ids = ['EUW1_9400000001', 'EUW1_9400000002'] as const;
+    for (const id of ids) {
+      const m = rankedMatch(id, t - HOUR);
+      const me = m.match.info.participants[0];
+      if (me) {
+        me.teamPosition = 'JUNGLE';
+        me.visionWardsBoughtInGame = 4;
+      }
+      riot.matches.set(id, m);
+    }
+    riot.matchIds.set(ME, [...ids]);
+    await requestHistorySync(db, ME, new Date(t));
+    const worker = makeWorker();
+    await worker.processHistory();
+    // As migration 0052 leaves the games stored before it; Riot no longer serves the second.
+    await db`UPDATE history_participants SET position = NULL, control_wards_bought = NULL`;
+    await db`UPDATE history_matches SET refetch_at = ${new Date(t)}`;
+    riot.matches.delete(ids[1]);
+    riot.errors.set(`match:${ids[0]}`, [
+      Object.assign(new Error('socket closed'), { code: 'ECONNRESET' }),
+    ]);
+    riot.calls = [];
+
+    // One game a tick; the one that failed is due again a minute later.
+    await worker.processHistory();
+    await worker.processHistory();
+    t += MIN;
+    await worker.processHistory();
+    await worker.processHistory();
+    expect(riot.calls.filter((c) => c.startsWith('match:')).sort()).toEqual([
+      `match:${ids[0]}`,
+      `match:${ids[0]}`,
+      `match:${ids[1]}`,
+    ]);
+    expect(riot.matchPriorities.get(ids[0])).toBe(PRIORITY.HISTORY_BACKFILL);
+    const rows = await db`
+      SELECT match_id, position, control_wards_bought FROM history_participants
+      WHERE puuid = ${ME} ORDER BY match_id`;
+    expect([...rows]).toEqual([
+      { match_id: ids[0], position: 'JUNGLE', control_wards_bought: 4 },
+      { match_id: ids[1], position: null, control_wards_bought: null },
+    ]);
+    expect(await count(db, 'history_matches WHERE refetch_at IS NOT NULL')).toBe(0);
+  });
 });

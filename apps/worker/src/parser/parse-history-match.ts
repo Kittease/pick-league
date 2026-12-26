@@ -9,6 +9,7 @@ import {
   type MatchDto,
   type MatchParticipantDto,
   type Platform,
+  parsePosition,
   platformFromMatchId,
   RANKED_QUEUE_IDS,
   type RankedQueueId,
@@ -69,6 +70,7 @@ function parseParticipant(p: MatchParticipantDto): HistoryParticipantInput {
     teamId: num(p.teamId),
     win: p.win === true,
     championId: num(p.championId),
+    position: parsePosition(p.teamPosition),
     champLevel: num(p.champLevel),
     spell1Id: num(p.summoner1Id),
     spell2Id: num(p.summoner2Id),
@@ -86,5 +88,6 @@ function parseParticipant(p: MatchParticipantDto): HistoryParticipantInput {
     wardsPlaced: num(p.wardsPlaced),
     wardsKilled: num(p.wardsKilled),
     controlWardsPlaced: num(p.detectorWardsPlaced),
+    controlWardsBought: num(p.visionWardsBoughtInGame),
   };
 }

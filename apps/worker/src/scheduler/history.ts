@@ -14,6 +14,10 @@
  * stored games asks for the next page: its first `pageGames` games come at `PRIORITY.HISTORY`,
  * and a page of another user running at the low priority stops early to let it through.
  *
+ * At the end of each listing the user's champion masteries are read again (platform host, one request),
+ * for the champion stats. Games stored before the lane and the control wards bought were kept
+ * (migration 0052) are fetched once more, one at a time at `PRIORITY.HISTORY_BACKFILL`.
+ *
  * Nothing here writes the crawler's tables: a user's game the crawler stored too is fetched
  * again (the crawler keeps other fields). Puuids are never logged.
  */
@@ -21,13 +25,18 @@ import {
   claimHistorySyncs,
   claimSeasonBackfills,
   type Db,
+  failHistoryRefetch,
+  finishHistoryRefetch,
   finishHistorySync,
   finishSeasonPage,
+  type HistoryRefetch,
   type HistorySync,
   linkAppUserMatches,
+  nextHistoryRefetch,
   type SeasonBackfill,
   seasonPagesAsked,
   seasonProgress,
+  storeAppUserMasteries,
   storedHistoryMatchIds,
   storeHistoryMatch,
 } from '@pick-league/db';
@@ -116,6 +125,8 @@ export interface HistoryCounters {
   seasonPages: number;
   seasonYields: number;
   seasonsDone: number;
+  /** Games fetched again for the columns of migration 0052. */
+  matchesRefetched: number;
 }
 
 export class HistoryWork {
@@ -129,16 +140,18 @@ export class HistoryWork {
     seasonPages: 0,
     seasonYields: 0,
     seasonsDone: 0,
+    matchesRefetched: 0,
   };
   private readonly running = new Map<string, Promise<void>>();
   private readonly seasons = new Map<string, Promise<void>>();
+  private refetching: Promise<void> | null = null;
 
   constructor(private readonly deps: HistoryDeps) {
     this.options = { ...DEFAULT_HISTORY_OPTIONS, ...deps.options };
   }
 
   get active(): number {
-    return this.running.size + this.seasons.size;
+    return this.running.size + this.seasons.size + (this.refetching ? 1 : 0);
   }
 
   /** Starts the due listings and season pages that fit (each finishes on its own). */
@@ -174,11 +187,23 @@ export class HistoryWork {
         this.seasons.set(u.puuid, run);
       }
     }
+    if (!this.refetching) {
+      const due = await nextHistoryRefetch(db, platform, new Date(clock.now()));
+      if (due) {
+        this.refetching = this.runRefetch(due, signal).finally(() => {
+          this.refetching = null;
+        });
+      }
+    }
   }
 
   async drain(): Promise<void> {
     while (this.active > 0) {
-      await Promise.allSettled([...this.running.values(), ...this.seasons.values()]);
+      await Promise.allSettled([
+        ...this.running.values(),
+        ...this.seasons.values(),
+        ...(this.refetching ? [this.refetching] : []),
+      ]);
     }
   }
 
@@ -283,6 +308,8 @@ export class HistoryWork {
         u.matchesSyncedUntil !== null &&
         added === 0 &&
         u.tries + 1 < this.options.missingTries;
+      // Before the end of the listing: a view waiting for it reads them with the games.
+      if (!missing) await this.readMasteries(u.puuid, signal);
       await finishHistorySync(db, u.puuid, {
         startedAt,
         syncedUntil,
@@ -299,6 +326,52 @@ export class HistoryWork {
     } catch (err) {
       if (classifyError(err) === 'abort') return;
       await this.failed(u, startedAt, err);
+    }
+  }
+
+  /** The user's champion masteries; an error leaves those stored until the next listing. */
+  private async readMasteries(puuid: string, signal?: AbortSignal): Promise<void> {
+    const { db, riot, platform } = this.deps;
+    try {
+      const list = await this.aboutPlayer('champion masteries', () =>
+        riot.getMasteries(platform, puuid, PRIORITY.HISTORY, signal),
+      );
+      if (list === null) return;
+      await storeAppUserMasteries(
+        db,
+        puuid,
+        list.map((m) => ({
+          championId: m.championId,
+          level: m.championLevel ?? 0,
+          points: m.championPoints ?? 0,
+        })),
+      );
+    } catch (err) {
+      if (classifyError(err) === 'abort') throw err;
+      this.deps.onError('champion masteries', err);
+    }
+  }
+
+  /** One stored game fetched again for the columns it was stored without. Never rejects. */
+  private async runRefetch(due: HistoryRefetch, signal?: AbortSignal): Promise<void> {
+    const { db, riot, platform, clock, log } = this.deps;
+    try {
+      const match = await riot.getMatch(platform, due.matchId, signal, PRIORITY.HISTORY_BACKFILL);
+      // Null: Riot no longer serves the game, whose lane stays unknown.
+      const parsed = match ? parseHistoryMatch(match) : null;
+      await finishHistoryRefetch(db, due.matchId, parsed?.participants ?? []);
+      this.counters.matchesRefetched++;
+    } catch (err) {
+      const kind = classifyError(err);
+      if (kind === 'abort') return;
+      this.deps.onError('ranked history refetch', err);
+      const giveUp = due.tries + 1 >= this.options.errorTries || kind === 'deterministic';
+      const wait = Math.min(this.options.errorRetryMs * 2 ** Math.min(due.tries, 10), 30 * MINUTE);
+      try {
+        await failHistoryRefetch(db, due.matchId, giveUp ? null : new Date(clock.now() + wait));
+      } catch (dbErr) {
+        log.warn('ranked history refetch failure not recorded', { error: errorMessage(dbErr) });
+      }
     }
   }
 

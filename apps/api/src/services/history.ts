@@ -1,6 +1,6 @@
 /**
- * GET /history/:platform/:gameName/:tagLine (a page of games) and .../ranks (the rank cards):
- * the ranked history of a player who uses the desktop app, public by Riot ID. Stored by the
+ * GET /history/:platform/:gameName/:tagLine (a page of games), .../ranks (the rank cards) and
+ * .../champions (every game from the player's side, for the champion stats): the ranked history of a player who uses the desktop app, public by Riot ID. Stored by the
  * worker (games from match-v5, rank snapshots, the lobby lookups made when the games started);
  * the LP of each game is computed here on every read from the snapshots (`lpTimeline`), so a late
  * snapshot or a late game fixes the past by itself. A few hundred rows at most per player. Each
@@ -18,6 +18,7 @@ import {
   askSeasonPage,
   countRiotIdsOfIp,
   getAppUserByRiotId,
+  getAppUserMasteries,
   getHistoryRegistration,
   type HistoryGameRow,
   type HistoryParticipantRow,
@@ -25,6 +26,7 @@ import {
   historySyncInfo,
   listHistoryGames,
   listHistoryGamesOfQueue,
+  listHistoryOwnGames,
   listHistoryParticipants,
   listRankSnapshots,
   listWorkerStatus,
@@ -36,6 +38,8 @@ import {
 } from '@pick-league/db';
 import {
   HISTORY_SERIES_GAMES,
+  type HistoryChampionLp,
+  type HistoryChampionsResponse,
   type HistoryGame,
   type HistoryLp,
   type HistoryParticipant,
@@ -52,6 +56,7 @@ import {
   LOBBY_NEW_RIOT_IDS_PER_IP_PER_DAY,
   type LpChange,
   type LpSnapshot,
+  type LpTimeline,
   lpSeries,
   lpTimeline,
   RANKED_FLEX_QUEUE_ID,
@@ -279,6 +284,60 @@ export async function historyRanks(
     });
   }
   return { player: playerInfo(user), queues, sync: await syncOf(db, user.puuid, now) };
+}
+
+/** The ranked season of a game version: Riot numbers them by year ('16.23…' is 2026). */
+export function seasonOfVersion(gameVersion: string): number {
+  return 2010 + (Number.parseInt(gameVersion, 10) || 0);
+}
+
+/**
+ * The LP change of each game that has one, with the run of games that shares it. The games of a
+ * run follow each other in the timeline (by end time), but for a remake Riot did not count.
+ */
+export function lpRuns(timeline: Pick<LpTimeline, 'games'>): Map<string, HistoryChampionLp> {
+  const out = new Map<string, HistoryChampionLp>();
+  let run: HistoryChampionLp | null = null;
+  let left = 0;
+  for (const [id, change] of timeline.games) {
+    if (change.kind === 'exact') {
+      out.set(id, { delta: change.delta, run: id, games: 1 });
+    } else if (change.kind === 'combined') {
+      if (!run || left === 0) {
+        run = { delta: change.delta, run: id, games: change.games };
+        left = change.games;
+      }
+      out.set(id, run);
+      left--;
+    }
+  }
+  return out;
+}
+
+export async function historyChampions(
+  db: Queryable,
+  player: HistoryPlayer,
+  now: Date = new Date(),
+): Promise<HistoryChampionsResponse> {
+  const user = await userOf(db, player);
+  const snapshots = await listRankSnapshots(db, user.puuid);
+  const lp = new Map<string, HistoryChampionLp>();
+  for (const queueId of RANKED_QUEUE_IDS) {
+    const timeline = await timelineOf(db, user.puuid, queueId, snapshots);
+    for (const [id, change] of lpRuns(timeline)) lp.set(id, change);
+  }
+  const games = await listHistoryOwnGames(db, user.puuid);
+  return {
+    player: playerInfo(user),
+    games: games.map(({ gameVersion, startedAt, ...g }) => ({
+      ...g,
+      season: seasonOfVersion(gameVersion),
+      startedAt: startedAt.toISOString(),
+      lp: lp.get(g.matchId) ?? null,
+    })),
+    masteries: await getAppUserMasteries(db, user.puuid),
+    sync: await syncOf(db, user.puuid, now),
+  };
 }
 
 /**
