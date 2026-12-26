@@ -329,6 +329,8 @@ test('a host re-rendering with an equal but new player object reloads nothing', 
   const { rerender } = render(liveView(data, { player: { ...PLAYER } }));
   const games = await page().findByRole('list', { name: 'Games' });
   await waitFor(() => expect(games.children).toHaveLength(1));
+  // The registration's own refresh first: it may land after the games show.
+  await wait(300);
   const asked = host.calls.history;
   for (let i = 0; i < 5; i++) rerender(liveView(data, { player: { ...PLAYER } }));
   await wait(300);
