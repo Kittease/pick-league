@@ -213,20 +213,11 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
   const tierOf = (c: PickCandidate) => candidateTier(c, best);
   // Display order: section, tier, then score (the API's order).
   const shown = sections.flatMap((s) => groupByTier(s.candidates, tierOf).flatMap((g) => g.items));
-  // The top pick stays expanded until the user toggles it themselves.
-  const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(new Map());
-  // Items are keyed by champion name: an assistant opens one by the name it reads.
+  // Every pick starts closed and only the user opens one: the list refreshes at each lock, and a
+  // refresh never opens or closes a row. Items are keyed by champion name: an assistant opens one
+  // by the name it reads.
+  const [openKeys, setOpenKeys] = useState<string[]>([]);
   const nameOf = (id: number) => lookup?.champion(id)?.name ?? `#${id}`;
-  const keys = shown.map((candidate) => nameOf(candidate.championId));
-  const openKeys = keys.filter((key, i) => toggled.get(key) ?? i === 0);
-  const onOpenChange = (next: string[]) =>
-    setToggled((prev) => {
-      const map = new Map(prev);
-      for (const key of keys) {
-        if (next.includes(key) !== openKeys.includes(key)) map.set(key, next.includes(key));
-      }
-      return map;
-    });
   const hidden = (data?.candidates.length ?? 0) - shown.length;
   const pinnedCandidate = pinned
     ? data?.candidates.find((c) => c.championId === pinned.championId)
@@ -332,7 +323,7 @@ export function PicksPanel({ state, lookup }: { state: AppState; lookup: StaticL
         )}
         <DuoLane state={state} lookup={lookup} />
         {data && shown.length > 0 && (
-          <Accordion multiple value={openKeys} onValueChange={onOpenChange} aria-label="Picks">
+          <Accordion multiple value={openKeys} onValueChange={setOpenKeys} aria-label="Picks">
             {sections.map((section) => (
               <Fragment key={section.title ?? 'all'}>
                 {section.title && (

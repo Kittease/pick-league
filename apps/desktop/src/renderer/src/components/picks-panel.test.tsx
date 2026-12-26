@@ -36,7 +36,9 @@ function candidate(championId: number, score: number): PickCandidate {
   };
 }
 
-function stateWithPicks(): AppState {
+function stateWithPicks(
+  candidates = [candidate(901, 3), candidate(902, 2), candidate(903, 1)],
+): AppState {
   const state = fakeState();
   return {
     ...state,
@@ -45,30 +47,56 @@ function stateWithPicks(): AppState {
       data: {
         role: 'MIDDLE',
         patch: '99.1',
-        candidates: [candidate(901, 3), candidate(902, 2), candidate(903, 1)],
+        candidates,
       },
     },
   };
 }
 
 async function renderPicks() {
-  render(<PicksPanel state={stateWithPicks()} lookup={null} />);
+  const { rerender } = render(<PicksPanel state={stateWithPicks()} lookup={null} />);
   await act(async () => {});
+  /** The list the server sends after another champion is picked in the lobby. */
+  const refresh = async (candidates: PickCandidate[]) => {
+    rerender(<PicksPanel state={stateWithPicks(candidates)} lookup={null} />);
+    await act(async () => {});
+  };
   const header = (id: number) =>
     page().getByRole('button', { name: new RegExp(`^Tier \\d ?#${id}`), expanded: undefined });
-  return { header, user: userEvent.setup() };
+  return { header, refresh, user: userEvent.setup() };
 }
 
-test('the top pick starts open, the others closed', async () => {
-  const { header } = await renderPicks();
-  expect(header(901).getAttribute('aria-expanded')).toBe('true');
-  expect(header(902).getAttribute('aria-expanded')).toBe('false');
+test('every pick starts closed, and a refresh with a new top pick opens none', async () => {
+  const { header, refresh } = await renderPicks();
+  for (const id of [901, 902, 903]) {
+    expect(header(id).getAttribute('aria-expanded')).toBe('false');
+  }
+  await refresh([candidate(904, 4), candidate(902, 2), candidate(903, 1)]);
+  for (const id of [904, 902, 903]) {
+    expect(header(id).getAttribute('aria-expanded')).toBe('false');
+  }
+});
+
+test('a pick the user opened stays open through refreshes, even after leaving the list', async () => {
+  const { header, refresh, user } = await renderPicks();
+  await user.click(header(902));
+  await refresh([candidate(903, 4), candidate(902, 2), candidate(901, 1)]);
+  expect(header(902).getAttribute('aria-expanded')).toBe('true');
   expect(header(903).getAttribute('aria-expanded')).toBe('false');
+
+  await refresh([candidate(903, 4), candidate(901, 1)]);
+  await user.click(header(903));
+  await refresh([candidate(903, 4), candidate(902, 2), candidate(901, 1)]);
+  expect(header(902).getAttribute('aria-expanded')).toBe('true');
+  expect(header(903).getAttribute('aria-expanded')).toBe('true');
+  expect(header(901).getAttribute('aria-expanded')).toBe('false');
 });
 
 test('Tab goes through the headers and into the open pick, Enter and Space toggle', async () => {
   const { header, user } = await renderPicks();
   header(901).focus();
+  await user.keyboard('{Enter}');
+  expect(header(901).getAttribute('aria-expanded')).toBe('true');
   await user.tab();
   expect(document.activeElement).toBe(
     page().getByRole('button', { name: 'Preview build for #901' }),
@@ -229,15 +257,14 @@ test('style tags and the fit marker, in the order the server gave', async () => 
 test('an open pick shows its curve with the partner dashed over it, and Tab reaches it', async () => {
   render(<PicksPanel state={duoState('UTILITY')} lookup={null} />);
   await act(async () => {});
+  const user = userEvent.setup();
+  const header = page().getByRole('button', { name: /^Tier \d ?#901/ });
+  await user.click(header);
   const curve = page().getByRole('group', { name: /^#901 power curve/ });
   expect(curve.querySelector('[data-slot="power-overlay"]')).toBeTruthy();
   expect(curve.querySelector('[role="img"]')?.getAttribute('aria-label')).toStartWith(
     'Stronger early',
   );
-  const user = userEvent.setup();
-  const header = page()
-    .getAllByRole('button')
-    .find((b) => b.getAttribute('aria-expanded') === 'true') as HTMLElement;
   header.focus();
   await user.tab();
   expect(document.activeElement).toBe(curve);
@@ -337,12 +364,6 @@ test("setting on: the user's champions first, in their tiers against every pick,
     'Tier 3',
     '#905',
   ]);
-  // The first row shown starts open.
-  expect(
-    page()
-      .getByRole('button', { name: /^Tier 2 ?#903/ })
-      .getAttribute('aria-expanded'),
-  ).toBe('true');
 });
 
 test('setting on without any champion of the user: one list, no empty section', async () => {
