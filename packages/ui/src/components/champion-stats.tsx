@@ -48,19 +48,23 @@ const seasonKey = (season: number) => `s${season}`;
 const CONTROL_WARD = 2055;
 
 /**
- * One grid for the header and every row: seven columns, or two lines of four in a narrow window
- * (champion over two, win rate, LP; then mastery, KDA, farm, vision).
+ * One grid for the header and every row, by the width of the view: seven columns; two lines of
+ * four from 560 px (champion over two, win rate, LP; then mastery, KDA, farm, vision); three lines
+ * on a phone (champion, mastery; win rate, LP; KDA, farm, vision).
  */
 const GRID =
-  'grid grid-cols-4 items-center gap-x-3 gap-y-2 px-3 @min-[800px]/champions:grid-cols-[minmax(140px,1.5fr)_52px_minmax(84px,1fr)_minmax(152px,1.3fr)_minmax(108px,1fr)_minmax(68px,0.8fr)_minmax(132px,1fr)]';
+  'grid grid-cols-12 items-center gap-x-1.5 gap-y-2 px-3 @min-[560px]/champions:grid-cols-4 @min-[560px]/champions:gap-x-3 @min-[800px]/champions:grid-cols-[minmax(140px,1.5fr)_52px_minmax(84px,1fr)_minmax(152px,1.3fr)_minmax(108px,1fr)_minmax(68px,0.8fr)_minmax(132px,1fr)]';
+/** On the second line of the two-line layout. */
+const SECOND =
+  '@min-[560px]/champions:order-1 @min-[560px]/champions:col-span-1 @min-[800px]/champions:order-none';
 const CELL = {
-  champion: 'col-span-2 @min-[800px]/champions:col-span-1',
-  mastery: 'order-1 @min-[800px]/champions:order-none',
-  winRate: '',
-  lp: '',
-  kda: 'order-1 @min-[800px]/champions:order-none',
-  farm: 'order-1 @min-[800px]/champions:order-none',
-  vision: 'order-1 @min-[800px]/champions:order-none',
+  champion: 'col-span-9 @min-[560px]/champions:col-span-2 @min-[800px]/champions:col-span-1',
+  mastery: `col-span-3 ${SECOND}`,
+  winRate: 'col-span-6 @min-[560px]/champions:col-span-1',
+  lp: 'col-span-6 @min-[560px]/champions:col-span-1',
+  kda: `col-span-4 ${SECOND}`,
+  farm: `col-span-3 ${SECOND}`,
+  vision: `col-span-5 ${SECOND}`,
 } as const;
 
 const COLUMNS: {
@@ -202,11 +206,18 @@ export function ChampionStatsView({
           }}
           className="gap-0"
         >
-          <SegmentedControlItem value="ALL" className="px-2">
+          <SegmentedControlItem
+            value="ALL"
+            className="px-1.5 tracking-wider @min-[560px]/champions:px-2 @min-[560px]/champions:tracking-widest"
+          >
             All lanes
           </SegmentedControlItem>
           {POSITIONS.map((p) => (
-            <SegmentedControlItem key={p} value={p} className="px-2">
+            <SegmentedControlItem
+              key={p}
+              value={p}
+              className="px-1.5 tracking-wider @min-[560px]/champions:px-2 @min-[560px]/champions:tracking-widest"
+            >
               {ROLE_LABEL[p]}
             </SegmentedControlItem>
           ))}
@@ -413,7 +424,7 @@ function ChampionRow({ stats: s, lookup }: { stats: ChampionStats; lookup: Stati
         <Figure
           value={<span title="Vision score per game">{s.visionScore.toFixed(1)}</span>}
           detail={
-            <span className="flex items-center gap-2">
+            <span className="flex items-center gap-1.5 @min-[560px]/champions:gap-2">
               <Ward
                 label="Wards placed per game"
                 icon={<EyeIcon aria-hidden="true" className="size-3" />}

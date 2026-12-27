@@ -365,9 +365,15 @@ export function RankedHistoryPage({
               onValueChange={(next) => {
                 if (next !== null) setQueue(next);
               }}
+              // One line on a phone.
+              className="gap-0 @min-[560px]/page:gap-1"
             >
               {QUEUES.map((q) => (
-                <SegmentedControlItem key={q.value} value={q.value}>
+                <SegmentedControlItem
+                  key={q.value}
+                  value={q.value}
+                  className="px-2 @min-[560px]/page:px-3"
+                >
                   {q.label}
                 </SegmentedControlItem>
               ))}
