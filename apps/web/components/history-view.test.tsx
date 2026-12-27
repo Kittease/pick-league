@@ -6,6 +6,7 @@ import type { ApiResult } from '@pick-league/ui/lib/types';
 import { page } from '@pick-league/ui/test/dom';
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { type DataActions, DataProvider } from './data';
 import { HistorySearch } from './history-search';
 import { DOWNLOAD_URL, historyStateOf, NotUsingPickLeague, PlayerHistory } from './history-view';
 
@@ -163,7 +164,7 @@ describe('PlayerHistory', () => {
         <PlayerHistory player={ME} lookup={null} dataKey="k" active />
       </PickLeagueDataProvider>
     );
-    return { node, calls };
+    return { node, data, calls };
   }
 
   test('a Riot ID without history shows the invitation, not an error', async () => {
@@ -196,5 +197,29 @@ describe('PlayerHistory', () => {
     await act(async () => new Promise((r) => setTimeout(r, 400)));
     expect(calls.ranks).toBe(1);
     expect(calls.history).toBeGreaterThan(0);
+  });
+
+  test("the site's own provider hands over the champion stats: their tab shows and reads", async () => {
+    const { data } = host([{ ok: true, data: RANKS }]);
+    let asked: HistoryPlayer | null = null;
+    const actions = {
+      ...data,
+      getRankedHistoryChampions: async (player: HistoryPlayer) => {
+        asked = player;
+        return {
+          ok: true as const,
+          data: { player: RANKS.player, games: [], masteries: null, sync: DONE },
+        };
+      },
+    } as DataActions;
+    await show(
+      <DataProvider actions={actions} initialTierList={null}>
+        <PlayerHistory player={ME} lookup={null} dataKey="k" active />
+      </DataProvider>,
+    );
+    const tab = await page().findByRole('tab', { name: 'Champions' });
+    await act(async () => tab.click());
+    await page().findByText('Champion stats appear here after the next ranked game.');
+    expect(asked as HistoryPlayer | null).toEqual(RANKS.player);
   });
 });

@@ -33,7 +33,9 @@ export function DataProvider({
   latest.current = actions;
   const initial = useRef(initialTierList);
 
-  const value = useMemo<PickLeagueData>(
+  // `DataActions`, not `PickLeagueData`: a ranked history read left out here is a type error, not a
+  // part of the History page that silently goes missing.
+  const value = useMemo<DataActions>(
     () => ({
       getTierList: (role, filters = DEFAULT_TIER_LIST_FILTERS) => {
         const first = initial.current;
@@ -58,6 +60,7 @@ export function DataProvider({
       getPatchNotes: (patch, build) => latest.current.getPatchNotes(patch, build),
       getRankedHistory: (player, query) => latest.current.getRankedHistory(player, query),
       getRankedHistoryRanks: (player) => latest.current.getRankedHistoryRanks(player),
+      getRankedHistoryChampions: (player) => latest.current.getRankedHistoryChampions(player),
       // The ranked history is read, never registered: a look-up on the web must not start
       // collecting a player's games (only the desktop's History tab registers its own account).
     }),
