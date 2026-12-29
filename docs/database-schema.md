@@ -1163,6 +1163,14 @@ them.
   than that are dropped at each freeze. `stats_champion_experience_live` reads them instead of the
   frozen patches' raw participants, in the windows only (they are not counted themselves): the
   current patch's curve does not change when those participants are deleted.
+  Its own games are the matches whose patch is one of those not frozen, written as
+  `m.patch = ANY (ARRAY(SELECT id FROM patches WHERE frozen_at IS NULL))` (0054) and not as
+  "no frozen patch has this id": with every stored match on the current patch and two patches
+  frozen, the planner read the second form as "no match at all", planned the view for one game and
+  hashed all the games in its parallel workers' shared memory, which they do not have (every
+  refresh failed on this view from 2026-12-27 to the fix). A view that reads raw matches must not
+  filter them with `NOT EXISTS` on `patches`; a test of `refresh.integration.test.ts` checks the
+  planner's estimate in that state.
 
 The time-dependent inputs of a frozen copy (the players' ranks for the tier list, the mastery rows)
 are those of the freeze. A later change to what a served view computes recreates `<view>_live` and

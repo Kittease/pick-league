@@ -243,6 +243,56 @@ describe.skipIf(!URL_)('stats refresh (Postgres)', () => {
     expect(b?.workers).toBe('2');
   }, 60_000);
 
+  test('the experience curve is planned for the matches of the patches not frozen', async () => {
+    type PlanNode = {
+      'Relation Name'?: string;
+      'Plan Rows': number;
+      Plans?: PlanNode[];
+    };
+    const nodes = (n: PlanNode): PlanNode[] => [n, ...(n.Plans ?? []).flatMap(nodes)];
+    const reads = (n: PlanNode, table: string) =>
+      nodes(n).some((c) => c['Relation Name'] === table);
+    // Rolled back: the frozen patches are this test's alone.
+    class Undo extends Error {}
+    let seen = { rows: 0, found: 0, matches: 0 };
+    await db
+      .begin(async (tx) => {
+        // Production's usual state: every stored match on the current patch, older patches
+        // frozen (their matches deleted). From distinct counts alone, a planner takes "not of a
+        // frozen patch" for "no match at all" and plans the view for one game.
+        await tx`
+          INSERT INTO patches (id, ddragon_version, detected_at, frozen_at)
+          VALUES ('15.20', '15.20.1', now() - interval '60 days', now()),
+                 ('15.21', '15.21.1', now() - interval '30 days', now())`;
+        await tx`ANALYZE matches`;
+        await tx`ANALYZE patches`;
+        const [{ definition } = { definition: '' }] = await tx<{ definition: string }[]>`
+          SELECT pg_get_viewdef('stats_champion_experience_live'::regclass) AS definition`;
+        const [row] = await tx.unsafe<{ 'QUERY PLAN': { Plan: PlanNode }[] }[]>(
+          `EXPLAIN (FORMAT JSON) ${definition}`,
+        );
+        const [{ n } = { n: 0 }] = await tx<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM matches WHERE NOT is_remake`;
+        const plan = row?.['QUERY PLAN'][0]?.Plan;
+        // The matches as the plan expects them once filtered, before they meet their participants.
+        const filtered = plan
+          ? nodes(plan).filter((c) => reads(c, 'matches') && !reads(c, 'participants'))
+          : [];
+        seen = {
+          rows: Math.min(...filtered.map((c) => c['Plan Rows'])),
+          found: filtered.length,
+          matches: n,
+        };
+        throw new Undo();
+      })
+      .catch((err: unknown) => {
+        if (!(err instanceof Undo)) throw err;
+      });
+    expect(seen.found).toBeGreaterThan(0);
+    expect(seen.matches).toBeGreaterThan(100);
+    expect(seen.rows).toBeGreaterThan(seen.matches / 2);
+  }, 60_000);
+
   test('a view running past the statement timeout fails the refresh and frees the lock', async () => {
     await db.unsafe(`
       CREATE MATERIALIZED VIEW IF NOT EXISTS stats_test_slow AS
