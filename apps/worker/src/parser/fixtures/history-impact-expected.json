@@ -1,0 +1,1395 @@
+{
+  "note": "Per participant of one ranked game (every identity replaced): stats (what is stored), input (what the score reads), expected (points, axes, score and rank, 1 = best of the ten).",
+  "participants": [
+    {
+      "participantId": 1,
+      "stats": {
+        "objectiveDamage": 21035,
+        "firstBlood": false,
+        "firstTurretTakedown": true,
+        "goldPerMinute": 586.1175641481377,
+        "damagePerMinute": 1317.0896987628144,
+        "visionScorePerMinute": 0.8244557832730348,
+        "killParticipation": 0.5862068965517241,
+        "damageTakenShare": 0.25592995004127606,
+        "damageShare": 0.32288513473773395,
+        "soloKills": 7,
+        "pickKills": 5,
+        "savedAllies": 0,
+        "laneMinionsAt10": 76,
+        "jungleCsAt10": 2,
+        "enemyJungleKills": 0,
+        "buffsStolen": 0,
+        "supportQuestInTime": false,
+        "turretPlates": 21,
+        "initialCrabs": 0,
+        "scuttleCrabs": 0,
+        "controlWardCoverage": 0,
+        "controlWardsPlaced": 1,
+        "wardTakedowns": 2,
+        "stealthWardsPlaced": 10,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 5,
+        "objectives": {
+          "dragon": {
+            "taken": 0,
+            "setUp": 1,
+            "priority": 0
+          },
+          "baron": {
+            "taken": 0,
+            "setUp": 1,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 1
+          },
+          "grub": {
+            "taken": 2,
+            "setUp": 0,
+            "priority": 1
+          }
+        },
+        "gold15": 6990,
+        "xp15": 8712,
+        "cs15": 121,
+        "laneExpected": {
+          "gold": 734.4,
+          "xp": 543.8,
+          "cs": 12.98
+        }
+      },
+      "input": {
+        "position": "TOP",
+        "durationS": 1580,
+        "kills": 13,
+        "deaths": 5,
+        "assists": 4,
+        "cs": 213,
+        "goldPerMinute": 586.117564,
+        "damagePerMinute": 1317.089699,
+        "visionScorePerMinute": 0.824456,
+        "killParticipation": 0.586207,
+        "damageTakenShare": 0.25593,
+        "damageShare": 0.322885,
+        "firstBlood": false,
+        "soloKills": 7,
+        "pickKills": 5,
+        "savedAllies": 0,
+        "laneMinionsAt10": 76,
+        "jungleCsAt10": 2,
+        "enemyJungleKills": 0,
+        "buffsStolen": 0,
+        "supportQuestInTime": false,
+        "goldLead15": 1362.6,
+        "xpLead15": 1744.2,
+        "csLead15": 20.02,
+        "turretPlates": 21,
+        "initialCrabs": 0,
+        "visionRatio": 0.853791,
+        "controlWardCoverage": 0,
+        "controlWardsPlaced": 1,
+        "wardTakedowns": 2,
+        "stealthWardsPlaced": 10,
+        "objectives": {
+          "dragon": {
+            "taken": 0,
+            "setUp": 1,
+            "priority": 0
+          },
+          "baron": {
+            "taken": 0,
+            "setUp": 1,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 1
+          },
+          "grub": {
+            "taken": 2,
+            "setUp": 0,
+            "priority": 1
+          }
+        },
+        "objectiveDamage": 21035,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 5,
+        "firstTurretTakedown": true,
+        "scuttleCrabs": 0
+      },
+      "expected": {
+        "points": {
+          "fighting": 33.773336,
+          "farming": 23.394937,
+          "early": 9.0427,
+          "vision": 2.01122,
+          "objectives": 19.75
+        },
+        "axes": {
+          "fighting": 93.1,
+          "farming": 69.0,
+          "early": 73.9,
+          "vision": 27.4,
+          "objectives": 96.3
+        },
+        "score": 78.4,
+        "rank": 1
+      }
+    },
+    {
+      "participantId": 2,
+      "stats": {
+        "objectiveDamage": 41651,
+        "firstBlood": false,
+        "firstTurretTakedown": false,
+        "goldPerMinute": 521.3193075955223,
+        "damagePerMinute": 857.3371664069044,
+        "visionScorePerMinute": 0.5999875146031334,
+        "killParticipation": 0.6896551724137931,
+        "damageTakenShare": 0.298899530813845,
+        "damageShare": 0.21017659370579533,
+        "soloKills": 1,
+        "pickKills": 14,
+        "savedAllies": 0,
+        "laneMinionsAt10": 2,
+        "jungleCsAt10": 72.00000008940697,
+        "enemyJungleKills": 13,
+        "buffsStolen": 1,
+        "supportQuestInTime": false,
+        "turretPlates": 9,
+        "initialCrabs": 1,
+        "scuttleCrabs": 1,
+        "controlWardCoverage": 0,
+        "controlWardsPlaced": 0,
+        "wardTakedowns": 3,
+        "stealthWardsPlaced": 3,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 5,
+        "objectives": {
+          "dragon": {
+            "taken": 1,
+            "setUp": 0,
+            "priority": 0
+          },
+          "baron": {
+            "taken": 1,
+            "setUp": 0,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 1,
+            "setUp": 0,
+            "priority": 0
+          },
+          "grub": {
+            "taken": 3,
+            "setUp": 0,
+            "priority": 0
+          }
+        },
+        "gold15": 5992,
+        "xp15": 6204,
+        "cs15": 102,
+        "laneExpected": {
+          "gold": 90.9,
+          "xp": 108.7,
+          "cs": -0.37
+        }
+      },
+      "input": {
+        "position": "JUNGLE",
+        "durationS": 1580,
+        "kills": 9,
+        "deaths": 4,
+        "assists": 11,
+        "cs": 191,
+        "goldPerMinute": 521.319308,
+        "damagePerMinute": 857.337166,
+        "visionScorePerMinute": 0.599988,
+        "killParticipation": 0.689655,
+        "damageTakenShare": 0.2989,
+        "damageShare": 0.210177,
+        "firstBlood": false,
+        "soloKills": 1,
+        "pickKills": 14,
+        "savedAllies": 0,
+        "laneMinionsAt10": 2,
+        "jungleCsAt10": 72.0,
+        "enemyJungleKills": 13,
+        "buffsStolen": 1,
+        "supportQuestInTime": false,
+        "goldLead15": 264.1,
+        "xpLead15": -771.7,
+        "csLead15": -13.63,
+        "turretPlates": 9,
+        "initialCrabs": 1,
+        "visionRatio": 0.356645,
+        "controlWardCoverage": 0,
+        "controlWardsPlaced": 0,
+        "wardTakedowns": 3,
+        "stealthWardsPlaced": 3,
+        "objectives": {
+          "dragon": {
+            "taken": 1,
+            "setUp": 0,
+            "priority": 0
+          },
+          "baron": {
+            "taken": 1,
+            "setUp": 0,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 1,
+            "setUp": 0,
+            "priority": 0
+          },
+          "grub": {
+            "taken": 3,
+            "setUp": 0,
+            "priority": 0
+          }
+        },
+        "objectiveDamage": 41651,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 5,
+        "firstTurretTakedown": false,
+        "scuttleCrabs": 1
+      },
+      "expected": {
+        "points": {
+          "fighting": 29.250727,
+          "farming": 16.789116,
+          "early": 0.05285,
+          "vision": -2.49815,
+          "objectives": 11.08255
+        },
+        "axes": {
+          "fighting": 70.3,
+          "farming": 51.9,
+          "early": 46.4,
+          "vision": 0.0,
+          "objectives": 55.4
+        },
+        "score": 52.9,
+        "rank": 4
+      }
+    },
+    {
+      "participantId": 3,
+      "stats": {
+        "objectiveDamage": 18177,
+        "firstBlood": true,
+        "firstTurretTakedown": false,
+        "goldPerMinute": 430.77692523225755,
+        "damagePerMinute": 857.977435128162,
+        "visionScorePerMinute": 0.606762988832826,
+        "killParticipation": 0.3793103448275862,
+        "damageTakenShare": 0.16467665668060893,
+        "damageShare": 0.21033355587209712,
+        "soloKills": 0,
+        "pickKills": 8,
+        "savedAllies": 0,
+        "laneMinionsAt10": 89,
+        "jungleCsAt10": 0,
+        "enemyJungleKills": 0,
+        "buffsStolen": 0,
+        "supportQuestInTime": false,
+        "turretPlates": 7,
+        "initialCrabs": 0,
+        "scuttleCrabs": 0,
+        "controlWardCoverage": 0.7279840127632675,
+        "controlWardsPlaced": 2,
+        "wardTakedowns": 1,
+        "stealthWardsPlaced": 3,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 4,
+        "objectives": {
+          "dragon": {
+            "taken": 0,
+            "setUp": 1,
+            "priority": 0
+          },
+          "baron": {
+            "taken": 1,
+            "setUp": 0,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "grub": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          }
+        },
+        "gold15": 6099,
+        "xp15": 7925,
+        "cs15": 142,
+        "laneExpected": {
+          "gold": 154.3,
+          "xp": 20.7,
+          "cs": 10.53
+        }
+      },
+      "input": {
+        "position": "MIDDLE",
+        "durationS": 1580,
+        "kills": 5,
+        "deaths": 6,
+        "assists": 6,
+        "cs": 220,
+        "goldPerMinute": 430.776925,
+        "damagePerMinute": 857.977435,
+        "visionScorePerMinute": 0.606763,
+        "killParticipation": 0.37931,
+        "damageTakenShare": 0.164677,
+        "damageShare": 0.210334,
+        "firstBlood": true,
+        "soloKills": 0,
+        "pickKills": 8,
+        "savedAllies": 0,
+        "laneMinionsAt10": 89,
+        "jungleCsAt10": 0,
+        "enemyJungleKills": 0,
+        "buffsStolen": 0,
+        "supportQuestInTime": false,
+        "goldLead15": -675.3,
+        "xpLead15": 386.3,
+        "csLead15": 10.47,
+        "turretPlates": 7,
+        "initialCrabs": 0,
+        "visionRatio": 0.615328,
+        "controlWardCoverage": 0.727984,
+        "controlWardsPlaced": 2,
+        "wardTakedowns": 1,
+        "stealthWardsPlaced": 3,
+        "objectives": {
+          "dragon": {
+            "taken": 0,
+            "setUp": 1,
+            "priority": 0
+          },
+          "baron": {
+            "taken": 1,
+            "setUp": 0,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "grub": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          }
+        },
+        "objectiveDamage": 18177,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 4,
+        "firstTurretTakedown": false,
+        "scuttleCrabs": 0
+      },
+      "expected": {
+        "points": {
+          "fighting": 10.031409,
+          "farming": 21.012936,
+          "early": 1.95705,
+          "vision": -0.372003,
+          "objectives": 11.0
+        },
+        "axes": {
+          "fighting": 39.1,
+          "farming": 59.1,
+          "early": 50.8,
+          "vision": 20.3,
+          "objectives": 50.0
+        },
+        "score": 46.2,
+        "rank": 7
+      }
+    },
+    {
+      "participantId": 4,
+      "stats": {
+        "objectiveDamage": 8140,
+        "firstBlood": false,
+        "firstTurretTakedown": false,
+        "goldPerMinute": 425.49963855862666,
+        "damagePerMinute": 735.4567217552267,
+        "visionScorePerMinute": 0.9441354710092644,
+        "killParticipation": 0.3448275862068966,
+        "damageTakenShare": 0.09384522071060587,
+        "damageShare": 0.18029754763154707,
+        "soloKills": 0,
+        "pickKills": 8,
+        "savedAllies": 0,
+        "laneMinionsAt10": 73,
+        "jungleCsAt10": 0,
+        "enemyJungleKills": 0,
+        "buffsStolen": 0,
+        "supportQuestInTime": false,
+        "turretPlates": 10,
+        "initialCrabs": 0,
+        "scuttleCrabs": 0,
+        "controlWardCoverage": 0.20857194099435272,
+        "controlWardsPlaced": 3,
+        "wardTakedowns": 4,
+        "stealthWardsPlaced": 5,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 3,
+        "objectives": {
+          "dragon": {
+            "taken": 0,
+            "setUp": 1,
+            "priority": 0
+          },
+          "baron": {
+            "taken": 0,
+            "setUp": 1,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "grub": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          }
+        },
+        "gold15": 5477,
+        "xp15": 6455,
+        "cs15": 128,
+        "laneExpected": {
+          "gold": -214.9,
+          "xp": -82.3,
+          "cs": 2.96
+        }
+      },
+      "input": {
+        "position": "BOTTOM",
+        "durationS": 1580,
+        "kills": 1,
+        "deaths": 4,
+        "assists": 9,
+        "cs": 239,
+        "goldPerMinute": 425.499639,
+        "damagePerMinute": 735.456722,
+        "visionScorePerMinute": 0.944135,
+        "killParticipation": 0.344828,
+        "damageTakenShare": 0.093845,
+        "damageShare": 0.180298,
+        "firstBlood": false,
+        "soloKills": 0,
+        "pickKills": 8,
+        "savedAllies": 0,
+        "laneMinionsAt10": 73,
+        "jungleCsAt10": 0,
+        "enemyJungleKills": 0,
+        "buffsStolen": 0,
+        "supportQuestInTime": false,
+        "goldLead15": -1218.1,
+        "xpLead15": -615.7,
+        "csLead15": -17.96,
+        "turretPlates": 10,
+        "initialCrabs": 0,
+        "visionRatio": 1.254853,
+        "controlWardCoverage": 0.208572,
+        "controlWardsPlaced": 3,
+        "wardTakedowns": 4,
+        "stealthWardsPlaced": 5,
+        "objectives": {
+          "dragon": {
+            "taken": 0,
+            "setUp": 1,
+            "priority": 0
+          },
+          "baron": {
+            "taken": 0,
+            "setUp": 1,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "grub": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          }
+        },
+        "objectiveDamage": 8140,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 3,
+        "firstTurretTakedown": false,
+        "scuttleCrabs": 0
+      },
+      "expected": {
+        "points": {
+          "fighting": 7.188644,
+          "farming": 16.516694,
+          "early": -1.93735,
+          "vision": 3.268651,
+          "objectives": 7.2268
+        },
+        "axes": {
+          "fighting": 32.1,
+          "farming": 50.8,
+          "early": 38.5,
+          "vision": 52.4,
+          "objectives": 31.4
+        },
+        "score": 38.9,
+        "rank": 8
+      }
+    },
+    {
+      "participantId": 5,
+      "stats": {
+        "objectiveDamage": 5331,
+        "firstBlood": true,
+        "firstTurretTakedown": true,
+        "goldPerMinute": 325.53034464179257,
+        "damagePerMinute": 311.2666833230815,
+        "visionScorePerMinute": 3.0090329836965273,
+        "killParticipation": 0.6896551724137931,
+        "damageTakenShare": 0.1866486417536641,
+        "damageShare": 0.07630716805282653,
+        "soloKills": 0,
+        "pickKills": 15,
+        "savedAllies": 0,
+        "laneMinionsAt10": 18,
+        "jungleCsAt10": 0,
+        "enemyJungleKills": 0,
+        "buffsStolen": 0,
+        "supportQuestInTime": true,
+        "turretPlates": 14,
+        "initialCrabs": 0,
+        "scuttleCrabs": 0,
+        "controlWardCoverage": 0.43942777620681006,
+        "controlWardsPlaced": 7,
+        "wardTakedowns": 6,
+        "stealthWardsPlaced": 29,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 7,
+        "objectives": {
+          "dragon": {
+            "taken": 0,
+            "setUp": 1,
+            "priority": 0
+          },
+          "baron": {
+            "taken": 1,
+            "setUp": 0,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "grub": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          }
+        },
+        "gold15": 4265,
+        "xp15": 3481,
+        "cs15": 20,
+        "laneExpected": {
+          "gold": -214.9,
+          "xp": -82.3,
+          "cs": 2.96
+        }
+      },
+      "input": {
+        "position": "UTILITY",
+        "durationS": 1580,
+        "kills": 1,
+        "deaths": 5,
+        "assists": 19,
+        "cs": 24,
+        "goldPerMinute": 325.530345,
+        "damagePerMinute": 311.266683,
+        "visionScorePerMinute": 3.009033,
+        "killParticipation": 0.689655,
+        "damageTakenShare": 0.186649,
+        "damageShare": 0.076307,
+        "firstBlood": true,
+        "soloKills": 0,
+        "pickKills": 15,
+        "savedAllies": 0,
+        "laneMinionsAt10": 18,
+        "jungleCsAt10": 0,
+        "enemyJungleKills": 0,
+        "buffsStolen": 0,
+        "supportQuestInTime": true,
+        "goldLead15": 27.9,
+        "xpLead15": -1086.7,
+        "csLead15": 3.04,
+        "turretPlates": 14,
+        "initialCrabs": 0,
+        "visionRatio": 0.704131,
+        "controlWardCoverage": 0.439428,
+        "controlWardsPlaced": 7,
+        "wardTakedowns": 6,
+        "stealthWardsPlaced": 29,
+        "objectives": {
+          "dragon": {
+            "taken": 0,
+            "setUp": 1,
+            "priority": 0
+          },
+          "baron": {
+            "taken": 1,
+            "setUp": 0,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "grub": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          }
+        },
+        "objectiveDamage": 5331,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 7,
+        "firstTurretTakedown": true,
+        "scuttleCrabs": 0
+      },
+      "expected": {
+        "points": {
+          "fighting": 24.295105,
+          "farming": 4.831821,
+          "early": -3.1485,
+          "vision": 17.900007,
+          "objectives": 7.0
+        },
+        "axes": {
+          "fighting": 66.6,
+          "farming": 58.3,
+          "early": 35.0,
+          "vision": 71.3,
+          "objectives": 46.7
+        },
+        "score": 57.8,
+        "rank": 3
+      }
+    },
+    {
+      "participantId": 6,
+      "stats": {
+        "objectiveDamage": 4728,
+        "firstBlood": false,
+        "firstTurretTakedown": false,
+        "goldPerMinute": 360.5576996551778,
+        "damagePerMinute": 894.3359648625037,
+        "visionScorePerMinute": 0.9656415009271989,
+        "killParticipation": 0.375,
+        "damageTakenShare": 0.22625500558765363,
+        "damageShare": 0.25510719577727975,
+        "soloKills": 1,
+        "pickKills": 8,
+        "savedAllies": 0,
+        "laneMinionsAt10": 48,
+        "jungleCsAt10": 0,
+        "enemyJungleKills": 0,
+        "buffsStolen": 0,
+        "supportQuestInTime": false,
+        "turretPlates": 5,
+        "initialCrabs": 0,
+        "scuttleCrabs": 0,
+        "controlWardCoverage": 0,
+        "controlWardsPlaced": 0,
+        "wardTakedowns": 0,
+        "stealthWardsPlaced": 10,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 0,
+        "objectives": {
+          "dragon": {
+            "taken": 0,
+            "setUp": 1,
+            "priority": 0
+          },
+          "baron": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "grub": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          }
+        },
+        "gold15": 4893,
+        "xp15": 6424,
+        "cs15": 88,
+        "laneExpected": {
+          "gold": -734.4,
+          "xp": -543.8,
+          "cs": -12.98
+        }
+      },
+      "input": {
+        "position": "TOP",
+        "durationS": 1580,
+        "kills": 6,
+        "deaths": 8,
+        "assists": 3,
+        "cs": 161,
+        "goldPerMinute": 360.5577,
+        "damagePerMinute": 894.335965,
+        "visionScorePerMinute": 0.965642,
+        "killParticipation": 0.375,
+        "damageTakenShare": 0.226255,
+        "damageShare": 0.255107,
+        "firstBlood": false,
+        "soloKills": 1,
+        "pickKills": 8,
+        "savedAllies": 0,
+        "laneMinionsAt10": 48,
+        "jungleCsAt10": 0,
+        "enemyJungleKills": 0,
+        "buffsStolen": 0,
+        "supportQuestInTime": false,
+        "goldLead15": -1362.6,
+        "xpLead15": -1744.2,
+        "csLead15": -20.02,
+        "turretPlates": 5,
+        "initialCrabs": 0,
+        "visionRatio": 1.171247,
+        "controlWardCoverage": 0,
+        "controlWardsPlaced": 0,
+        "wardTakedowns": 0,
+        "stealthWardsPlaced": 10,
+        "objectives": {
+          "dragon": {
+            "taken": 0,
+            "setUp": 1,
+            "priority": 0
+          },
+          "baron": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "grub": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          }
+        },
+        "objectiveDamage": 4728,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 0,
+        "firstTurretTakedown": false,
+        "scuttleCrabs": 0
+      },
+      "expected": {
+        "points": {
+          "fighting": 7.599374,
+          "farming": -0.168694,
+          "early": -5.0427,
+          "vision": 3.648552,
+          "objectives": 3.13472
+        },
+        "axes": {
+          "fighting": 37.4,
+          "farming": 8.5,
+          "early": 27.7,
+          "vision": 42.3,
+          "objectives": 15.3
+        },
+        "score": 25.1,
+        "rank": 10
+      }
+    },
+    {
+      "participantId": 7,
+      "stats": {
+        "objectiveDamage": 14266,
+        "firstBlood": false,
+        "firstTurretTakedown": false,
+        "goldPerMinute": 379.9462539054465,
+        "damagePerMinute": 654.0714202355941,
+        "visionScorePerMinute": 1.6823086599868373,
+        "killParticipation": 0.5,
+        "damageTakenShare": 0.2848333744738553,
+        "damageShare": 0.18657230885265597,
+        "soloKills": 0,
+        "pickKills": 10,
+        "savedAllies": 0,
+        "laneMinionsAt10": 7,
+        "jungleCsAt10": 76.00000008940697,
+        "enemyJungleKills": 6,
+        "buffsStolen": 0,
+        "supportQuestInTime": false,
+        "turretPlates": 0,
+        "initialCrabs": 1,
+        "scuttleCrabs": 5,
+        "controlWardCoverage": 0.34604637445618713,
+        "controlWardsPlaced": 3,
+        "wardTakedowns": 6,
+        "stealthWardsPlaced": 4,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 0,
+        "objectives": {
+          "dragon": {
+            "taken": 3,
+            "setUp": 0,
+            "priority": 0
+          },
+          "baron": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "grub": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          }
+        },
+        "gold15": 5637,
+        "xp15": 6867,
+        "cs15": 116,
+        "laneExpected": {
+          "gold": -90.9,
+          "xp": -108.7,
+          "cs": 0.37
+        }
+      },
+      "input": {
+        "position": "JUNGLE",
+        "durationS": 1580,
+        "kills": 2,
+        "deaths": 2,
+        "assists": 10,
+        "cs": 194,
+        "goldPerMinute": 379.946254,
+        "damagePerMinute": 654.07142,
+        "visionScorePerMinute": 1.682309,
+        "killParticipation": 0.5,
+        "damageTakenShare": 0.284833,
+        "damageShare": 0.186572,
+        "firstBlood": false,
+        "soloKills": 0,
+        "pickKills": 10,
+        "savedAllies": 0,
+        "laneMinionsAt10": 7,
+        "jungleCsAt10": 76.0,
+        "enemyJungleKills": 6,
+        "buffsStolen": 0,
+        "supportQuestInTime": false,
+        "goldLead15": -264.1,
+        "xpLead15": 771.7,
+        "csLead15": 13.63,
+        "turretPlates": 0,
+        "initialCrabs": 1,
+        "visionRatio": 2.803906,
+        "controlWardCoverage": 0.346046,
+        "controlWardsPlaced": 3,
+        "wardTakedowns": 6,
+        "stealthWardsPlaced": 4,
+        "objectives": {
+          "dragon": {
+            "taken": 3,
+            "setUp": 0,
+            "priority": 0
+          },
+          "baron": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "grub": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          }
+        },
+        "objectiveDamage": 14266,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 0,
+        "firstTurretTakedown": false,
+        "scuttleCrabs": 5
+      },
+      "expected": {
+        "points": {
+          "fighting": 18.727732,
+          "farming": 10.198214,
+          "early": 2.94715,
+          "vision": 11.116394,
+          "objectives": 8.7133
+        },
+        "axes": {
+          "fighting": 48.4,
+          "farming": 28.8,
+          "early": 57.5,
+          "vision": 100,
+          "objectives": 43.6
+        },
+        "score": 50.2,
+        "rank": 6
+      }
+    },
+    {
+      "participantId": 8,
+      "stats": {
+        "objectiveDamage": 5789,
+        "firstBlood": false,
+        "firstTurretTakedown": false,
+        "goldPerMinute": 401.4058950858137,
+        "damagePerMinute": 617.3110914814683,
+        "visionScorePerMinute": 0.9860798206837738,
+        "killParticipation": 0.375,
+        "damageTakenShare": 0.20877248758564843,
+        "damageShare": 0.1760865129630121,
+        "soloKills": 2,
+        "pickKills": 6,
+        "savedAllies": 0,
+        "laneMinionsAt10": 85,
+        "jungleCsAt10": 0,
+        "enemyJungleKills": 0,
+        "buffsStolen": 0,
+        "supportQuestInTime": false,
+        "turretPlates": 3,
+        "initialCrabs": 0,
+        "scuttleCrabs": 1,
+        "controlWardCoverage": 0.3835244020936154,
+        "controlWardsPlaced": 1,
+        "wardTakedowns": 5,
+        "stealthWardsPlaced": 4,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 1,
+        "objectives": {
+          "dragon": {
+            "taken": 1,
+            "setUp": 1,
+            "priority": 0
+          },
+          "baron": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "grub": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          }
+        },
+        "gold15": 6620,
+        "xp15": 7518,
+        "cs15": 121,
+        "laneExpected": {
+          "gold": -154.3,
+          "xp": -20.7,
+          "cs": -10.53
+        }
+      },
+      "input": {
+        "position": "MIDDLE",
+        "durationS": 1580,
+        "kills": 5,
+        "deaths": 9,
+        "assists": 4,
+        "cs": 202,
+        "goldPerMinute": 401.405895,
+        "damagePerMinute": 617.311091,
+        "visionScorePerMinute": 0.98608,
+        "killParticipation": 0.375,
+        "damageTakenShare": 0.208772,
+        "damageShare": 0.176087,
+        "firstBlood": false,
+        "soloKills": 2,
+        "pickKills": 6,
+        "savedAllies": 0,
+        "laneMinionsAt10": 85,
+        "jungleCsAt10": 0,
+        "enemyJungleKills": 0,
+        "buffsStolen": 0,
+        "supportQuestInTime": false,
+        "goldLead15": 675.3,
+        "xpLead15": -386.3,
+        "csLead15": -10.47,
+        "turretPlates": 3,
+        "initialCrabs": 0,
+        "visionRatio": 1.625148,
+        "controlWardCoverage": 0.383524,
+        "controlWardsPlaced": 1,
+        "wardTakedowns": 5,
+        "stealthWardsPlaced": 4,
+        "objectives": {
+          "dragon": {
+            "taken": 1,
+            "setUp": 1,
+            "priority": 0
+          },
+          "baron": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "grub": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          }
+        },
+        "objectiveDamage": 5789,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 1,
+        "firstTurretTakedown": false,
+        "scuttleCrabs": 1
+      },
+      "expected": {
+        "points": {
+          "fighting": 1.994585,
+          "farming": 17.06086,
+          "early": 1.04295,
+          "vision": 4.302856,
+          "objectives": 6.13936
+        },
+        "axes": {
+          "fighting": 23.0,
+          "farming": 47.2,
+          "early": 47.1,
+          "vision": 64.8,
+          "objectives": 27.9
+        },
+        "score": 36.8,
+        "rank": 9
+      }
+    },
+    {
+      "participantId": 9,
+      "stats": {
+        "objectiveDamage": 10312,
+        "firstBlood": false,
+        "firstTurretTakedown": false,
+        "goldPerMinute": 487.30543954596186,
+        "damagePerMinute": 859.4652666124368,
+        "visionScorePerMinute": 0.752387555637849,
+        "killParticipation": 0.4166666666666667,
+        "damageTakenShare": 0.1257413221134592,
+        "damageShare": 0.24516041247114498,
+        "soloKills": 1,
+        "pickKills": 6,
+        "savedAllies": 0,
+        "laneMinionsAt10": 84,
+        "jungleCsAt10": 0,
+        "enemyJungleKills": 0,
+        "buffsStolen": 0,
+        "supportQuestInTime": false,
+        "turretPlates": 6,
+        "initialCrabs": 0,
+        "scuttleCrabs": 0,
+        "controlWardCoverage": 0.2710204520911341,
+        "controlWardsPlaced": 2,
+        "wardTakedowns": 3,
+        "stealthWardsPlaced": 6,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 1,
+        "objectives": {
+          "dragon": {
+            "taken": 2,
+            "setUp": 0,
+            "priority": 0
+          },
+          "baron": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "grub": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          }
+        },
+        "gold15": 6910,
+        "xp15": 7153,
+        "cs15": 143,
+        "laneExpected": {
+          "gold": 214.9,
+          "xp": 82.3,
+          "cs": -2.96
+        }
+      },
+      "input": {
+        "position": "BOTTOM",
+        "durationS": 1580,
+        "kills": 7,
+        "deaths": 5,
+        "assists": 3,
+        "cs": 246,
+        "goldPerMinute": 487.30544,
+        "damagePerMinute": 859.465267,
+        "visionScorePerMinute": 0.752388,
+        "killParticipation": 0.416667,
+        "damageTakenShare": 0.125741,
+        "damageShare": 0.24516,
+        "firstBlood": false,
+        "soloKills": 1,
+        "pickKills": 6,
+        "savedAllies": 0,
+        "laneMinionsAt10": 84,
+        "jungleCsAt10": 0,
+        "enemyJungleKills": 0,
+        "buffsStolen": 0,
+        "supportQuestInTime": false,
+        "goldLead15": 1218.1,
+        "xpLead15": 615.7,
+        "csLead15": 17.96,
+        "turretPlates": 6,
+        "initialCrabs": 0,
+        "visionRatio": 0.796906,
+        "controlWardCoverage": 0.27102,
+        "controlWardsPlaced": 2,
+        "wardTakedowns": 3,
+        "stealthWardsPlaced": 6,
+        "objectives": {
+          "dragon": {
+            "taken": 2,
+            "setUp": 0,
+            "priority": 0
+          },
+          "baron": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "grub": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          }
+        },
+        "objectiveDamage": 10312,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 1,
+        "firstTurretTakedown": false,
+        "scuttleCrabs": 0
+      },
+      "expected": {
+        "points": {
+          "fighting": 12.848576,
+          "farming": 23.537407,
+          "early": 6.23735,
+          "vision": 1.010528,
+          "objectives": 5.98744
+        },
+        "axes": {
+          "fighting": 43.0,
+          "farming": 72.4,
+          "early": 65.8,
+          "vision": 31.9,
+          "objectives": 26.0
+        },
+        "score": 50.6,
+        "rank": 5
+      }
+    },
+    {
+      "participantId": 10,
+      "stats": {
+        "objectiveDamage": 1867,
+        "firstBlood": false,
+        "firstTurretTakedown": false,
+        "goldPerMinute": 327.6789444190512,
+        "damagePerMinute": 480.5423972940537,
+        "visionScorePerMinute": 4.273398747792975,
+        "killParticipation": 0.75,
+        "damageTakenShare": 0.15439781023938343,
+        "damageShare": 0.13707356993590725,
+        "soloKills": 1,
+        "pickKills": 15,
+        "savedAllies": 0,
+        "laneMinionsAt10": 9,
+        "jungleCsAt10": 0,
+        "enemyJungleKills": 0,
+        "buffsStolen": 0,
+        "supportQuestInTime": true,
+        "turretPlates": 0,
+        "initialCrabs": 0,
+        "scuttleCrabs": 0,
+        "controlWardCoverage": 0.2787546741112419,
+        "controlWardsPlaced": 7,
+        "wardTakedowns": 15,
+        "stealthWardsPlaced": 30,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 0,
+        "objectives": {
+          "dragon": {
+            "taken": 1,
+            "setUp": 1,
+            "priority": 1
+          },
+          "baron": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "grub": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          }
+        },
+        "gold15": 4452,
+        "xp15": 4650,
+        "cs15": 14,
+        "laneExpected": {
+          "gold": 214.9,
+          "xp": 82.3,
+          "cs": -2.96
+        }
+      },
+      "input": {
+        "position": "UTILITY",
+        "durationS": 1580,
+        "kills": 4,
+        "deaths": 5,
+        "assists": 14,
+        "cs": 28,
+        "goldPerMinute": 327.678944,
+        "damagePerMinute": 480.542397,
+        "visionScorePerMinute": 4.273399,
+        "killParticipation": 0.75,
+        "damageTakenShare": 0.154398,
+        "damageShare": 0.137074,
+        "firstBlood": false,
+        "soloKills": 1,
+        "pickKills": 15,
+        "savedAllies": 0,
+        "laneMinionsAt10": 9,
+        "jungleCsAt10": 0,
+        "enemyJungleKills": 0,
+        "buffsStolen": 0,
+        "supportQuestInTime": true,
+        "goldLead15": -27.9,
+        "xpLead15": 1086.7,
+        "csLead15": -3.04,
+        "turretPlates": 0,
+        "initialCrabs": 0,
+        "visionRatio": 1.42019,
+        "controlWardCoverage": 0.278755,
+        "controlWardsPlaced": 7,
+        "wardTakedowns": 15,
+        "stealthWardsPlaced": 30,
+        "objectives": {
+          "dragon": {
+            "taken": 1,
+            "setUp": 1,
+            "priority": 1
+          },
+          "baron": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "herald": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          },
+          "grub": {
+            "taken": 0,
+            "setUp": 0,
+            "priority": 0
+          }
+        },
+        "objectiveDamage": 1867,
+        "epicMonsterSteals": 0,
+        "turretTakedowns": 0,
+        "firstTurretTakedown": false,
+        "scuttleCrabs": 0
+      },
+      "expected": {
+        "points": {
+          "fighting": 25.259374,
+          "farming": 4.960737,
+          "early": 3.1485,
+          "vision": 21.517025,
+          "objectives": 6.0
+        },
+        "axes": {
+          "fighting": 68.8,
+          "farming": 59.1,
+          "early": 65.0,
+          "vision": 89.8,
+          "objectives": 40.0
+        },
+        "score": 66.6,
+        "rank": 2
+      }
+    }
+  ]
+}

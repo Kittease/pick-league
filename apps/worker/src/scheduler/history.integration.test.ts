@@ -17,7 +17,12 @@ import {
   requestLobbyLookup,
   storeRankSnapshots,
 } from '@pick-league/db';
-import type { CurrentGameInfoDto } from '@pick-league/shared';
+import {
+  type CurrentGameInfoDto,
+  type HistoryImpactStats,
+  type LaneSums,
+  laneExpectation,
+} from '@pick-league/shared';
 import { PRIORITY } from '../riot/client.ts';
 import { PlatformWorker } from './platform-worker.ts';
 import {
@@ -139,6 +144,37 @@ d('PlatformWorker: ranked history of the app users (Postgres)', () => {
         SELECT match_id FROM app_user_matches WHERE puuid = ${puuid} ORDER BY match_id`
     ).map((r) => r.match_id);
 
+  /** The impact score's inputs stored for each player of a game, by participant id. */
+  const impactStatsOf = async (id: string) =>
+    new Map(
+      (
+        await db<{ participant_id: number; impact_stats: HistoryImpactStats | null }[]>`
+          SELECT participant_id, impact_stats FROM history_participants WHERE match_id = ${id}`
+      ).map((r) => [r.participant_id, r.impact_stats]),
+    );
+
+  /** Lists the given games for the user, whose backfill is done. */
+  const listGames = async (worker: PlatformWorker, ids: readonly string[]) => {
+    await register();
+    await backfilled();
+    riot.matchIds.set(ME, [...ids]);
+    await requestHistorySync(db, ME, new Date(t));
+    await worker.processHistory();
+  };
+
+  /** Lanes of a champion against another at 15 minutes, on one patch. */
+  const seedLane = (
+    patch: string,
+    own: readonly [position: string, championId: number],
+    enemy: readonly [position: string, championId: number],
+    sums: LaneSums,
+  ) => db`
+    INSERT INTO stats_champion_lane_phase_sums (patch, position, champion_id, enemy_position,
+      enemy_id, games, gold_10_sum, xp_10_sum, cs_10_sum, games_15, gold_15_sum, xp_15_sum,
+      cs_15_sum)
+    VALUES (${patch}, ${own[0]}::"position", ${own[1]}, ${enemy[0]}::"position", ${enemy[1]}, 0, 0,
+      0, 0, ${sums.games15}, ${sums.gold15Sum}, ${sums.xp15Sum}, ${sums.cs15Sum})`;
+
   /**
    * A user whose first listing and season backfill are done: the next listing starts 2 h before
    * `t`.
@@ -170,8 +206,15 @@ d('PlatformWorker: ranked history of the app users (Postgres)', () => {
     for (const id of ['EUW1_9000000003', 'EUW1_9000000002', 'EUW1_9000000001']) {
       expect(riot.matchPriorities.get(id)).toBe(PRIORITY.HISTORY);
     }
-    // No timeline: end-of-game figures only.
-    expect(riot.calls.filter((c) => c.startsWith('timeline:'))).toEqual([]);
+    // Each game kept costs its timeline too, right after the match; the other queue's does not.
+    expect(riot.calls.filter((c) => /^(match|timeline):/.test(c))).toEqual([
+      'match:EUW1_9000000003',
+      'timeline:EUW1_9000000003',
+      'match:EUW1_9000000002',
+      'timeline:EUW1_9000000002',
+      'match:EUW1_9000000001',
+    ]);
+    expect(riot.timelinePriorities.get('EUW1_9000000003')).toBe(PRIORITY.HISTORY);
     expect(await historyOf()).toEqual(['EUW1_9000000002', 'EUW1_9000000003']);
     expect(await count(db, 'history_participants')).toBe(20);
     const [game] = await db<{ queue_id: number; game_id: string; remake: boolean }[]>`
@@ -466,7 +509,156 @@ d('PlatformWorker: ranked history of the app users (Postgres)', () => {
     expect((await userRow())?.history_sync_at).toBeNull();
   });
 
-  test('a game stored without the lane and control wards bought is fetched once more', async () => {
+  test('a game is stored with what the impact score reads, for one match and one timeline', async () => {
+    const id = 'EUW1_9500000001';
+    const m = rankedMatch(id, t - HOUR);
+    const [me, jungler, middle] = m.match.info.participants;
+    if (!me || !jungler || !middle) throw new Error('empty fixture');
+    me.challenges = { goldPerMinute: 412.5, soloKills: 2 };
+    delete middle.challenges;
+    riot.matches.set(id, m);
+    await listGames(makeWorker(), [id]);
+
+    expect(riot.calls.filter((c) => /^(match|timeline):/.test(c))).toEqual([
+      `match:${id}`,
+      `timeline:${id}`,
+    ]);
+    const stats = await impactStatsOf(id);
+    expect(stats.size).toBe(10);
+    expect(stats.get(1)).toMatchObject({
+      goldPerMinute: 412.5,
+      soloKills: 2,
+      // No lane of these champions known: nobody is expected ahead.
+      laneExpected: { gold: 0, xp: 0, cs: 0 },
+    });
+    expect(Object.keys(stats.get(1)?.objectives ?? {}).sort()).toEqual([
+      'baron',
+      'dragon',
+      'grub',
+      'herald',
+    ]);
+    // Nothing sent for a player: SQL NULL, not the JSON null.
+    expect(await count(db, 'history_participants WHERE impact_stats IS NULL')).toBe(1);
+    expect(stats.get(3)).toBeNull();
+    // Riot could not tell the enemy bot laner: their lane has no matchup, nor the user's allies'.
+    expect(stats.get(9)?.laneExpected).toBeNull();
+    expect(stats.get(4)?.laneExpected).toBeNull();
+  });
+
+  test('what the matchup gives on average comes from the lanes of every patch', async () => {
+    const id = 'EUW1_9500000002';
+    const m = rankedMatch(id, t - HOUR);
+    const adc = m.match.info.participants[8];
+    if (adc) adc.teamPosition = 'BOTTOM';
+    riot.matches.set(id, m);
+    const champion = (n: number) => m.match.info.participants[n - 1]?.championId ?? 0;
+    const lane = (games15: number, gold: number, xp: number, cs: number): LaneSums => ({
+      games15,
+      gold15Sum: gold,
+      xp15Sum: xp,
+      cs15Sum: cs,
+    });
+    await db`INSERT INTO patches (id, ddragon_version) VALUES ('16.21', '16.21.1'), ('16.22', '16.22.1')`;
+    const top = ['TOP', champion(1)] as const;
+    const enemyTop = ['TOP', champion(6)] as const;
+    await seedLane('16.21', top, enemyTop, lane(40, 20_000, 10_000, 200));
+    await seedLane('16.22', top, enemyTop, lane(60, -5_000, 2_000, 40));
+    // Against a champion who is not in the game: part of the champion's average only.
+    await seedLane('16.22', top, ['TOP', 9999], lane(100, 30_000, 3_000, 100));
+    // The bot lane: two against two.
+    const bot = ['BOTTOM', champion(4)] as const;
+    await seedLane('16.21', bot, ['BOTTOM', champion(9)], lane(50, 40_000, 8_000, 300));
+    await seedLane('16.22', bot, ['UTILITY', champion(10)], lane(30, 12_000, -3_000, 90));
+    await listGames(makeWorker(), [id]);
+
+    const stats = await impactStatsOf(id);
+    const mine = { position: 'TOP', championId: champion(1) } as const;
+    const theirs = { position: 'TOP', championId: champion(6) } as const;
+    const pairs = [
+      {
+        ...mine,
+        enemyPosition: theirs.position,
+        enemyId: theirs.championId,
+        ...lane(100, 15_000, 12_000, 240),
+      },
+    ];
+    const averages = [{ ...mine, ...lane(200, 45_000, 15_000, 340) }];
+    const expected = laneExpectation(mine, null, [theirs], pairs, averages);
+    expect(expected?.gold).toBeGreaterThan(100);
+    expect(stats.get(1)?.laneExpected).toEqual(expected);
+    // The enemy's lane is not known from their side: the champions' averages alone.
+    expect(stats.get(6)?.laneExpected?.gold).toBeLessThan(0);
+
+    const [adcMe, support, adcEnemy, supportEnemy] = [
+      { position: 'BOTTOM', championId: champion(4) },
+      { position: 'UTILITY', championId: champion(5) },
+      { position: 'BOTTOM', championId: champion(9) },
+      { position: 'UTILITY', championId: champion(10) },
+    ] as const;
+    const botPairs = [
+      {
+        ...adcMe,
+        enemyPosition: adcEnemy.position,
+        enemyId: adcEnemy.championId,
+        ...lane(50, 40_000, 8_000, 300),
+      },
+      {
+        ...adcMe,
+        enemyPosition: supportEnemy.position,
+        enemyId: supportEnemy.championId,
+        ...lane(30, 12_000, -3_000, 90),
+      },
+    ];
+    // A champion's average is over the enemies of its own position.
+    const botAverages = [{ ...adcMe, ...lane(50, 40_000, 8_000, 300) }];
+    const botExpected = laneExpectation(
+      adcMe,
+      support,
+      [adcEnemy, supportEnemy],
+      botPairs,
+      botAverages,
+    );
+    expect(botExpected?.gold).toBeGreaterThan(0);
+    expect(stats.get(4)?.laneExpected).toEqual(botExpected);
+    // The two players of the lane share its lead.
+    expect(stats.get(5)?.laneExpected).toEqual(botExpected);
+  });
+
+  test('a remake costs no timeline and has nothing to score', async () => {
+    const id = 'EUW1_9500000003';
+    const m = rankedMatch(id, t - HOUR);
+    m.match.info.gameDuration = 200;
+    for (const p of m.match.info.participants) p.gameEndedInEarlySurrender = true;
+    riot.matches.set(id, m);
+    await listGames(makeWorker(), [id]);
+    expect(await historyOf()).toEqual([id]);
+    expect(riot.calls.filter((c) => c.startsWith('timeline:'))).toEqual([]);
+    expect(await count(db, 'history_participants WHERE impact_stats IS NULL')).toBe(10);
+  });
+
+  test('a timeline Riot does not serve: the game is stored without; one that fails: tried again', async () => {
+    const ids = ['EUW1_9500000004', 'EUW1_9500000005'] as const;
+    for (const id of ids) riot.matches.set(id, rankedMatch(id, t - HOUR));
+    riot.missingTimelines.add(ids[0]);
+    riot.errors.set(`timeline:${ids[1]}`, [
+      Object.assign(new Error('socket closed'), { code: 'ECONNRESET' }),
+    ]);
+    const worker = makeWorker();
+    await listGames(worker, ids);
+    expect(await historyOf()).toEqual([ids[0]]);
+    expect([...(await impactStatsOf(ids[0])).values()].every((s) => s === null)).toBe(true);
+    expect(await userRow()).toMatchObject({
+      history_sync_at: new Date(t + MIN),
+      history_sync_tries: 1,
+    });
+
+    t += MIN;
+    await worker.processHistory();
+    expect(await historyOf()).toEqual([...ids]);
+    expect((await impactStatsOf(ids[1])).get(1)).not.toBeNull();
+  });
+
+  test('a game stored without the lane, control wards bought and impact inputs is fetched once more', async () => {
     await register();
     await backfilled();
     const ids = ['EUW1_9400000001', 'EUW1_9400000002'] as const;
@@ -483,27 +675,50 @@ d('PlatformWorker: ranked history of the app users (Postgres)', () => {
     await requestHistorySync(db, ME, new Date(t));
     const worker = makeWorker();
     await worker.processHistory();
-    // As migration 0052 leaves the games stored before it; Riot no longer serves the second.
-    await db`UPDATE history_participants SET position = NULL, control_wards_bought = NULL`;
+    // As migrations 0052 and 0053 leave the games stored before them; Riot no longer serves the
+    // second.
+    await db`
+      UPDATE history_participants
+      SET position = NULL, control_wards_bought = NULL, impact_stats = NULL`;
     await db`UPDATE history_matches SET refetch_at = ${new Date(t)}`;
     riot.matches.delete(ids[1]);
-    riot.errors.set(`match:${ids[0]}`, [
-      Object.assign(new Error('socket closed'), { code: 'ECONNRESET' }),
-    ]);
+    const closed = () => Object.assign(new Error('socket closed'), { code: 'ECONNRESET' });
+    riot.errors.set(`match:${ids[0]}`, [closed()]);
+    riot.errors.set(`timeline:${ids[0]}`, [closed()]);
     riot.calls = [];
+    const due = async () =>
+      (
+        await db<{ match_id: string; refetch_at: Date; refetch_tries: number }[]>`
+          SELECT match_id, refetch_at, refetch_tries FROM history_matches
+          WHERE refetch_at IS NOT NULL`
+      ).map((r) => [r.match_id, r.refetch_at, r.refetch_tries]);
 
     // One game a tick; the one that failed is due again a minute later.
     await worker.processHistory();
     await worker.processHistory();
+    expect(await due()).toEqual([[ids[0], new Date(t + MIN), 1]]);
+    // Its timeline fails next: due again, nothing written.
     t += MIN;
     await worker.processHistory();
+    expect(await due()).toEqual([[ids[0], new Date(t + 2 * MIN), 2]]);
+    expect(await count(db, 'history_participants WHERE impact_stats IS NOT NULL')).toBe(0);
+    t += 2 * MIN;
     await worker.processHistory();
-    expect(riot.calls.filter((c) => c.startsWith('match:')).sort()).toEqual([
+    await worker.processHistory();
+    expect(riot.calls.filter((c) => /^(match|timeline):/.test(c)).sort()).toEqual([
+      `match:${ids[0]}`,
       `match:${ids[0]}`,
       `match:${ids[0]}`,
       `match:${ids[1]}`,
+      `timeline:${ids[0]}`,
+      `timeline:${ids[0]}`,
     ]);
     expect(riot.matchPriorities.get(ids[0])).toBe(PRIORITY.HISTORY_BACKFILL);
+    expect(riot.timelinePriorities.get(ids[0])).toBe(PRIORITY.HISTORY_BACKFILL);
+    const filled = await impactStatsOf(ids[0]);
+    expect(filled.get(1)).toMatchObject({ laneExpected: { gold: 0, xp: 0, cs: 0 } });
+    expect([...filled.values()].every((s) => s !== null)).toBe(true);
+    expect([...(await impactStatsOf(ids[1])).values()].every((s) => s === null)).toBe(true);
     const rows = await db`
       SELECT match_id, position, control_wards_bought FROM history_participants
       WHERE puuid = ${ME} ORDER BY match_id`;

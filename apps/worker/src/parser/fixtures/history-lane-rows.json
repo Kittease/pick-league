@@ -1,0 +1,227 @@
+{
+  "note": "Lane sums at 15 minutes (own minus enemy, summed over every patch held) for the champions of one ranked game. pairs: one row per (position, champion) against (enemyPosition, enemy) that exists; champions: the same sums over every enemy of the same position.",
+  "pairs": [
+    {
+      "position": "BOTTOM",
+      "championId": 110,
+      "enemyPosition": "BOTTOM",
+      "enemyId": 112,
+      "games15": 726,
+      "gold15Sum": 472884,
+      "xp15Sum": -4712,
+      "cs15Sum": 1645
+    },
+    {
+      "position": "BOTTOM",
+      "championId": 110,
+      "enemyPosition": "UTILITY",
+      "enemyId": 526,
+      "games15": 2713,
+      "gold15Sum": 808347,
+      "xp15Sum": 420058,
+      "cs15Sum": 13489
+    },
+    {
+      "position": "BOTTOM",
+      "championId": 112,
+      "enemyPosition": "BOTTOM",
+      "enemyId": 110,
+      "games15": 726,
+      "gold15Sum": -472884,
+      "xp15Sum": 4712,
+      "cs15Sum": -1645
+    },
+    {
+      "position": "BOTTOM",
+      "championId": 112,
+      "enemyPosition": "UTILITY",
+      "enemyId": 432,
+      "games15": 1153,
+      "gold15Sum": 25151,
+      "xp15Sum": 88141,
+      "cs15Sum": 15313
+    },
+    {
+      "position": "JUNGLE",
+      "championId": 113,
+      "enemyPosition": "JUNGLE",
+      "enemyId": 154,
+      "games15": 628,
+      "gold15Sum": -58059,
+      "xp15Sum": -69641,
+      "cs15Sum": 198
+    },
+    {
+      "position": "JUNGLE",
+      "championId": 154,
+      "enemyPosition": "JUNGLE",
+      "enemyId": 113,
+      "games15": 628,
+      "gold15Sum": 58059,
+      "xp15Sum": 69641,
+      "cs15Sum": -198
+    },
+    {
+      "position": "MIDDLE",
+      "championId": 18,
+      "enemyPosition": "MIDDLE",
+      "enemyId": 234,
+      "games15": 18,
+      "gold15Sum": -1016,
+      "xp15Sum": -1596,
+      "cs15Sum": 260
+    },
+    {
+      "position": "MIDDLE",
+      "championId": 234,
+      "enemyPosition": "MIDDLE",
+      "enemyId": 18,
+      "games15": 18,
+      "gold15Sum": 1016,
+      "xp15Sum": 1596,
+      "cs15Sum": -260
+    },
+    {
+      "position": "TOP",
+      "championId": 114,
+      "enemyPosition": "TOP",
+      "enemyId": 887,
+      "games15": 1871,
+      "gold15Sum": 1386962,
+      "xp15Sum": 1029237,
+      "cs15Sum": 24595
+    },
+    {
+      "position": "TOP",
+      "championId": 887,
+      "enemyPosition": "TOP",
+      "enemyId": 114,
+      "games15": 1871,
+      "gold15Sum": -1386962,
+      "xp15Sum": -1029237,
+      "cs15Sum": -24595
+    },
+    {
+      "position": "UTILITY",
+      "championId": 432,
+      "enemyPosition": "BOTTOM",
+      "enemyId": 112,
+      "games15": 1153,
+      "gold15Sum": -25151,
+      "xp15Sum": -88141,
+      "cs15Sum": -15313
+    },
+    {
+      "position": "UTILITY",
+      "championId": 432,
+      "enemyPosition": "UTILITY",
+      "enemyId": 526,
+      "games15": 3564,
+      "gold15Sum": -230624,
+      "xp15Sum": 921920,
+      "cs15Sum": -20411
+    },
+    {
+      "position": "UTILITY",
+      "championId": 526,
+      "enemyPosition": "BOTTOM",
+      "enemyId": 110,
+      "games15": 2713,
+      "gold15Sum": -808347,
+      "xp15Sum": -420058,
+      "cs15Sum": -13489
+    },
+    {
+      "position": "UTILITY",
+      "championId": 526,
+      "enemyPosition": "UTILITY",
+      "enemyId": 432,
+      "games15": 3564,
+      "gold15Sum": 230624,
+      "xp15Sum": -921920,
+      "cs15Sum": 20411
+    }
+  ],
+  "champions": [
+    {
+      "position": "BOTTOM",
+      "championId": 110,
+      "games15": 109919,
+      "gold15Sum": 29383569,
+      "xp15Sum": 12747805,
+      "cs15Sum": 343808
+    },
+    {
+      "position": "BOTTOM",
+      "championId": 112,
+      "games15": 41276,
+      "gold15Sum": -10860143,
+      "xp15Sum": 8439163,
+      "cs15Sum": 122931
+    },
+    {
+      "position": "JUNGLE",
+      "championId": 113,
+      "games15": 45385,
+      "gold15Sum": -23050969,
+      "xp15Sum": -17100488,
+      "cs15Sum": -339331
+    },
+    {
+      "position": "JUNGLE",
+      "championId": 154,
+      "games15": 68033,
+      "gold15Sum": -30491146,
+      "xp15Sum": -21386587,
+      "cs15Sum": -611660
+    },
+    {
+      "position": "MIDDLE",
+      "championId": 18,
+      "games15": 19127,
+      "gold15Sum": 5327893,
+      "xp15Sum": -3665640,
+      "cs15Sum": 38172
+    },
+    {
+      "position": "MIDDLE",
+      "championId": 234,
+      "games15": 6684,
+      "gold15Sum": -34646,
+      "xp15Sum": -1900100,
+      "cs15Sum": -42732
+    },
+    {
+      "position": "TOP",
+      "championId": 114,
+      "games15": 131352,
+      "gold15Sum": 28415704,
+      "xp15Sum": -1271949,
+      "cs15Sum": 419838
+    },
+    {
+      "position": "TOP",
+      "championId": 887,
+      "games15": 78074,
+      "gold15Sum": -6814901,
+      "xp15Sum": -12719569,
+      "cs15Sum": 61411
+    },
+    {
+      "position": "UTILITY",
+      "championId": 432,
+      "games15": 154411,
+      "gold15Sum": -35274360,
+      "xp15Sum": 29287942,
+      "cs15Sum": -1381372
+    },
+    {
+      "position": "UTILITY",
+      "championId": 526,
+      "games15": 136446,
+      "gold15Sum": -14238741,
+      "xp15Sum": -8402603,
+      "cs15Sum": -229155
+    }
+  ]
+}

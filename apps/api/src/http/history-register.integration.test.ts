@@ -73,6 +73,7 @@ function game(n: number): ParsedHistoryMatch {
       wardsKilled: 3,
       controlWardsPlaced: 2,
       controlWardsBought: 2,
+      impactStats: null,
     })),
   };
 }

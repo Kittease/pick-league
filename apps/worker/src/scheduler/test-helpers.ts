@@ -178,9 +178,17 @@ export class FakeRiot implements RiotApi {
     await this.matchGates.get(id);
     return this.matches.get(id)?.match ?? null;
   }
-  async getTimeline(_p: Platform, id: string) {
+  /** Rate-limit priority each timeline was asked with (undefined: the default). */
+  timelinePriorities = new Map<string, Priority | undefined>();
+
+  /** Matches served without their timeline (404). */
+  missingTimelines = new Set<string>();
+
+  async getTimeline(_p: Platform, id: string, _signal?: AbortSignal, priority?: Priority) {
     this.calls.push(`timeline:${id}`);
+    this.timelinePriorities.set(id, priority);
     this.maybeThrow(`timeline:${id}`);
+    if (this.missingTimelines.has(id)) return null;
     return this.matches.get(id)?.timeline ?? null;
   }
   /** Champions of every mastery answer. */

@@ -83,6 +83,7 @@ function game(n: number, queueId: 420 | 440, win: boolean): ParsedHistoryMatch {
         wardsKilled: 3,
         controlWardsPlaced: 2,
         controlWardsBought: 2,
+        impactStats: null,
       };
     }),
   };

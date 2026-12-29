@@ -230,6 +230,18 @@ export interface MatchParticipantDto {
   /** Control wards bought. */
   visionWardsBoughtInGame?: number;
 
+  // What the ranked history's impact score reads.
+  damageDealtToObjectives?: number;
+  firstBloodKill?: boolean;
+  firstBloodAssist?: boolean;
+  firstTowerKill?: boolean;
+  firstTowerAssist?: boolean;
+  /**
+   * 120 to 135 figures of the game, not always the same ones; the yes / no ones are 0 or 1. A
+   * few keys hold a list (none of those is read).
+   */
+  challenges?: Record<string, number | undefined>;
+
   /** True for remakes. */
   gameEndedInEarlySurrender: boolean;
   gameEndedInSurrender: boolean;
@@ -299,6 +311,8 @@ export interface ParticipantFrameDto {
   xp: number;
   minionsKilled: number;
   jungleMinionsKilled: number;
+  /** Game units, from the blue base (0, 0) to the red one (about 14,800 each way). */
+  position?: { x: number; y: number };
 }
 
 interface EventBase {
@@ -337,14 +351,39 @@ export interface SkillLevelUpEventDto extends EventBase {
   levelUpType: string;
 }
 
-/** Any other event (ITEM_DESTROYED, CHAMPION_KILL, BUILDING_KILL, WARD_PLACED, LEVEL_UP, GAME_END, ...): kept loosely typed. */
+export interface ChampionKillEventDto extends EventBase {
+  type: 'CHAMPION_KILL';
+  /** 0: killed by no champion (a turret, minions, a monster). */
+  killerId: number;
+  victimId: number;
+  /** Left out when nobody assisted. */
+  assistingParticipantIds?: number[];
+}
+
+export interface EliteMonsterKillEventDto extends EventBase {
+  type: 'ELITE_MONSTER_KILL';
+  killerId: number;
+  /** 100 | 200; another number (300) when neither team killed it. */
+  killerTeamId: number;
+  /** Players of both teams who hit it; left out when nobody assisted. */
+  assistingParticipantIds?: number[];
+  /** 'DRAGON' | 'BARON_NASHOR' | 'RIFTHERALD' | 'HORDE' (one event per void grub) | ... */
+  monsterType: string;
+}
+
+/** Any other event (ITEM_DESTROYED, BUILDING_KILL, WARD_PLACED, LEVEL_UP, GAME_END, ...): kept loosely typed. */
 export interface OtherTimelineEventDto extends EventBase {
   type: string;
   [key: string]: unknown;
 }
 
 export type KnownTimelineEventDto =
-  ItemPurchasedEventDto | ItemSoldEventDto | ItemUndoEventDto | SkillLevelUpEventDto;
+  | ItemPurchasedEventDto
+  | ItemSoldEventDto
+  | ItemUndoEventDto
+  | SkillLevelUpEventDto
+  | ChampionKillEventDto
+  | EliteMonsterKillEventDto;
 
 export type TimelineEventDto = KnownTimelineEventDto | OtherTimelineEventDto;
 

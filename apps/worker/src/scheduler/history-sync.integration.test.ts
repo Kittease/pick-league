@@ -278,6 +278,7 @@ d('PlatformWorker: History tab registrations and season backfill (Postgres)', ()
     ]);
     for (const id of ids.slice(0, 9)) {
       expect(riot.matchPriorities.get(id)).toBe(PRIORITY.HISTORY_BACKFILL);
+      expect(riot.timelinePriorities.get(id)).toBe(PRIORITY.HISTORY_BACKFILL);
     }
     expect(await historyCount()).toBe(9);
     expect(await user()).toMatchObject({ season_offset: 9, season_done_at: new Date(t) });

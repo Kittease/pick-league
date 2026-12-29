@@ -5,7 +5,10 @@
  * which covers solo/duo and flex) when a listing is due: their registration (the last 20 games),
  * after their game end was counted, or when a read of their rank (poll, game start) saw their
  * games counter move (games played without the app). Every listed game not stored yet is fetched
- * (no timeline) and stored in the history's own tables, at `PRIORITY.HISTORY`.
+ * with its timeline (two requests; a remake: one) and stored in the history's own tables, at
+ * `PRIORITY.HISTORY`. What the impact score reads of each player is stored with it, including
+ * what their lane's matchup gives on average that day (from the lane statistics, the one thing
+ * read from the stats tables here).
  *
  * Then the rest of the season comes in the background (`PRIORITY.HISTORY_BACKFILL`, one page of
  * up to 100 ids at a time, the users in turn): backward from the newest game, until the stored
@@ -15,8 +18,9 @@
  * and a page of another user running at the low priority stops early to let it through.
  *
  * At the end of each listing the user's champion masteries are read again (platform host, one request),
- * for the champion stats. Games stored before the lane and the control wards bought were kept
- * (migration 0052) are fetched once more, one at a time at `PRIORITY.HISTORY_BACKFILL`.
+ * for the champion stats. Games stored before the lane, the control wards bought (migration 0052)
+ * and the impact score's inputs (0053) were kept are fetched once more, one at a time at
+ * `PRIORITY.HISTORY_BACKFILL`.
  *
  * Nothing here writes the crawler's tables: a user's game the crawler stored too is fetched
  * again (the crawler keeps other fields). Puuids are never logged.
@@ -32,7 +36,9 @@ import {
   type HistoryRefetch,
   type HistorySync,
   linkAppUserMatches,
+  listLaneSums,
   nextHistoryRefetch,
+  type ParsedHistoryMatch,
   type SeasonBackfill,
   seasonPagesAsked,
   seasonProgress,
@@ -40,7 +46,7 @@ import {
   storedHistoryMatchIds,
   storeHistoryMatch,
 } from '@pick-league/db';
-import type { Platform } from '@pick-league/shared';
+import { type LanePlayer, laneExpectation, type Platform } from '@pick-league/shared';
 import type { Clock } from '../clock.ts';
 import { errorMessage, type Logger } from '../log.ts';
 import { parseHistoryMatch } from '../parser/parse-history-match.ts';
@@ -125,8 +131,36 @@ export interface HistoryCounters {
   seasonPages: number;
   seasonYields: number;
   seasonsDone: number;
-  /** Games fetched again for the columns of migration 0052. */
+  /** Games fetched again for the columns of migrations 0052 and 0053. */
   matchesRefetched: number;
+}
+
+/**
+ * The parsed game with what each player's lane gives on average at 15 minutes, as the lane
+ * statistics stand now. As it is when no player has the impact score's inputs.
+ */
+export async function withLaneExpected(
+  db: Db,
+  parsed: ParsedHistoryMatch,
+): Promise<ParsedHistoryMatch> {
+  const players = parsed.participants.flatMap(({ participantId, teamId, position, championId }) =>
+    position ? [{ participantId, teamId, position, championId }] : [],
+  );
+  if (players.length === 0 || parsed.participants.every((p) => !p.impactStats)) return parsed;
+  const { pairs, champions } = await listLaneSums(db, players);
+  const isBot = (p: LanePlayer) => p.position === 'BOTTOM' || p.position === 'UTILITY';
+  return {
+    ...parsed,
+    participants: parsed.participants.map((p) => {
+      const me = players.find((o) => o.participantId === p.participantId);
+      if (!me || !p.impactStats) return p;
+      const lane = players.filter((o) => (isBot(me) ? isBot(o) : o.position === me.position));
+      const duo = lane.find((o) => o.teamId === me.teamId && o.position !== me.position) ?? null;
+      const enemies = lane.filter((o) => o.teamId !== me.teamId);
+      const laneExpected = laneExpectation(me, duo, enemies, pairs, champions);
+      return { ...p, impactStats: { ...p.impactStats, laneExpected } };
+    }),
+  };
 }
 
 export class HistoryWork {
@@ -264,9 +298,28 @@ export class HistoryWork {
     return ids;
   }
 
+  /**
+   * A game as the history stores it: the match, then its timeline at the same priority. Null
+   * when Riot does not serve it or the history does not keep its queue. A remake gets no impact
+   * score, so its timeline is not asked for; without a timeline (404) the game has none either.
+   */
+  private async fetchGame(
+    matchId: string,
+    priority: Priority,
+    signal?: AbortSignal,
+  ): Promise<ParsedHistoryMatch | null> {
+    const { db, riot, platform } = this.deps;
+    const match = await riot.getMatch(platform, matchId, signal, priority);
+    const parsed = match ? parseHistoryMatch(match) : null;
+    if (!match || !parsed || parsed.match.remake) return parsed;
+    const timeline = await riot.getTimeline(platform, matchId, signal, priority);
+    const withStats = timeline ? parseHistoryMatch(match, timeline) : parsed;
+    return withStats && withLaneExpected(db, withStats);
+  }
+
   /** One listing of a user and the fetch of the games not stored yet. Never rejects. */
   private async runSync(u: HistorySync, signal?: AbortSignal): Promise<void> {
-    const { db, riot, platform, clock, log } = this.deps;
+    const { db, clock, log } = this.deps;
     const startedAt = new Date(clock.now());
     // Someone waits for every listing: a game they just played, or their first 20 games.
     const priority = PRIORITY.HISTORY;
@@ -280,8 +333,7 @@ export class HistoryWork {
       for (const id of ids) {
         if (stored.has(id)) continue;
         try {
-          const match = await riot.getMatch(platform, id, signal, priority);
-          const parsed = match ? parseHistoryMatch(match) : null;
+          const parsed = await this.fetchGame(id, priority, signal);
           if (!parsed) continue;
           await storeHistoryMatch(db, parsed, u.puuid);
           this.counters.matchesStored++;
@@ -354,11 +406,10 @@ export class HistoryWork {
 
   /** One stored game fetched again for the columns it was stored without. Never rejects. */
   private async runRefetch(due: HistoryRefetch, signal?: AbortSignal): Promise<void> {
-    const { db, riot, platform, clock, log } = this.deps;
+    const { db, clock, log } = this.deps;
     try {
-      const match = await riot.getMatch(platform, due.matchId, signal, PRIORITY.HISTORY_BACKFILL);
       // Null: Riot no longer serves the game, whose lane stays unknown.
-      const parsed = match ? parseHistoryMatch(match) : null;
+      const parsed = await this.fetchGame(due.matchId, PRIORITY.HISTORY_BACKFILL, signal);
       await finishHistoryRefetch(db, due.matchId, parsed?.participants ?? []);
       this.counters.matchesRefetched++;
     } catch (err) {
@@ -433,8 +484,7 @@ export class HistoryWork {
           }
           const priority = urgent > 0 ? PRIORITY.HISTORY : PRIORITY.HISTORY_BACKFILL;
           try {
-            const match = await riot.getMatch(platform, id, signal, priority);
-            const parsed = match ? parseHistoryMatch(match) : null;
+            const parsed = await this.fetchGame(id, priority, signal);
             if (parsed) {
               await storeHistoryMatch(db, parsed, u.puuid);
               this.counters.matchesStored++;

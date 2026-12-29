@@ -66,7 +66,7 @@ export const PRIORITY = {
    * else of the same host (the sweep decides who played for 205 players a request).
    */
   DIAMOND_SWEEP: 4,
-  /** Tier 1: listings of the tracked apex players, then their matches (and every timeline). */
+  /** Tier 1: listings of the tracked apex players, then their matches (and the timeline of each stored game). */
   MATCH_IDS: 4,
   MATCH: 3,
   /** The mastery refresh of tracked players, then enrichment (platform host). */
@@ -184,10 +184,12 @@ export interface RiotApi {
     signal?: AbortSignal,
     priority?: Priority,
   ): Promise<MatchDto | null>;
+  /** `priority`: like `getMatch`. */
   getTimeline(
     platform: Platform,
     matchId: string,
     signal?: AbortSignal,
+    priority?: Priority,
   ): Promise<TimelineDto | null>;
   getMasteries(
     platform: Platform,
@@ -334,13 +336,18 @@ export class RiotClient implements RiotApi {
     );
   }
 
-  getTimeline(platform: Platform, matchId: string, signal?: AbortSignal) {
+  getTimeline(
+    platform: Platform,
+    matchId: string,
+    signal?: AbortSignal,
+    priority: Priority = PRIORITY.MATCH,
+  ) {
     return this.request<TimelineDto>(
       platform,
       matchBaseUrl(platform),
       'match-v5.timeline',
       `/lol/match/v5/matches/${encodeURIComponent(matchId)}/timeline`,
-      PRIORITY.MATCH,
+      priority,
       signal,
     );
   }

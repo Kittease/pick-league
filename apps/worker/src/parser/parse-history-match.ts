@@ -1,10 +1,13 @@
 /**
- * MatchDto → a game of the ranked history of the app's users (`history_matches` and
- * `history_participants`). Pure. No timeline: the history shows end-of-game figures only.
+ * MatchDto + TimelineDto → a game of the ranked history of the app's users (`history_matches` and
+ * `history_participants`). Pure. The timeline is read for the impact score only (the figures at
+ * 15 minutes and the part each player took in the epic monsters): without it, or without a
+ * player's challenges, their `impactStats` is null (no score rather than a wrong one).
  * Like `parse-match.ts`, every numeric field falls back to 0.
  */
 import type { HistoryParticipantInput, ParsedHistoryMatch } from '@pick-league/db';
 import {
+  type HistoryImpactStats,
   isPlatform,
   type MatchDto,
   type MatchParticipantDto,
@@ -13,10 +16,15 @@ import {
   platformFromMatchId,
   RANKED_QUEUE_IDS,
   type RankedQueueId,
+  type TimelineDto,
 } from '@pick-league/shared';
+import { objectiveCounts } from './objective-counts.ts';
 import { durationSeconds, isRemakeMatch, MatchParseError } from './parse-match.ts';
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+/** The impact score reads the lane at this minute (frame 15: one frame a minute, from 0). */
+const LANE_MINUTE = 15;
+
 const optionalId = (v: unknown): number | null => (num(v) > 0 ? num(v) : null);
 
 /** Whether a match-v5 queue id is a ranked queue the history keeps (420 or 440). */
@@ -25,7 +33,10 @@ export function isHistoryQueue(queueId: number): queueId is RankedQueueId {
 }
 
 /** Null for a game of another queue (the history keeps ranked solo/duo and flex only). */
-export function parseHistoryMatch(match: MatchDto): ParsedHistoryMatch | null {
+export function parseHistoryMatch(
+  match: MatchDto,
+  timeline?: TimelineDto | null,
+): ParsedHistoryMatch | null {
   const info = match.info;
   const matchId = match.metadata?.matchId;
   if (!matchId || !info) throw new MatchParseError('match has no metadata.matchId');
@@ -44,6 +55,7 @@ export function parseHistoryMatch(match: MatchDto): ParsedHistoryMatch | null {
   if (new Set(participants.map((p) => p.participantId)).size !== 10) {
     throw new MatchParseError(`${matchId} has duplicate participant ids`);
   }
+  const impact = timeline ? impactStatsOf(info.participants, participants, timeline) : null;
   return {
     match: {
       matchId,
@@ -55,10 +67,69 @@ export function parseHistoryMatch(match: MatchDto): ParsedHistoryMatch | null {
       gameVersion: info.gameVersion,
       remake: isRemakeMatch(info),
     },
-    participants,
+    participants: participants.map((p) => ({
+      ...p,
+      impactStats: impact?.get(p.participantId) ?? null,
+    })),
   };
 }
 
+/** What the impact score reads of each player who has challenges and a frame at 15 minutes. */
+function impactStatsOf(
+  dtos: readonly MatchParticipantDto[],
+  players: readonly HistoryParticipantInput[],
+  timeline: TimelineDto,
+): Map<number, HistoryImpactStats> {
+  const frames = timeline.info?.frames ?? [];
+  // A shorter game: where it ended.
+  const laneFrame = frames[Math.min(LANE_MINUTE, frames.length - 1)];
+  const counts = objectiveCounts(players, frames);
+  const out = new Map<number, HistoryImpactStats>();
+  for (const p of dtos) {
+    const id = num(p.participantId);
+    const c = p.challenges;
+    const frame = laneFrame?.participantFrames?.[String(id)];
+    const objectives = counts.get(id);
+    if (!c || !frame || !objectives) continue;
+    out.set(id, {
+      objectiveDamage: num(p.damageDealtToObjectives),
+      firstBlood: p.firstBloodKill === true || p.firstBloodAssist === true,
+      firstTurretTakedown: p.firstTowerKill === true || p.firstTowerAssist === true,
+      goldPerMinute: num(c.goldPerMinute),
+      damagePerMinute: num(c.damagePerMinute),
+      visionScorePerMinute: num(c.visionScorePerMinute),
+      killParticipation: num(c.killParticipation),
+      damageTakenShare: num(c.damageTakenOnTeamPercentage),
+      damageShare: num(c.teamDamagePercentage),
+      soloKills: num(c.soloKills),
+      pickKills: num(c.pickKillWithAlly),
+      savedAllies: num(c.saveAllyFromDeath),
+      laneMinionsAt10: num(c.laneMinionsFirst10Minutes),
+      jungleCsAt10: num(c.jungleCsBefore10Minutes),
+      enemyJungleKills: num(c.enemyJungleMonsterKills),
+      buffsStolen: num(c.buffsStolen),
+      supportQuestInTime: num(c.completeSupportQuestInTime) > 0,
+      turretPlates: num(c.turretPlatesTaken),
+      initialCrabs: num(c.initialCrabCount),
+      scuttleCrabs: num(c.scuttleCrabKills),
+      controlWardCoverage: num(c.controlWardTimeCoverageInRiverOrEnemyHalf),
+      controlWardsPlaced: num(c.controlWardsPlaced),
+      wardTakedowns: num(c.wardTakedowns),
+      stealthWardsPlaced: num(c.stealthWardsPlaced),
+      epicMonsterSteals: num(c.epicMonsterSteals),
+      turretTakedowns: num(c.turretTakedowns),
+      objectives,
+      gold15: num(frame.totalGold),
+      xp15: num(frame.xp),
+      cs15: num(frame.minionsKilled) + num(frame.jungleMinionsKilled),
+      // Filled when the game is stored: the lane statistics are in the database.
+      laneExpected: null,
+    });
+  }
+  return out;
+}
+
+/** The end-of-game figures of a player. */
 function parseParticipant(p: MatchParticipantDto): HistoryParticipantInput {
   const primary = p.perks?.styles?.find((s) => s.description === 'primaryStyle');
   const sub = p.perks?.styles?.find((s) => s.description === 'subStyle');
@@ -89,5 +160,6 @@ function parseParticipant(p: MatchParticipantDto): HistoryParticipantInput {
     wardsKilled: num(p.wardsKilled),
     controlWardsPlaced: num(p.detectorWardsPlaced),
     controlWardsBought: num(p.visionWardsBoughtInGame),
+    impactStats: null,
   };
 }

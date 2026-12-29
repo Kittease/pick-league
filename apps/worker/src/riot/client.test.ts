@@ -474,10 +474,13 @@ describe('RiotClient', () => {
     client.getMatch('EUW1', 'EUW1_5', undefined, PRIORITY.EXTRA_MATCH);
     client.getTimeline('EUW1', 'EUW1_2');
     client.getMatch('EUW1', 'EUW1_3');
+    // A history game's timeline goes with its match, above the crawl.
+    client.getTimeline('EUW1', 'EUW1_4', undefined, PRIORITY.HISTORY);
     client.getMatchIds('EUW1', 'apex', {});
     for (let i = 0; i < 10; i++) await clock.advance(1000);
     expect(calls.map((c) => c.url.split('/matches/')[1]?.split('?')[0])).toEqual([
       'EUW1_1',
+      'EUW1_4/timeline',
       'by-puuid/apex/ids',
       'EUW1_2/timeline',
       'EUW1_3',

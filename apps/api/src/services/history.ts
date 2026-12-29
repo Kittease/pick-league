@@ -329,7 +329,7 @@ export async function historyChampions(
   const games = await listHistoryOwnGames(db, user.puuid);
   return {
     player: playerInfo(user),
-    games: games.map(({ gameVersion, startedAt, ...g }) => ({
+    games: games.map(({ gameVersion, startedAt, teamId, impactStats, opponent, ...g }) => ({
       ...g,
       season: seasonOfVersion(gameVersion),
       startedAt: startedAt.toISOString(),

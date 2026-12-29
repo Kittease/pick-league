@@ -1,0 +1,2956 @@
+{
+  "metadata": {
+    "dataVersion": "2",
+    "matchId": "EUW1_1000000044",
+    "participants": [
+      "fake-puuid-1",
+      "fake-puuid-2",
+      "fake-puuid-3",
+      "fake-puuid-4",
+      "fake-puuid-5",
+      "fake-puuid-6",
+      "fake-puuid-7",
+      "fake-puuid-8",
+      "fake-puuid-9",
+      "fake-puuid-10"
+    ]
+  },
+  "info": {
+    "endOfGameResult": "GameComplete",
+    "frameInterval": 60000,
+    "gameId": 1000000044,
+    "participants": [
+      { "participantId": 1, "puuid": "fake-puuid-1" },
+      { "participantId": 2, "puuid": "fake-puuid-2" },
+      { "participantId": 3, "puuid": "fake-puuid-3" },
+      { "participantId": 4, "puuid": "fake-puuid-4" },
+      { "participantId": 5, "puuid": "fake-puuid-5" },
+      { "participantId": 6, "puuid": "fake-puuid-6" },
+      { "participantId": 7, "puuid": "fake-puuid-7" },
+      { "participantId": 8, "puuid": "fake-puuid-8" },
+      { "participantId": 9, "puuid": "fake-puuid-9" },
+      { "participantId": 10, "puuid": "fake-puuid-10" }
+    ],
+    "frames": [
+      {
+        "timestamp": 0,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 603, "y": 611 },
+            "totalGold": 500,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 662, "y": 285 },
+            "totalGold": 500,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 362, "y": 135 },
+            "totalGold": 500,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 130, "y": 401 },
+            "totalGold": 500,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 298, "y": 675 },
+            "totalGold": 500,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 14103, "y": 14195 },
+            "totalGold": 500,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 14426, "y": 14170 },
+            "totalGold": 500,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 14321, "y": 14673 },
+            "totalGold": 500,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 14589, "y": 14454 },
+            "totalGold": 500,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 14055, "y": 14493 },
+            "totalGold": 500,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": []
+      },
+      {
+        "timestamp": 60033,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 1625, "y": 12885 },
+            "totalGold": 505,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 3442, "y": 6595 },
+            "totalGold": 500,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 7062, "y": 7141 },
+            "totalGold": 500,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 13494, "y": 2731 },
+            "totalGold": 500,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 13391, "y": 2621 },
+            "totalGold": 500,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 2184, "y": 13322 },
+            "totalGold": 500,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 11574, "y": 6791 },
+            "totalGold": 500,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 8547, "y": 7113 },
+            "totalGold": 500,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 13768, "y": 4138 },
+            "totalGold": 500,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 13815, "y": 8554 },
+            "totalGold": 500,
+            "xp": 0,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": []
+      },
+      {
+        "timestamp": 120058,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 687, "y": 1444 },
+            "totalGold": 794,
+            "xp": 558,
+            "minionsKilled": 10,
+            "jungleMinionsKilled": 0
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 3257, "y": 7289 },
+            "totalGold": 778,
+            "xp": 510,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 8
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 7906, "y": 7574 },
+            "totalGold": 817,
+            "xp": 682,
+            "minionsKilled": 12,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 10845, "y": 1596 },
+            "totalGold": 707,
+            "xp": 345,
+            "minionsKilled": 5,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 10903, "y": 1069 },
+            "totalGold": 647,
+            "xp": 221,
+            "minionsKilled": 1,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 3542, "y": 13785 },
+            "totalGold": 737,
+            "xp": 434,
+            "minionsKilled": 8,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 8161, "y": 10090 },
+            "totalGold": 868,
+            "xp": 685,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 12
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 8454, "y": 8455 },
+            "totalGold": 729,
+            "xp": 620,
+            "minionsKilled": 7,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 12068, "y": 1566 },
+            "totalGold": 797,
+            "xp": 362,
+            "minionsKilled": 11,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 11269, "y": 1906 },
+            "totalGold": 688,
+            "xp": 382,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": []
+      },
+      {
+        "timestamp": 180083,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 1332, "y": 11856 },
+            "totalGold": 1054,
+            "xp": 1067,
+            "minionsKilled": 16,
+            "jungleMinionsKilled": 0
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 7175, "y": 3731 },
+            "totalGold": 1284,
+            "xp": 1236,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 24
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 7447, "y": 7324 },
+            "totalGold": 1225,
+            "xp": 1129,
+            "minionsKilled": 20,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 12504, "y": 2374 },
+            "totalGold": 1055,
+            "xp": 777,
+            "minionsKilled": 16,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 12793, "y": 3010 },
+            "totalGold": 860,
+            "xp": 684,
+            "minionsKilled": 4,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 4208, "y": 9838 },
+            "totalGold": 1051,
+            "xp": 1067,
+            "minionsKilled": 17,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 3967, "y": 10204 },
+            "totalGold": 1284,
+            "xp": 1235,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 24
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 8012, "y": 7897 },
+            "totalGold": 1071,
+            "xp": 1242,
+            "minionsKilled": 18,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 13254, "y": 2968 },
+            "totalGold": 1017,
+            "xp": 654,
+            "minionsKilled": 15,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 12593, "y": 3110 },
+            "totalGold": 903,
+            "xp": 706,
+            "minionsKilled": 2,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": []
+      },
+      {
+        "timestamp": 240101,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 2220, "y": 13075 },
+            "totalGold": 1398,
+            "xp": 1700,
+            "minionsKilled": 27,
+            "jungleMinionsKilled": 0
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 2570, "y": 8370 },
+            "totalGold": 1467,
+            "xp": 1405,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 28
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 7825, "y": 7718 },
+            "totalGold": 1623,
+            "xp": 1805,
+            "minionsKilled": 34,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 1952, "y": 642 },
+            "totalGold": 1379,
+            "xp": 1199,
+            "minionsKilled": 26,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 10894, "y": 4296 },
+            "totalGold": 1041,
+            "xp": 1048,
+            "minionsKilled": 6,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 3136, "y": 13186 },
+            "totalGold": 1254,
+            "xp": 1439,
+            "minionsKilled": 21,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 12798, "y": 6072 },
+            "totalGold": 1467,
+            "xp": 1374,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 28
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 8823, "y": 8134 },
+            "totalGold": 1347,
+            "xp": 1720,
+            "minionsKilled": 25,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 12629, "y": 4158 },
+            "totalGold": 1389,
+            "xp": 1202,
+            "minionsKilled": 28,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 9828, "y": 5941 },
+            "totalGold": 1097,
+            "xp": 1090,
+            "minionsKilled": 4,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": []
+      },
+      {
+        "timestamp": 300123,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 747, "y": 1989 },
+            "totalGold": 2199,
+            "xp": 2432,
+            "minionsKilled": 39,
+            "jungleMinionsKilled": 0
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 7704, "y": 7911 },
+            "totalGold": 2162,
+            "xp": 1951,
+            "minionsKilled": 1,
+            "jungleMinionsKilled": 36
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 7832, "y": 7842 },
+            "totalGold": 2584,
+            "xp": 2297,
+            "minionsKilled": 44,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 13452, "y": 2953 },
+            "totalGold": 1625,
+            "xp": 1633,
+            "minionsKilled": 34,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 7692, "y": 8250 },
+            "totalGold": 1556,
+            "xp": 1368,
+            "minionsKilled": 7,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 5504, "y": 13616 },
+            "totalGold": 1396,
+            "xp": 1687,
+            "minionsKilled": 22,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 8134, "y": 9768 },
+            "totalGold": 1774,
+            "xp": 1872,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 36
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 14340, "y": 14391 },
+            "totalGold": 1537,
+            "xp": 2151,
+            "minionsKilled": 29,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 13541, "y": 4140 },
+            "totalGold": 1641,
+            "xp": 1543,
+            "minionsKilled": 36,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 7804, "y": 8394 },
+            "totalGold": 1292,
+            "xp": 1144,
+            "minionsKilled": 4,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": [
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 257539,
+            "killerId": 3,
+            "victimId": 10,
+            "assistingParticipantIds": [5],
+            "position": { "x": 7058, "y": 9040 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 266423,
+            "killerId": 1,
+            "victimId": 6,
+            "position": { "x": 3621, "y": 13759 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 283355,
+            "killerId": 2,
+            "victimId": 8,
+            "assistingParticipantIds": [3, 5],
+            "position": { "x": 8827, "y": 9103 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 295314,
+            "killerId": 3,
+            "victimId": 10,
+            "assistingParticipantIds": [2, 5],
+            "position": { "x": 7804, "y": 8394 }
+          }
+        ]
+      },
+      {
+        "timestamp": 360128,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 2402, "y": 13046 },
+            "totalGold": 2654,
+            "xp": 2990,
+            "minionsKilled": 44,
+            "jungleMinionsKilled": 0
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 5011, "y": 3110 },
+            "totalGold": 2508,
+            "xp": 2380,
+            "minionsKilled": 1,
+            "jungleMinionsKilled": 44
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 7535, "y": 7394 },
+            "totalGold": 2895,
+            "xp": 2751,
+            "minionsKilled": 53,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 12111, "y": 1762 },
+            "totalGold": 1921,
+            "xp": 2173,
+            "minionsKilled": 42,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 12387, "y": 2393 },
+            "totalGold": 1709,
+            "xp": 1423,
+            "minionsKilled": 8,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 3807, "y": 13563 },
+            "totalGold": 1692,
+            "xp": 2196,
+            "minionsKilled": 30,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 10823, "y": 6358 },
+            "totalGold": 2101,
+            "xp": 2325,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 44
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 8546, "y": 8353 },
+            "totalGold": 1895,
+            "xp": 2722,
+            "minionsKilled": 41,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 13763, "y": 4962 },
+            "totalGold": 1979,
+            "xp": 2196,
+            "minionsKilled": 47,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 11148, "y": 6000 },
+            "totalGold": 1447,
+            "xp": 1261,
+            "minionsKilled": 5,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": [
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 350976,
+            "killerId": 1,
+            "victimId": 6,
+            "position": { "x": 3807, "y": 13563 }
+          }
+        ]
+      },
+      {
+        "timestamp": 420159,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 1238, "y": 11499 },
+            "totalGold": 2932,
+            "xp": 3499,
+            "minionsKilled": 51,
+            "jungleMinionsKilled": 0
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 1373, "y": 7096 },
+            "totalGold": 2631,
+            "xp": 2380,
+            "minionsKilled": 1,
+            "jungleMinionsKilled": 44
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 6764, "y": 6716 },
+            "totalGold": 3093,
+            "xp": 3043,
+            "minionsKilled": 58,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 10178, "y": 1115 },
+            "totalGold": 2281,
+            "xp": 2605,
+            "minionsKilled": 54,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 8551, "y": 6235 },
+            "totalGold": 1921,
+            "xp": 1848,
+            "minionsKilled": 12,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 3766, "y": 10640 },
+            "totalGold": 1956,
+            "xp": 2581,
+            "minionsKilled": 36,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 10850, "y": 6296 },
+            "totalGold": 2557,
+            "xp": 2824,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 52
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 7253, "y": 7695 },
+            "totalGold": 3244,
+            "xp": 3293,
+            "minionsKilled": 55,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 12874, "y": 2559 },
+            "totalGold": 2271,
+            "xp": 2643,
+            "minionsKilled": 55,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 10425, "y": 5311 },
+            "totalGold": 1791,
+            "xp": 1506,
+            "minionsKilled": 5,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": [
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 378199,
+            "killerId": 8,
+            "victimId": 3,
+            "assistingParticipantIds": [7, 10],
+            "position": { "x": 8850, "y": 6665 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 391258,
+            "killerId": 8,
+            "victimId": 2,
+            "assistingParticipantIds": [7, 10],
+            "position": { "x": 9772, "y": 7226 }
+          },
+          {
+            "type": "ELITE_MONSTER_KILL",
+            "timestamp": 414548,
+            "killerId": 7,
+            "killerTeamId": 200,
+            "assistingParticipantIds": [10],
+            "monsterType": "DRAGON",
+            "monsterSubType": "EARTH_DRAGON",
+            "position": { "x": 9837, "y": 4397 }
+          }
+        ]
+      },
+      {
+        "timestamp": 480165,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 3398, "y": 13604 },
+            "totalGold": 3320,
+            "xp": 4212,
+            "minionsKilled": 67,
+            "jungleMinionsKilled": 0
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 5649, "y": 9358 },
+            "totalGold": 3048,
+            "xp": 3094,
+            "minionsKilled": 1,
+            "jungleMinionsKilled": 56
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 7375, "y": 7401 },
+            "totalGold": 3519,
+            "xp": 3601,
+            "minionsKilled": 69,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 12374, "y": 2149 },
+            "totalGold": 2587,
+            "xp": 3065,
+            "minionsKilled": 65,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 12429, "y": 2283 },
+            "totalGold": 2154,
+            "xp": 2029,
+            "minionsKilled": 16,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 3854, "y": 13698 },
+            "totalGold": 2098,
+            "xp": 2643,
+            "minionsKilled": 37,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 7094, "y": 9593 },
+            "totalGold": 3029,
+            "xp": 3682,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 68
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 8269, "y": 7999 },
+            "totalGold": 3496,
+            "xp": 3674,
+            "minionsKilled": 63,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 13464, "y": 3125 },
+            "totalGold": 2587,
+            "xp": 3104,
+            "minionsKilled": 66,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 13542, "y": 2511 },
+            "totalGold": 2021,
+            "xp": 1732,
+            "minionsKilled": 6,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": []
+      },
+      {
+        "timestamp": 540170,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 2614, "y": 12852 },
+            "totalGold": 3876,
+            "xp": 5002,
+            "minionsKilled": 74,
+            "jungleMinionsKilled": 2
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 6921, "y": 5214 },
+            "totalGold": 3295,
+            "xp": 3340,
+            "minionsKilled": 2,
+            "jungleMinionsKilled": 61
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 7702, "y": 7589 },
+            "totalGold": 3914,
+            "xp": 4337,
+            "minionsKilled": 83,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 11152, "y": 1626 },
+            "totalGold": 2899,
+            "xp": 3490,
+            "minionsKilled": 74,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 11307, "y": 1823 },
+            "totalGold": 2349,
+            "xp": 2300,
+            "minionsKilled": 17,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 2592, "y": 13344 },
+            "totalGold": 2439,
+            "xp": 3338,
+            "minionsKilled": 48,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 2546, "y": 13181 },
+            "totalGold": 3281,
+            "xp": 3965,
+            "minionsKilled": 0,
+            "jungleMinionsKilled": 72
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 8700, "y": 8023 },
+            "totalGold": 3842,
+            "xp": 4224,
+            "minionsKilled": 74,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 12585, "y": 2260 },
+            "totalGold": 3410,
+            "xp": 3712,
+            "minionsKilled": 79,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 11912, "y": 3583 },
+            "totalGold": 2405,
+            "xp": 2071,
+            "minionsKilled": 8,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": [
+          {
+            "type": "ELITE_MONSTER_KILL",
+            "timestamp": 504578,
+            "killerId": 2,
+            "killerTeamId": 100,
+            "assistingParticipantIds": [1],
+            "monsterType": "HORDE",
+            "position": { "x": 4424, "y": 9984 }
+          },
+          {
+            "type": "ELITE_MONSTER_KILL",
+            "timestamp": 508868,
+            "killerId": 1,
+            "killerTeamId": 100,
+            "assistingParticipantIds": [2],
+            "monsterType": "HORDE",
+            "position": { "x": 4585, "y": 10020 }
+          },
+          {
+            "type": "ELITE_MONSTER_KILL",
+            "timestamp": 510237,
+            "killerId": 2,
+            "killerTeamId": 100,
+            "monsterType": "HORDE",
+            "position": { "x": 4767, "y": 9931 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 528310,
+            "killerId": 9,
+            "victimId": 5,
+            "assistingParticipantIds": [10],
+            "position": { "x": 11307, "y": 1823 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 536362,
+            "killerId": 1,
+            "victimId": 6,
+            "position": { "x": 2592, "y": 13344 }
+          }
+        ]
+      },
+      {
+        "timestamp": 600196,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 2532, "y": 12573 },
+            "totalGold": 4027,
+            "xp": 5064,
+            "minionsKilled": 76,
+            "jungleMinionsKilled": 2
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 13317, "y": 1600 },
+            "totalGold": 3727,
+            "xp": 4002,
+            "minionsKilled": 2,
+            "jungleMinionsKilled": 72
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 6761, "y": 7341 },
+            "totalGold": 4213,
+            "xp": 5032,
+            "minionsKilled": 91,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 12680, "y": 2777 },
+            "totalGold": 3320,
+            "xp": 4059,
+            "minionsKilled": 87,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 12675, "y": 3076 },
+            "totalGold": 2592,
+            "xp": 2332,
+            "minionsKilled": 18,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 2952, "y": 12868 },
+            "totalGold": 2721,
+            "xp": 3586,
+            "minionsKilled": 48,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 4542, "y": 11585 },
+            "totalGold": 4088,
+            "xp": 4555,
+            "minionsKilled": 7,
+            "jungleMinionsKilled": 76
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 7091, "y": 7302 },
+            "totalGold": 4184,
+            "xp": 4795,
+            "minionsKilled": 85,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 13590, "y": 4413 },
+            "totalGold": 3738,
+            "xp": 4163,
+            "minionsKilled": 89,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 13516, "y": 4781 },
+            "totalGold": 2631,
+            "xp": 2331,
+            "minionsKilled": 9,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": [
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 549625,
+            "killerId": 7,
+            "victimId": 1,
+            "assistingParticipantIds": [6],
+            "position": { "x": 2472, "y": 12774 }
+          }
+        ]
+      },
+      {
+        "timestamp": 660229,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 3227, "y": 13130 },
+            "totalGold": 4358,
+            "xp": 5684,
+            "minionsKilled": 88,
+            "jungleMinionsKilled": 2
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 5771, "y": 8110 },
+            "totalGold": 4114,
+            "xp": 4462,
+            "minionsKilled": 2,
+            "jungleMinionsKilled": 80
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 7218, "y": 7163 },
+            "totalGold": 4468,
+            "xp": 5572,
+            "minionsKilled": 97,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 10629, "y": 1448 },
+            "totalGold": 3929,
+            "xp": 4401,
+            "minionsKilled": 93,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 4031, "y": 3664 },
+            "totalGold": 2968,
+            "xp": 2728,
+            "minionsKilled": 20,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 11729, "y": 14182 },
+            "totalGold": 3319,
+            "xp": 4196,
+            "minionsKilled": 59,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 5300, "y": 11335 },
+            "totalGold": 4306,
+            "xp": 4878,
+            "minionsKilled": 7,
+            "jungleMinionsKilled": 80
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 7184, "y": 7465 },
+            "totalGold": 4545,
+            "xp": 5415,
+            "minionsKilled": 98,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 11487, "y": 1100 },
+            "totalGold": 4563,
+            "xp": 4491,
+            "minionsKilled": 95,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 8965, "y": 11406 },
+            "totalGold": 3070,
+            "xp": 2793,
+            "minionsKilled": 11,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": [
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 634073,
+            "killerId": 6,
+            "victimId": 5,
+            "assistingParticipantIds": [9, 10],
+            "position": { "x": 10850, "y": 1804 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 638314,
+            "killerId": 9,
+            "victimId": 4,
+            "assistingParticipantIds": [10],
+            "position": { "x": 10629, "y": 1448 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 639016,
+            "killerId": 4,
+            "victimId": 9,
+            "assistingParticipantIds": [5],
+            "position": { "x": 11487, "y": 1100 }
+          }
+        ]
+      },
+      {
+        "timestamp": 720229,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 1533, "y": 5017 },
+            "totalGold": 4798,
+            "xp": 6452,
+            "minionsKilled": 92,
+            "jungleMinionsKilled": 2
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 1688, "y": 12920 },
+            "totalGold": 5001,
+            "xp": 5025,
+            "minionsKilled": 6,
+            "jungleMinionsKilled": 80
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 6187, "y": 6863 },
+            "totalGold": 4891,
+            "xp": 6089,
+            "minionsKilled": 105,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 10705, "y": 1945 },
+            "totalGold": 4154,
+            "xp": 4711,
+            "minionsKilled": 99,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 1290, "y": 12501 },
+            "totalGold": 3348,
+            "xp": 3227,
+            "minionsKilled": 20,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 1648, "y": 12327 },
+            "totalGold": 4054,
+            "xp": 4637,
+            "minionsKilled": 67,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 11641, "y": 7648 },
+            "totalGold": 4541,
+            "xp": 5186,
+            "minionsKilled": 7,
+            "jungleMinionsKilled": 82
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 7162, "y": 6957 },
+            "totalGold": 5040,
+            "xp": 5921,
+            "minionsKilled": 99,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 12711, "y": 2437 },
+            "totalGold": 4939,
+            "xp": 5155,
+            "minionsKilled": 108,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 7566, "y": 6807 },
+            "totalGold": 3425,
+            "xp": 3246,
+            "minionsKilled": 13,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": [
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 663636,
+            "killerId": 8,
+            "victimId": 3,
+            "position": { "x": 6361, "y": 6915 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 667510,
+            "killerId": 2,
+            "victimId": 8,
+            "assistingParticipantIds": [3],
+            "position": { "x": 6852, "y": 7098 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 683749,
+            "killerId": 6,
+            "victimId": 1,
+            "assistingParticipantIds": [7, 10],
+            "position": { "x": 1627, "y": 11520 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 716689,
+            "killerId": 2,
+            "victimId": 6,
+            "assistingParticipantIds": [5],
+            "position": { "x": 1648, "y": 12327 }
+          }
+        ]
+      },
+      {
+        "timestamp": 780243,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 4774, "y": 13762 },
+            "totalGold": 5831,
+            "xp": 7339,
+            "minionsKilled": 105,
+            "jungleMinionsKilled": 2
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 6469, "y": 12090 },
+            "totalGold": 5492,
+            "xp": 5578,
+            "minionsKilled": 6,
+            "jungleMinionsKilled": 88
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 6003, "y": 6640 },
+            "totalGold": 5277,
+            "xp": 6598,
+            "minionsKilled": 115,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 10404, "y": 1453 },
+            "totalGold": 4904,
+            "xp": 5344,
+            "minionsKilled": 112,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 3178, "y": 13239 },
+            "totalGold": 3888,
+            "xp": 3427,
+            "minionsKilled": 20,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 4348, "y": 13614 },
+            "totalGold": 4196,
+            "xp": 4699,
+            "minionsKilled": 68,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 10589, "y": 6411 },
+            "totalGold": 4987,
+            "xp": 6004,
+            "minionsKilled": 7,
+            "jungleMinionsKilled": 96
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 7955, "y": 6957 },
+            "totalGold": 5491,
+            "xp": 6675,
+            "minionsKilled": 116,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 12234, "y": 1369 },
+            "totalGold": 5489,
+            "xp": 5657,
+            "minionsKilled": 115,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 9209, "y": 2151 },
+            "totalGold": 3577,
+            "xp": 3687,
+            "minionsKilled": 13,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": [
+          {
+            "type": "ELITE_MONSTER_KILL",
+            "timestamp": 740615,
+            "killerId": 7,
+            "killerTeamId": 200,
+            "assistingParticipantIds": [8, 9],
+            "monsterType": "DRAGON",
+            "monsterSubType": "WATER_DRAGON",
+            "position": { "x": 9927, "y": 4485 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 769312,
+            "killerId": 1,
+            "victimId": 6,
+            "assistingParticipantIds": [2, 5],
+            "position": { "x": 4348, "y": 13614 }
+          }
+        ]
+      },
+      {
+        "timestamp": 840246,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 3376, "y": 13083 },
+            "totalGold": 6298,
+            "xp": 7614,
+            "minionsKilled": 112,
+            "jungleMinionsKilled": 2
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 9745, "y": 6727 },
+            "totalGold": 5644,
+            "xp": 5594,
+            "minionsKilled": 6,
+            "jungleMinionsKilled": 88
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 6581, "y": 7269 },
+            "totalGold": 5613,
+            "xp": 7145,
+            "minionsKilled": 126,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 12252, "y": 1288 },
+            "totalGold": 5167,
+            "xp": 5778,
+            "minionsKilled": 120,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 10332, "y": 6376 },
+            "totalGold": 4089,
+            "xp": 3427,
+            "minionsKilled": 20,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 6399, "y": 13745 },
+            "totalGold": 4442,
+            "xp": 5721,
+            "minionsKilled": 76,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 8569, "y": 2541 },
+            "totalGold": 5441,
+            "xp": 6648,
+            "minionsKilled": 9,
+            "jungleMinionsKilled": 104
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 11902, "y": 1782 },
+            "totalGold": 6110,
+            "xp": 7000,
+            "minionsKilled": 118,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 7722, "y": 7240 },
+            "totalGold": 6583,
+            "xp": 6613,
+            "minionsKilled": 134,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 7655, "y": 5665 },
+            "totalGold": 3915,
+            "xp": 4019,
+            "minionsKilled": 14,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": [
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 825982,
+            "killerId": 8,
+            "victimId": 5,
+            "assistingParticipantIds": [7, 9, 10],
+            "position": { "x": 10332, "y": 6376 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 828854,
+            "killerId": 9,
+            "victimId": 2,
+            "assistingParticipantIds": [7, 8, 10],
+            "position": { "x": 9745, "y": 6727 }
+          }
+        ]
+      },
+      {
+        "timestamp": 900271,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 13316, "y": 4956 },
+            "totalGold": 6990,
+            "xp": 8712,
+            "minionsKilled": 119,
+            "jungleMinionsKilled": 2
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 2191, "y": 9611 },
+            "totalGold": 5992,
+            "xp": 6204,
+            "minionsKilled": 6,
+            "jungleMinionsKilled": 96
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 7898, "y": 8068 },
+            "totalGold": 6099,
+            "xp": 7925,
+            "minionsKilled": 142,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 13176, "y": 3658 },
+            "totalGold": 5477,
+            "xp": 6455,
+            "minionsKilled": 128,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 7100, "y": 7633 },
+            "totalGold": 4265,
+            "xp": 3481,
+            "minionsKilled": 20,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 2186, "y": 9704 },
+            "totalGold": 4893,
+            "xp": 6424,
+            "minionsKilled": 88,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 13147, "y": 13775 },
+            "totalGold": 5637,
+            "xp": 6867,
+            "minionsKilled": 9,
+            "jungleMinionsKilled": 107
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 13621, "y": 4353 },
+            "totalGold": 6620,
+            "xp": 7518,
+            "minionsKilled": 121,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 6289, "y": 10088 },
+            "totalGold": 6910,
+            "xp": 7153,
+            "minionsKilled": 143,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 5687, "y": 13210 },
+            "totalGold": 4452,
+            "xp": 4650,
+            "minionsKilled": 14,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": [
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 872121,
+            "killerId": 1,
+            "victimId": 8,
+            "position": { "x": 13621, "y": 4353 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 873256,
+            "killerId": 10,
+            "victimId": 1,
+            "assistingParticipantIds": [8],
+            "position": { "x": 13316, "y": 4956 }
+          }
+        ]
+      },
+      {
+        "timestamp": 960301,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 4467, "y": 11940 },
+            "totalGold": 7229,
+            "xp": 8952,
+            "minionsKilled": 123,
+            "jungleMinionsKilled": 2
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 4314, "y": 11810 },
+            "totalGold": 6428,
+            "xp": 6794,
+            "minionsKilled": 6,
+            "jungleMinionsKilled": 96
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 783, "y": 8355 },
+            "totalGold": 6454,
+            "xp": 8204,
+            "minionsKilled": 148,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 406, "y": 482 },
+            "totalGold": 5923,
+            "xp": 6734,
+            "minionsKilled": 134,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 2177, "y": 11678 },
+            "totalGold": 4492,
+            "xp": 3481,
+            "minionsKilled": 20,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 7638, "y": 8170 },
+            "totalGold": 5015,
+            "xp": 6459,
+            "minionsKilled": 88,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 6497, "y": 12099 },
+            "totalGold": 6294,
+            "xp": 7888,
+            "minionsKilled": 9,
+            "jungleMinionsKilled": 115
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 10436, "y": 1190 },
+            "totalGold": 7535,
+            "xp": 8772,
+            "minionsKilled": 132,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 1661, "y": 11791 },
+            "totalGold": 8155,
+            "xp": 8097,
+            "minionsKilled": 158,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 2977, "y": 9728 },
+            "totalGold": 5109,
+            "xp": 5341,
+            "minionsKilled": 15,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": [
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 907921,
+            "killerId": 2,
+            "victimId": 6,
+            "position": { "x": 1924, "y": 9633 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 927470,
+            "killerId": 8,
+            "victimId": 4,
+            "position": { "x": 14075, "y": 5897 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 930509,
+            "killerId": 10,
+            "victimId": 2,
+            "assistingParticipantIds": [7],
+            "position": { "x": 4314, "y": 11810 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 944202,
+            "killerId": 9,
+            "victimId": 1,
+            "assistingParticipantIds": [7, 10],
+            "position": { "x": 4467, "y": 11940 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 947775,
+            "killerId": 9,
+            "victimId": 5,
+            "assistingParticipantIds": [7, 10],
+            "position": { "x": 2177, "y": 11678 }
+          }
+        ]
+      },
+      {
+        "timestamp": 1020321,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 10434, "y": 3281 },
+            "totalGold": 7522,
+            "xp": 9402,
+            "minionsKilled": 131,
+            "jungleMinionsKilled": 2
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 7318, "y": 6387 },
+            "totalGold": 6880,
+            "xp": 7613,
+            "minionsKilled": 6,
+            "jungleMinionsKilled": 108
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 2708, "y": 12254 },
+            "totalGold": 6800,
+            "xp": 8744,
+            "minionsKilled": 159,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 7033, "y": 7791 },
+            "totalGold": 6434,
+            "xp": 7413,
+            "minionsKilled": 152,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 6448, "y": 7488 },
+            "totalGold": 4703,
+            "xp": 3884,
+            "minionsKilled": 20,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 5096, "y": 13102 },
+            "totalGold": 5420,
+            "xp": 6768,
+            "minionsKilled": 94,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 12024, "y": 6528 },
+            "totalGold": 6825,
+            "xp": 8636,
+            "minionsKilled": 9,
+            "jungleMinionsKilled": 127
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 10807, "y": 4772 },
+            "totalGold": 8061,
+            "xp": 9281,
+            "minionsKilled": 143,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 8940, "y": 8830 },
+            "totalGold": 8884,
+            "xp": 8636,
+            "minionsKilled": 170,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 10204, "y": 4931 },
+            "totalGold": 5456,
+            "xp": 5466,
+            "minionsKilled": 17,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": []
+      },
+      {
+        "timestamp": 1080345,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 13637, "y": 6506 },
+            "totalGold": 8648,
+            "xp": 10944,
+            "minionsKilled": 140,
+            "jungleMinionsKilled": 2
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 8058, "y": 13706 },
+            "totalGold": 7287,
+            "xp": 7955,
+            "minionsKilled": 6,
+            "jungleMinionsKilled": 112
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 5219, "y": 12450 },
+            "totalGold": 7464,
+            "xp": 9434,
+            "minionsKilled": 175,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 6612, "y": 11393 },
+            "totalGold": 7032,
+            "xp": 7998,
+            "minionsKilled": 165,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 5817, "y": 12518 },
+            "totalGold": 5070,
+            "xp": 4307,
+            "minionsKilled": 21,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 5853, "y": 12568 },
+            "totalGold": 5992,
+            "xp": 7634,
+            "minionsKilled": 100,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 6282, "y": 10197 },
+            "totalGold": 7172,
+            "xp": 9116,
+            "minionsKilled": 11,
+            "jungleMinionsKilled": 135
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 10716, "y": 3264 },
+            "totalGold": 8376,
+            "xp": 9746,
+            "minionsKilled": 154,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 8608, "y": 11201 },
+            "totalGold": 9276,
+            "xp": 9554,
+            "minionsKilled": 183,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 5574, "y": 13062 },
+            "totalGold": 5877,
+            "xp": 6012,
+            "minionsKilled": 19,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": [
+          {
+            "type": "ELITE_MONSTER_KILL",
+            "timestamp": 1053664,
+            "killerId": 2,
+            "killerTeamId": 100,
+            "monsterType": "RIFTHERALD",
+            "position": { "x": 5438, "y": 10436 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1055370,
+            "killerId": 1,
+            "victimId": 8,
+            "position": { "x": 10716, "y": 3264 }
+          },
+          {
+            "type": "ELITE_MONSTER_KILL",
+            "timestamp": 1064070,
+            "killerId": 7,
+            "killerTeamId": 200,
+            "assistingParticipantIds": [9],
+            "monsterType": "DRAGON",
+            "monsterSubType": "HEXTECH_DRAGON",
+            "position": { "x": 9837, "y": 4397 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1069313,
+            "killerId": 6,
+            "victimId": 2,
+            "assistingParticipantIds": [10],
+            "position": { "x": 8058, "y": 13706 }
+          }
+        ]
+      },
+      {
+        "timestamp": 1140349,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 2483, "y": 2701 },
+            "totalGold": 9428,
+            "xp": 11553,
+            "minionsKilled": 151,
+            "jungleMinionsKilled": 2
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 7078, "y": 4056 },
+            "totalGold": 7597,
+            "xp": 8375,
+            "minionsKilled": 6,
+            "jungleMinionsKilled": 116
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 1460, "y": 9962 },
+            "totalGold": 8220,
+            "xp": 9871,
+            "minionsKilled": 183,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 6715, "y": 6854 },
+            "totalGold": 7160,
+            "xp": 8060,
+            "minionsKilled": 165,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 4586, "y": 4384 },
+            "totalGold": 5329,
+            "xp": 4598,
+            "minionsKilled": 21,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 14145, "y": 14276 },
+            "totalGold": 6813,
+            "xp": 9236,
+            "minionsKilled": 110,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 4767, "y": 8980 },
+            "totalGold": 7774,
+            "xp": 9935,
+            "minionsKilled": 12,
+            "jungleMinionsKilled": 147
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 8724, "y": 4594 },
+            "totalGold": 8739,
+            "xp": 10348,
+            "minionsKilled": 166,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 8245, "y": 8195 },
+            "totalGold": 9934,
+            "xp": 10065,
+            "minionsKilled": 191,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 6050, "y": 10273 },
+            "totalGold": 6318,
+            "xp": 6619,
+            "minionsKilled": 22,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": [
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1081981,
+            "killerId": 3,
+            "victimId": 10,
+            "assistingParticipantIds": [2, 5],
+            "position": { "x": 5535, "y": 13040 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1082549,
+            "killerId": 6,
+            "victimId": 3,
+            "assistingParticipantIds": [10],
+            "position": { "x": 5301, "y": 12994 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1087993,
+            "killerId": 9,
+            "victimId": 4,
+            "assistingParticipantIds": [7],
+            "position": { "x": 4856, "y": 11824 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1104714,
+            "killerId": 6,
+            "victimId": 5,
+            "position": { "x": 7390, "y": 13385 }
+          }
+        ]
+      },
+      {
+        "timestamp": 1200364,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 6899, "y": 9482 },
+            "totalGold": 10319,
+            "xp": 12559,
+            "minionsKilled": 158,
+            "jungleMinionsKilled": 2
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 11279, "y": 6841 },
+            "totalGold": 9327,
+            "xp": 9371,
+            "minionsKilled": 9,
+            "jungleMinionsKilled": 124
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 4454, "y": 13212 },
+            "totalGold": 8576,
+            "xp": 10442,
+            "minionsKilled": 194,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 12324, "y": 3301 },
+            "totalGold": 7780,
+            "xp": 9006,
+            "minionsKilled": 180,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 3619, "y": 4100 },
+            "totalGold": 5920,
+            "xp": 5659,
+            "minionsKilled": 21,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 5087, "y": 13686 },
+            "totalGold": 7124,
+            "xp": 9858,
+            "minionsKilled": 116,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 6902, "y": 12503 },
+            "totalGold": 8232,
+            "xp": 10758,
+            "minionsKilled": 12,
+            "jungleMinionsKilled": 155
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 9978, "y": 10060 },
+            "totalGold": 8861,
+            "xp": 10348,
+            "minionsKilled": 166,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 14075, "y": 14226 },
+            "totalGold": 10157,
+            "xp": 10295,
+            "minionsKilled": 194,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 13467, "y": 10060 },
+            "totalGold": 6865,
+            "xp": 7131,
+            "minionsKilled": 22,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": [
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1158274,
+            "killerId": 2,
+            "victimId": 9,
+            "assistingParticipantIds": [4, 5],
+            "position": { "x": 8594, "y": 8202 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1168701,
+            "killerId": 1,
+            "victimId": 8,
+            "assistingParticipantIds": [2, 5],
+            "position": { "x": 9978, "y": 10060 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1182653,
+            "killerId": 10,
+            "victimId": 3,
+            "assistingParticipantIds": [6, 7],
+            "position": { "x": 4454, "y": 13212 }
+          }
+        ]
+      },
+      {
+        "timestamp": 1260394,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 13377, "y": 3840 },
+            "totalGold": 10739,
+            "xp": 13365,
+            "minionsKilled": 174,
+            "jungleMinionsKilled": 2
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 6589, "y": 8632 },
+            "totalGold": 9760,
+            "xp": 10106,
+            "minionsKilled": 9,
+            "jungleMinionsKilled": 136
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 2876, "y": 12034 },
+            "totalGold": 8698,
+            "xp": 10442,
+            "minionsKilled": 194,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 7449, "y": 7809 },
+            "totalGold": 8166,
+            "xp": 9391,
+            "minionsKilled": 191,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 5394, "y": 10244 },
+            "totalGold": 6172,
+            "xp": 5659,
+            "minionsKilled": 23,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 13272, "y": 9714 },
+            "totalGold": 7472,
+            "xp": 10423,
+            "minionsKilled": 127,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 7325, "y": 9640 },
+            "totalGold": 8484,
+            "xp": 10991,
+            "minionsKilled": 13,
+            "jungleMinionsKilled": 159
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 12170, "y": 4478 },
+            "totalGold": 9354,
+            "xp": 11211,
+            "minionsKilled": 183,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 8832, "y": 8685 },
+            "totalGold": 10655,
+            "xp": 10896,
+            "minionsKilled": 209,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 11873, "y": 9784 },
+            "totalGold": 7051,
+            "xp": 7333,
+            "minionsKilled": 22,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": []
+      },
+      {
+        "timestamp": 1320424,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 13506, "y": 7252 },
+            "totalGold": 11382,
+            "xp": 15136,
+            "minionsKilled": 180,
+            "jungleMinionsKilled": 2
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 4881, "y": 10083 },
+            "totalGold": 10719,
+            "xp": 11518,
+            "minionsKilled": 9,
+            "jungleMinionsKilled": 144
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 2381, "y": 9648 },
+            "totalGold": 9568,
+            "xp": 11705,
+            "minionsKilled": 204,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 3919, "y": 975 },
+            "totalGold": 8773,
+            "xp": 10704,
+            "minionsKilled": 196,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 4427, "y": 9678 },
+            "totalGold": 6655,
+            "xp": 7467,
+            "minionsKilled": 23,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 8906, "y": 1539 },
+            "totalGold": 8237,
+            "xp": 11751,
+            "minionsKilled": 142,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 5000, "y": 11454 },
+            "totalGold": 8642,
+            "xp": 10991,
+            "minionsKilled": 14,
+            "jungleMinionsKilled": 159
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 3517, "y": 11354 },
+            "totalGold": 9574,
+            "xp": 11513,
+            "minionsKilled": 183,
+            "jungleMinionsKilled": 0
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 8913, "y": 9642 },
+            "totalGold": 11483,
+            "xp": 11856,
+            "minionsKilled": 215,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 4344, "y": 10100 },
+            "totalGold": 7684,
+            "xp": 8816,
+            "minionsKilled": 22,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": [
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1270868,
+            "killerId": 1,
+            "victimId": 8,
+            "position": { "x": 13442, "y": 4269 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1275343,
+            "killerId": 9,
+            "victimId": 4,
+            "position": { "x": 7508, "y": 10224 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1281810,
+            "killerId": 2,
+            "victimId": 9,
+            "assistingParticipantIds": [4, 5],
+            "position": { "x": 8913, "y": 9642 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1282010,
+            "killerId": 3,
+            "victimId": 7,
+            "assistingParticipantIds": [2, 4, 5],
+            "position": { "x": 5000, "y": 11454 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1284982,
+            "killerId": 6,
+            "victimId": 1,
+            "assistingParticipantIds": [8, 10],
+            "position": { "x": 13506, "y": 7252 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1314279,
+            "killerId": 10,
+            "victimId": 3,
+            "position": { "x": 2381, "y": 9648 }
+          },
+          {
+            "type": "ELITE_MONSTER_KILL",
+            "timestamp": 1319723,
+            "killerId": 2,
+            "killerTeamId": 100,
+            "assistingParticipantIds": [3, 5, 10],
+            "monsterType": "BARON_NASHOR",
+            "position": { "x": 5007, "y": 10471 }
+          }
+        ]
+      },
+      {
+        "timestamp": 1380429,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 11167, "y": 6208 },
+            "totalGold": 11634,
+            "xp": 15294,
+            "minionsKilled": 181,
+            "jungleMinionsKilled": 6
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 10171, "y": 6093 },
+            "totalGold": 11001,
+            "xp": 11763,
+            "minionsKilled": 10,
+            "jungleMinionsKilled": 147
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 9836, "y": 6222 },
+            "totalGold": 9690,
+            "xp": 11705,
+            "minionsKilled": 204,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 10466, "y": 6274 },
+            "totalGold": 9212,
+            "xp": 11628,
+            "minionsKilled": 211,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 10825, "y": 6374 },
+            "totalGold": 6896,
+            "xp": 7494,
+            "minionsKilled": 24,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 10869, "y": 4731 },
+            "totalGold": 8599,
+            "xp": 11751,
+            "minionsKilled": 142,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 11638, "y": 4666 },
+            "totalGold": 8994,
+            "xp": 11471,
+            "minionsKilled": 14,
+            "jungleMinionsKilled": 167
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 11420, "y": 4712 },
+            "totalGold": 9876,
+            "xp": 11726,
+            "minionsKilled": 185,
+            "jungleMinionsKilled": 4
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 11933, "y": 5125 },
+            "totalGold": 11733,
+            "xp": 12046,
+            "minionsKilled": 219,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 11451, "y": 5858 },
+            "totalGold": 7930,
+            "xp": 8967,
+            "minionsKilled": 23,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": []
+      },
+      {
+        "timestamp": 1440431,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 11193, "y": 11403 },
+            "totalGold": 13580,
+            "xp": 16595,
+            "minionsKilled": 188,
+            "jungleMinionsKilled": 6
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 8543, "y": 2849 },
+            "totalGold": 12204,
+            "xp": 12859,
+            "minionsKilled": 17,
+            "jungleMinionsKilled": 151
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 466, "y": 838 },
+            "totalGold": 9967,
+            "xp": 12234,
+            "minionsKilled": 204,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 10373, "y": 10630 },
+            "totalGold": 10105,
+            "xp": 12626,
+            "minionsKilled": 222,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 10424, "y": 11065 },
+            "totalGold": 7662,
+            "xp": 8642,
+            "minionsKilled": 24,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 11672, "y": 4526 },
+            "totalGold": 8757,
+            "xp": 11973,
+            "minionsKilled": 142,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 10504, "y": 11589 },
+            "totalGold": 9411,
+            "xp": 11776,
+            "minionsKilled": 15,
+            "jungleMinionsKilled": 167
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 14109, "y": 7722 },
+            "totalGold": 10037,
+            "xp": 11900,
+            "minionsKilled": 185,
+            "jungleMinionsKilled": 4
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 13543, "y": 12981 },
+            "totalGold": 11931,
+            "xp": 12188,
+            "minionsKilled": 219,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 11383, "y": 11971 },
+            "totalGold": 8162,
+            "xp": 9240,
+            "minionsKilled": 24,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": [
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1385678,
+            "killerId": 1,
+            "victimId": 10,
+            "assistingParticipantIds": [2, 4, 5],
+            "position": { "x": 11626, "y": 5654 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1392384,
+            "killerId": 2,
+            "victimId": 9,
+            "assistingParticipantIds": [1, 3, 5],
+            "position": { "x": 12315, "y": 4849 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1394054,
+            "killerId": 7,
+            "victimId": 3,
+            "assistingParticipantIds": [6, 8, 9, 10],
+            "position": { "x": 12387, "y": 5057 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1395377,
+            "killerId": 1,
+            "victimId": 6,
+            "assistingParticipantIds": [2, 5],
+            "position": { "x": 11672, "y": 4526 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1402459,
+            "killerId": 2,
+            "victimId": 8,
+            "assistingParticipantIds": [1, 3, 4, 5],
+            "position": { "x": 14109, "y": 7722 }
+          },
+          {
+            "type": "ELITE_MONSTER_KILL",
+            "timestamp": 1436169,
+            "killerId": 2,
+            "killerTeamId": 100,
+            "monsterType": "DRAGON",
+            "monsterSubType": "HEXTECH_DRAGON",
+            "position": { "x": 9837, "y": 4397 }
+          }
+        ]
+      },
+      {
+        "timestamp": 1500445,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 13200, "y": 8742 },
+            "totalGold": 13829,
+            "xp": 16919,
+            "minionsKilled": 193,
+            "jungleMinionsKilled": 6
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 2799, "y": 11864 },
+            "totalGold": 12670,
+            "xp": 13600,
+            "minionsKilled": 18,
+            "jungleMinionsKilled": 163
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 3174, "y": 12448 },
+            "totalGold": 10151,
+            "xp": 12526,
+            "minionsKilled": 208,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 3868, "y": 8646 },
+            "totalGold": 10434,
+            "xp": 13197,
+            "minionsKilled": 233,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 1946, "y": 11506 },
+            "totalGold": 7873,
+            "xp": 8642,
+            "minionsKilled": 24,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 13450, "y": 10304 },
+            "totalGold": 9066,
+            "xp": 12591,
+            "minionsKilled": 150,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 3278, "y": 12180 },
+            "totalGold": 9783,
+            "xp": 12242,
+            "minionsKilled": 16,
+            "jungleMinionsKilled": 174
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 1882, "y": 9818 },
+            "totalGold": 10410,
+            "xp": 12582,
+            "minionsKilled": 198,
+            "jungleMinionsKilled": 4
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 8932, "y": 9682 },
+            "totalGold": 12673,
+            "xp": 13371,
+            "minionsKilled": 246,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 4269, "y": 13092 },
+            "totalGold": 8395,
+            "xp": 9592,
+            "minionsKilled": 28,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": []
+      },
+      {
+        "timestamp": 1560446,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 11361, "y": 13160 },
+            "totalGold": 14880,
+            "xp": 18190,
+            "minionsKilled": 205,
+            "jungleMinionsKilled": 6
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 11582, "y": 13222 },
+            "totalGold": 13112,
+            "xp": 14587,
+            "minionsKilled": 25,
+            "jungleMinionsKilled": 163
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 11309, "y": 11725 },
+            "totalGold": 10960,
+            "xp": 13234,
+            "minionsKilled": 215,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 11437, "y": 12428 },
+            "totalGold": 10833,
+            "xp": 13846,
+            "minionsKilled": 237,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 11624, "y": 13025 },
+            "totalGold": 8350,
+            "xp": 9980,
+            "minionsKilled": 24,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 10922, "y": 11888 },
+            "totalGold": 9456,
+            "xp": 13282,
+            "minionsKilled": 161,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 11645, "y": 13254 },
+            "totalGold": 9967,
+            "xp": 12383,
+            "minionsKilled": 20,
+            "jungleMinionsKilled": 174
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 1838, "y": 13214 },
+            "totalGold": 10532,
+            "xp": 12582,
+            "minionsKilled": 198,
+            "jungleMinionsKilled": 4
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 11724, "y": 13400 },
+            "totalGold": 12795,
+            "xp": 13471,
+            "minionsKilled": 246,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 11655, "y": 12355 },
+            "totalGold": 8572,
+            "xp": 9667,
+            "minionsKilled": 28,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": [
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1516587,
+            "killerId": 5,
+            "victimId": 8,
+            "assistingParticipantIds": [2, 3, 4],
+            "position": { "x": 1838, "y": 13214 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1551382,
+            "killerId": 1,
+            "victimId": 10,
+            "position": { "x": 11655, "y": 12355 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1555787,
+            "killerId": 3,
+            "victimId": 6,
+            "assistingParticipantIds": [1, 2, 4, 5],
+            "position": { "x": 10922, "y": 11888 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1558809,
+            "killerId": 1,
+            "victimId": 9,
+            "assistingParticipantIds": [2, 5],
+            "position": { "x": 11724, "y": 13400 }
+          }
+        ]
+      },
+      {
+        "timestamp": 1580635,
+        "participantFrames": {
+          "1": {
+            "participantId": 1,
+            "position": { "x": 13564, "y": 13440 },
+            "totalGold": 15440,
+            "xp": 18767,
+            "minionsKilled": 207,
+            "jungleMinionsKilled": 6
+          },
+          "2": {
+            "participantId": 2,
+            "position": { "x": 12732, "y": 12578 },
+            "totalGold": 13733,
+            "xp": 15086,
+            "minionsKilled": 28,
+            "jungleMinionsKilled": 163
+          },
+          "3": {
+            "participantId": 3,
+            "position": { "x": 11487, "y": 11971 },
+            "totalGold": 11348,
+            "xp": 13613,
+            "minionsKilled": 220,
+            "jungleMinionsKilled": 0
+          },
+          "4": {
+            "participantId": 4,
+            "position": { "x": 12816, "y": 12589 },
+            "totalGold": 11209,
+            "xp": 14437,
+            "minionsKilled": 239,
+            "jungleMinionsKilled": 0
+          },
+          "5": {
+            "participantId": 5,
+            "position": { "x": 13040, "y": 12818 },
+            "totalGold": 8575,
+            "xp": 10557,
+            "minionsKilled": 24,
+            "jungleMinionsKilled": 0
+          },
+          "6": {
+            "participantId": 6,
+            "position": { "x": 10922, "y": 11888 },
+            "totalGold": 9498,
+            "xp": 13282,
+            "minionsKilled": 161,
+            "jungleMinionsKilled": 0
+          },
+          "7": {
+            "participantId": 7,
+            "position": { "x": 11661, "y": 13255 },
+            "totalGold": 10009,
+            "xp": 12383,
+            "minionsKilled": 20,
+            "jungleMinionsKilled": 174
+          },
+          "8": {
+            "participantId": 8,
+            "position": { "x": 13890, "y": 13034 },
+            "totalGold": 10574,
+            "xp": 12582,
+            "minionsKilled": 198,
+            "jungleMinionsKilled": 4
+          },
+          "9": {
+            "participantId": 9,
+            "position": { "x": 11724, "y": 13400 },
+            "totalGold": 12837,
+            "xp": 13471,
+            "minionsKilled": 246,
+            "jungleMinionsKilled": 0
+          },
+          "10": {
+            "participantId": 10,
+            "position": { "x": 11655, "y": 12355 },
+            "totalGold": 8632,
+            "xp": 9667,
+            "minionsKilled": 28,
+            "jungleMinionsKilled": 0
+          }
+        },
+        "events": [
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1560547,
+            "killerId": 2,
+            "victimId": 7,
+            "assistingParticipantIds": [1, 3, 4, 5],
+            "position": { "x": 11661, "y": 13255 }
+          },
+          {
+            "type": "CHAMPION_KILL",
+            "timestamp": 1571927,
+            "killerId": 1,
+            "victimId": 8,
+            "assistingParticipantIds": [2, 4, 5],
+            "position": { "x": 13890, "y": 13034 }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,4 +1,12 @@
-import type { Platform, Position, RankedQueueId } from '@pick-league/shared';
+import type {
+  HistoryImpactStats,
+  LaneChampionSums,
+  LanePairSums,
+  LanePlayer,
+  Platform,
+  Position,
+  RankedQueueId,
+} from '@pick-league/shared';
 import { inTransaction, type Queryable } from '../client.ts';
 import type { SoloRankInput } from '../types.ts';
 
@@ -47,12 +55,18 @@ export interface HistoryParticipantInput {
   wardsKilled: number;
   controlWardsPlaced: number;
   controlWardsBought: number;
+  /** What the impact score reads; null: Riot did not send it (no score). */
+  impactStats: HistoryImpactStats | null;
 }
 
 export interface ParsedHistoryMatch {
   match: HistoryMatchInput;
   participants: HistoryParticipantInput[];
 }
+
+/** A jsonb parameter; null stays SQL NULL. */
+const impactJson = (q: Queryable, stats: HistoryImpactStats | null) =>
+  stats && q.json(stats as unknown as Parameters<typeof q.json>[0]);
 
 /**
  * Stores a ranked game (unless stored already) and puts it in the history of `puuid` when they
@@ -101,6 +115,7 @@ export async function storeHistoryMatch(
           wards_killed: p.wardsKilled,
           control_wards_placed: p.controlWardsPlaced,
           control_wards_bought: p.controlWardsBought,
+          impact_stats: impactJson(tx, p.impactStats),
         })),
       )}`;
     }
@@ -109,7 +124,7 @@ export async function storeHistoryMatch(
 }
 
 // ---------------------------------------------------------------------------
-// Games stored before migration 0052, fetched once more (worker)
+// Games stored before migrations 0052 and 0053, fetched once more (worker)
 // ---------------------------------------------------------------------------
 
 export interface HistoryRefetch {
@@ -132,22 +147,23 @@ export async function nextHistoryRefetch(
 }
 
 /**
- * The end of a game's second fetch: the lane and control wards bought of its players (none when
- * Riot no longer serves the game). Never due again.
+ * The end of a game's second fetch: the lane, the control wards bought and the impact score's
+ * inputs of its players (none when Riot no longer serves the game). Never due again.
  */
 export async function finishHistoryRefetch(
   q: Queryable,
   matchId: string,
   participants: readonly Pick<
     HistoryParticipantInput,
-    'participantId' | 'position' | 'controlWardsBought'
+    'participantId' | 'position' | 'controlWardsBought' | 'impactStats'
   >[],
 ): Promise<void> {
   await inTransaction(q, async (tx) => {
     for (const p of participants) {
       await tx`
         UPDATE history_participants
-        SET position = ${p.position}, control_wards_bought = ${p.controlWardsBought}
+        SET position = ${p.position}, control_wards_bought = ${p.controlWardsBought},
+          impact_stats = ${impactJson(tx, p.impactStats)}
         WHERE match_id = ${matchId} AND participant_id = ${p.participantId}`;
     }
     await tx`UPDATE history_matches SET refetch_at = NULL WHERE match_id = ${matchId}`;
@@ -163,6 +179,39 @@ export async function failHistoryRefetch(
   await q`
     UPDATE history_matches SET refetch_at = ${retryAt}, refetch_tries = refetch_tries + 1
     WHERE match_id = ${matchId}`;
+}
+
+/**
+ * The lane statistics at 15 minutes of a game's players, over every patch held (a matchup needs
+ * the lanes of several): each of the players against each of the others, and each player's
+ * champion against every enemy of its own position. The one read of the stats tables here.
+ */
+export async function listLaneSums(
+  q: Queryable,
+  players: readonly LanePlayer[],
+): Promise<{ pairs: LanePairSums[]; champions: LaneChampionSums[] }> {
+  if (players.length === 0) return { pairs: [], champions: [] };
+  const wanted = q`
+    SELECT * FROM unnest(${players.map((p) => p.position)}::"position"[],
+      ${players.map((p) => p.championId)}::smallint[])`;
+  const pairs = await q<LanePairSums[]>`
+    SELECT position, champion_id AS "championId", enemy_position AS "enemyPosition",
+      enemy_id AS "enemyId", sum(games_15)::integer AS "games15",
+      sum(gold_15_sum)::float8 AS "gold15Sum", sum(xp_15_sum)::float8 AS "xp15Sum",
+      sum(cs_15_sum)::float8 AS "cs15Sum"
+    FROM stats_champion_lane_phase_sums
+    WHERE (position, champion_id) IN (${wanted}) AND (enemy_position, enemy_id) IN (${wanted})
+    GROUP BY position, champion_id, enemy_position, enemy_id
+    HAVING sum(games_15) > 0`;
+  const champions = await q<LaneChampionSums[]>`
+    SELECT position, champion_id AS "championId", sum(games_15)::integer AS "games15",
+      sum(gold_15_sum)::float8 AS "gold15Sum", sum(xp_15_sum)::float8 AS "xp15Sum",
+      sum(cs_15_sum)::float8 AS "cs15Sum"
+    FROM stats_champion_lane_phase_sums
+    WHERE enemy_position = position AND (position, champion_id) IN (${wanted})
+    GROUP BY position, champion_id
+    HAVING sum(games_15) > 0`;
+  return { pairs: [...pairs], champions: [...champions] };
 }
 
 /** The ids among `matchIds` whose game is stored. */
@@ -425,6 +474,16 @@ export async function getAppUserMasteries(
   return row?.masteries ?? null;
 }
 
+/** What the impact score reads of the user's lane opponent. */
+export interface HistoryOpponentRow {
+  teamId: number;
+  kills: number;
+  deaths: number;
+  assists: number;
+  cs: number;
+  impactStats: HistoryImpactStats | null;
+}
+
 /** A user's own figures in one of their games, with their team's kills. */
 export interface HistoryOwnGameRow {
   matchId: string;
@@ -446,6 +505,11 @@ export interface HistoryOwnGameRow {
   wardsKilled: number;
   /** Null: stored before the column, not fetched again yet. */
   controlWardsBought: number | null;
+  teamId: number;
+  /** Null: not fetched again yet, or Riot did not send them. */
+  impactStats: HistoryImpactStats | null;
+  /** The other team's player in the same position; null without one. */
+  opponent: HistoryOpponentRow | null;
 }
 
 /** Every game of a user (both queues) from their side, oldest first; remakes left out. */
@@ -473,16 +537,33 @@ export async function listHistoryOwnGames(
       wards_placed: number;
       wards_killed: number;
       control_wards_bought: number | null;
+      team_id: number;
+      impact_stats: HistoryImpactStats | null;
+      opponent_team_id: number | null;
+      opponent_kills: number | null;
+      opponent_deaths: number | null;
+      opponent_assists: number | null;
+      opponent_cs: number | null;
+      opponent_impact_stats: HistoryImpactStats | null;
     }[]
   >`
     SELECT hm.match_id, hm.queue_id, hm.started_at, hm.duration_s, hm.game_version, me.win,
       me.champion_id, me.position, me.kills, me.deaths, me.assists, me.gold_earned, me.cs,
       me.vision_score, me.wards_placed, me.wards_killed, me.control_wards_bought,
+      me.team_id, me.impact_stats, o.team_id AS opponent_team_id, o.kills AS opponent_kills,
+      o.deaths AS opponent_deaths, o.assists AS opponent_assists, o.cs AS opponent_cs,
+      o.impact_stats AS opponent_impact_stats,
       (SELECT sum(t.kills)::integer FROM history_participants t
         WHERE t.match_id = hm.match_id AND t.team_id = me.team_id) AS team_kills
     FROM app_user_matches um
     JOIN history_matches hm ON hm.match_id = um.match_id
     JOIN history_participants me ON me.match_id = um.match_id AND me.puuid = um.puuid
+    LEFT JOIN LATERAL (
+      SELECT op.team_id, op.kills, op.deaths, op.assists, op.cs, op.impact_stats
+      FROM history_participants op
+      WHERE op.match_id = me.match_id AND op.team_id <> me.team_id AND op.position = me.position
+      ORDER BY op.participant_id
+      LIMIT 1) o ON true
     WHERE um.puuid = ${puuid} AND NOT hm.remake
     ORDER BY hm.started_at, hm.match_id`;
   return rows.map((r) => ({
@@ -504,11 +585,23 @@ export async function listHistoryOwnGames(
     wardsPlaced: r.wards_placed,
     wardsKilled: r.wards_killed,
     controlWardsBought: r.control_wards_bought,
+    teamId: r.team_id,
+    impactStats: r.impact_stats,
+    opponent:
+      r.opponent_team_id === null
+        ? null
+        : {
+            teamId: r.opponent_team_id,
+            kills: r.opponent_kills ?? 0,
+            deaths: r.opponent_deaths ?? 0,
+            assists: r.opponent_assists ?? 0,
+            cs: r.opponent_cs ?? 0,
+            impactStats: r.opponent_impact_stats,
+          },
   }));
 }
 
-export interface HistoryParticipantRow
-  extends Omit<HistoryParticipantInput, 'position' | 'controlWardsBought'> {
+export interface HistoryParticipantRow extends Omit<HistoryParticipantInput, 'controlWardsBought'> {
   matchId: string;
   /**
    * Their ranks when the game started, from the lobby lookup of the game: null when no lookup
@@ -552,6 +645,7 @@ export async function listHistoryParticipants(
       team_id: number;
       win: boolean;
       champion_id: number;
+      position: Position | null;
       champ_level: number;
       spell1_id: number;
       spell2_id: number;
@@ -569,6 +663,7 @@ export async function listHistoryParticipants(
       wards_placed: number;
       wards_killed: number;
       control_wards_placed: number;
+      impact_stats: HistoryImpactStats | null;
       read: boolean;
       solo_tier: SoloRankInput['tier'] | null;
       solo_division: number | null;
@@ -583,10 +678,10 @@ export async function listHistoryParticipants(
     }[]
   >`
     SELECT hp.match_id, hp.participant_id, hp.puuid, hp.game_name, hp.tag_line, hp.team_id, hp.win,
-      hp.champion_id, hp.champ_level, hp.spell1_id, hp.spell2_id, hp.keystone_id,
+      hp.champion_id, hp.position, hp.champ_level, hp.spell1_id, hp.spell2_id, hp.keystone_id,
       hp.primary_style_id, hp.sub_style_id, hp.items, hp.kills, hp.deaths, hp.assists,
       hp.damage_to_champions, hp.gold_earned, hp.cs, hp.vision_score, hp.wards_placed,
-      hp.wards_killed, hp.control_wards_placed,
+      hp.wards_killed, hp.control_wards_placed, hp.impact_stats,
       (lp.fetched_at IS NOT NULL AND NOT lp.rank_failed) AS read,
       lp.solo_tier, lp.solo_division, lp.solo_lp, lp.solo_wins, lp.solo_losses,
       lp.flex_tier, lp.flex_division, lp.flex_lp, lp.flex_wins, lp.flex_losses
@@ -605,6 +700,7 @@ export async function listHistoryParticipants(
     teamId: r.team_id,
     win: r.win,
     championId: r.champion_id,
+    position: r.position,
     champLevel: r.champ_level,
     spell1Id: r.spell1_id,
     spell2Id: r.spell2_id,
@@ -622,6 +718,7 @@ export async function listHistoryParticipants(
     wardsPlaced: r.wards_placed,
     wardsKilled: r.wards_killed,
     controlWardsPlaced: r.control_wards_placed,
+    impactStats: r.impact_stats,
     ranksAtGame: r.read
       ? {
           solo: rankOf({
