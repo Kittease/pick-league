@@ -684,7 +684,7 @@ CREATE INDEX lobby_players_end_check_idx
 
 ## Ranked history
 
-`0043_ranked_history.sql`, then `0044_history_on_open.sql` (registration from the History tab, season backfill) and `0052_history_champion_stats.sql` (champion stats). The ranked solo/duo and flex games of the app's users (docs/architecture.md, Ranked history), from match-v5 without timelines. **Tables of their own**: nothing here references or writes `matches`, `participants` or `players`, so the stats stay high-elo data; a user's game the crawler stored too is stored again here. Kept with no time limit (only registered users, about 20 KB a game).
+`0043_ranked_history.sql`, then `0044_history_on_open.sql` (registration from the History tab, season backfill), `0052_history_champion_stats.sql` (champion stats) and `0053_history_impact_stats.sql` (impact score). The ranked solo/duo and flex games of the app's users (docs/architecture.md, Ranked history), from match-v5: the match, and of its timeline the frame at 15 minutes, the champion kills and the epic monster kills, for the impact score. **Tables of their own**: nothing here references or writes `matches`, `participants` or `players`, so the stats stay high-elo data; a user's game the crawler stored too is stored again here. Kept with no time limit (only registered users, about 35 KB a game, 13 of them `impact_stats`).
 
 ```sql
 CREATE TABLE history_matches (
@@ -803,7 +803,16 @@ ALTER TABLE app_users
   ADD COLUMN masteries jsonb;                 -- champion-mastery-v4 after the last listing: [{"championId", "level", "points"}]; NULL = never read
 ```
 
-Nothing derived is stored: the LP of each game and the rank cards' graphs are computed by the API on read from `rank_snapshots` and these games, and each player's rank at the game is read from `lobby_players` (`platform`, `game_id`, `puuid`). A player's data deletion (`apps/api/scripts/delete-players.ts`, see Players' identity columns below) deletes `app_users` (which cascades to `app_user_matches` and `rank_snapshots`) and anonymises that puuid's `history_participants` and `lobby_players` rows in other users' games.
+```sql
+-- 0053_history_impact_stats.sql: what the impact score reads of each player beyond the columns above.
+ALTER TABLE history_participants
+  ADD COLUMN impact_stats jsonb;              -- HistoryImpactStats (packages/shared/src/impact-score.ts); NULL = not read yet, a remake, or Riot did not send them
+-- Every stored game is due for a second fetch again (refetch_at = now(), refetch_tries = 0).
+```
+
+`impact_stats` holds figures of the match (its `challenges`, damage to objectives, first blood and first turret), the player's gold, experience and CS at 15 minutes (at the end of a shorter game), how many of their team's dragons, barons, heralds and void grubs they are credited with and why (`objectives`: `taken`, `setUp`, `priority`), and `laneExpected`, the lead their lane's matchup gives on average (null for a player without a position or an incomplete lane).
+
+Nothing derived is stored, with one exception: the LP of each game and the rank cards' graphs are computed by the API on read from `rank_snapshots` and these games, the impact score and its axes from `impact_stats` and the columns above, and each player's rank at the game is read from `lobby_players` (`platform`, `game_id`, `puuid`). The exception is `laneExpected`: the worker computes it from the lane sums of the stats layer (see Lane phase) when it stores the game, so it does not move when the statistics do; a game fetched again takes the current one. A player's data deletion (`apps/api/scripts/delete-players.ts`, see Players' identity columns below) deletes `app_users` (which cascades to `app_user_matches` and `rank_snapshots`) and anonymises that puuid's `history_participants` and `lobby_players` rows in other users' games.
 
 ## Players' identity columns
 
@@ -1433,7 +1442,7 @@ stats_champion_lane_phase (patch, position, champion_id, enemy_position, enemy_i
 -- index  (patch, champion_id, position)                            → build, GET /tierlist/champion
 ```
 
-TOP / JUNGLE / MIDDLE compare the two players (1v1). BOTTOM / UTILITY compare the bot lanes as a 2v2 (own + duo partner − enemy BOTTOM − enemy UTILITY): support gold alone says little about how the lane went; the rows vs the enemy ADC and vs the enemy support hold the same difference, each conditioned on that opponent. Remakes and participants without a position are excluded like everywhere; a lane counts only when both sides are complete (1 player, or 2 in the bot lane) and every player in it has the frame of that minute (shorter matches have shorter arrays), hence the separate `games_15`. Averages are exact `numeric` means cast to `float8`; patches are combined as `sum(avg × games) / sum(games)`. Each (match, lane) group holds both teams: since 0030 it is a row of `stats_lanes`, computed once when the match is first seen (`pl_stats_fill_lanes` reads the frames of `participants`), and the view only gives every own × enemy player pair of a lane the difference from its side. Unfiltered only: the tier list server/rank filters do not apply to it.
+TOP / JUNGLE / MIDDLE compare the two players (1v1). BOTTOM / UTILITY compare the bot lanes as a 2v2 (own + duo partner − enemy BOTTOM − enemy UTILITY): support gold alone says little about how the lane went; the rows vs the enemy ADC and vs the enemy support hold the same difference, each conditioned on that opponent. Remakes and participants without a position are excluded like everywhere; a lane counts only when both sides are complete (1 player, or 2 in the bot lane) and every player in it has the frame of that minute (shorter matches have shorter arrays), hence the separate `games_15`. Averages are exact `numeric` means cast to `float8`; patches are combined as `sum(avg × games) / sum(games)`. Each (match, lane) group holds both teams: since 0030 it is a row of `stats_lanes`, computed once when the match is first seen (`pl_stats_fill_lanes` reads the frames of `participants`), and the view only gives every own × enemy player pair of a lane the difference from its side. Unfiltered only: the tier list server/rank filters do not apply to it. The sums behind it (`stats_champion_lane_phase_sums`) have a second reader, the worker: storing a game of the ranked history, it reads the 15-minute sums of the game's champions over every patch held (`listLaneSums`, two passes over the table), for what each lane's matchup gives on average (`laneExpected`, Ranked history).
 
 **Tier list filters** (`0006_tierlist_filters.sql`, last rebuilt by `0039_tierlist_lobby_rank.sql`):
 
