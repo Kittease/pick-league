@@ -71,9 +71,9 @@ const ONE = '@min-[560px]/champions:col-span-1';
 const CELL = {
   champion: 'col-span-9 @min-[560px]/champions:col-span-2 @min-[800px]/champions:col-span-1',
   mastery: `col-span-3 ${ONE} ${SECOND}`,
-  winRate: `col-span-4 ${ONE}`,
-  lp: `col-span-4 ${ONE}`,
-  impact: `col-span-4 ${ONE}`,
+  winRate: `col-span-3 ${ONE}`,
+  lp: `col-span-6 ${ONE}`,
+  impact: `col-span-3 ${ONE}`,
   kda: `col-span-4 @min-[560px]/champions:col-span-2 @min-[800px]/champions:col-span-1 ${SECOND}`,
   farm: `col-span-3 ${ONE} ${SECOND}`,
   vision: `col-span-5 ${ONE} ${SECOND}`,

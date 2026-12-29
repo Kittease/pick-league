@@ -1296,7 +1296,8 @@ function CardImpact({
       own={own}
       className="w-max text-left text-[11px] leading-4 text-muted-foreground"
     >
-      Impact{' '}
+      {/* The card of a 360 px phone has no room for the word: the button's name says it. */}
+      <span className="hidden @min-[350px]:inline">Impact </span>
       <span className={cn('font-semibold', impactToneClass(impact.score))}>
         {Math.round(impact.score)}
       </span>{' '}
