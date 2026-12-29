@@ -86,6 +86,11 @@ const refresher = new StatsRefresher(refreshDb, {
   workMem: config.statsRefreshWorkMem,
   statusDb: db,
   log: (msg, fields) => log.info(msg, fields),
+  onSerialFallback: (view, err) =>
+    log.error('stats view refreshed without parallel workers: out of shared memory', {
+      view,
+      error: err.message,
+    }),
   onRefreshed: () => {
     cache.clear();
     reloadBuildPriors();

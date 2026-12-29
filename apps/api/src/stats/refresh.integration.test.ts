@@ -243,6 +243,58 @@ describe.skipIf(!URL_)('stats refresh (Postgres)', () => {
     expect(b?.workers).toBe('2');
   }, 60_000);
 
+  test('a view that runs out of shared memory with workers is refreshed without them, and reported', async () => {
+    // What Postgres raises when its parallel workers' shared hash tables outgrow /dev/shm.
+    await db.unsafe(`
+      CREATE OR REPLACE FUNCTION stats_test_shm() RETURNS text LANGUAGE plpgsql AS $$
+      BEGIN
+        IF current_setting('max_parallel_workers_per_gather') <> '0' THEN
+          RAISE EXCEPTION 'could not resize shared memory segment "/PostgreSQL.1" to 268435456 bytes: No space left on device'
+            USING ERRCODE = '53100';
+        END IF;
+        RETURN 'filled';
+      END $$`);
+    await db.unsafe(`
+      CREATE MATERIALIZED VIEW IF NOT EXISTS stats_test_shm AS
+      SELECT stats_test_shm() AS state WITH NO DATA`);
+    await db.unsafe(`
+      CREATE MATERIALIZED VIEW IF NOT EXISTS stats_test_workers_after AS
+      SELECT current_setting('max_parallel_workers_per_gather') AS workers WITH NO DATA`);
+    const steps = [
+      { view: 'stats_test_shm', concurrent: false },
+      { view: 'stats_test_workers_after', concurrent: false },
+    ];
+    const reported: string[] = [];
+    const result = await refreshStats(db, {
+      force: true,
+      parallelWorkers: 2,
+      views: steps,
+      onSerialFallback: (view, err) => reported.push(`${view}: ${err.message}`),
+    });
+    expect(result.reason).toBe('refreshed');
+    expect(result.serialFallbacks).toEqual(['stats_test_shm']);
+    expect(reported).toHaveLength(1);
+    expect(reported[0]).toContain('stats_test_shm: could not resize shared memory segment');
+    const [filled] = await db<{ state: string }[]>`SELECT state FROM stats_test_shm`;
+    expect(filled?.state).toBe('filled');
+    // The views after it have their workers back.
+    const [after] = await db<{ workers: string }[]>`SELECT workers FROM stats_test_workers_after`;
+    expect(after?.workers).toBe('2');
+
+    // Without workers to give up, the error is the refresh's.
+    await db.unsafe(`
+      CREATE OR REPLACE FUNCTION stats_test_shm() RETURNS text LANGUAGE plpgsql AS $$
+      BEGIN
+        RAISE EXCEPTION 'could not resize shared memory segment "/PostgreSQL.1" to 268435456 bytes: No space left on device'
+          USING ERRCODE = '53100';
+      END $$`);
+    const failure = await refreshStats(db, { force: true, parallelWorkers: 2, views: steps }).catch(
+      (err: unknown) => err,
+    );
+    expect(failure).toBeInstanceOf(StatsRefreshError);
+    expect((failure as StatsRefreshError).message).toContain('shared memory segment');
+  }, 60_000);
+
   test('the experience curve is planned for the matches of the patches not frozen', async () => {
     type PlanNode = {
       'Relation Name'?: string;

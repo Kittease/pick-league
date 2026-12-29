@@ -984,6 +984,14 @@ the matches; `stats_patch_items`: the item check), then one per materialized vie
 runs without parallel workers (parallel hash joins overflowed Postgres's `/dev/shm`) and without
 JIT (half a second of compilation per call, for nothing on a few thousand matches).
 
+The materialized views are refreshed with parallel workers (`STATS_REFRESH_PARALLEL_WORKERS`),
+whose shared hash tables live in Postgres's `/dev/shm`. A view that runs out of it ("could not
+resize shared memory segment", SQLSTATE 53100) is refreshed again at once without workers, so the
+views after it are not left stale; the refresh then lists it in `serialFallbacks` of its
+`stats refreshed` line and the API logs an error naming the view. That is a slow path and a
+signal, not a state to stay in: the view's plan hashes far more than the planner expected, and its
+query or its statistics need fixing.
+
 Measured on 40,000 synthetic matches (test server, one process, `work_mem` 64 MB), a refresh after
 400 new matches (1 %): 106 s before 0030, 64 s after. What was recomputed per participant took
 48 s (`stats_participants` 35.1 s, `stats_quest_items` 2.6 s, `stats_item_swaps` 7.5 s, the lanes

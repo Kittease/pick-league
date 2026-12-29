@@ -234,6 +234,17 @@ export interface RefreshResult {
   patchesItemWpaRefilled: string[];
   /** Patches this refresh froze (`freeze.ts`): their statistics are copied and never recomputed. */
   patchesFrozen: string[];
+  /** Views refreshed without parallel workers after running out of shared memory with them. */
+  serialFallbacks: string[];
+}
+
+/**
+ * Postgres could not grow a parallel query's shared memory (SQLSTATE 53100 on /dev/shm): the
+ * query's shared hash tables need more than the server has there.
+ */
+export function isOutOfSharedMemory(err: unknown): boolean {
+  const e = err as { code?: unknown; message?: unknown } | null;
+  return e?.code === '53100' && /shared memory segment/.test(String(e.message ?? ''));
 }
 
 export interface RefreshOptions {
@@ -247,6 +258,11 @@ export interface RefreshOptions {
    * live in /dev/shm: only raise it where Postgres has enough of it (the compose file gives 1 GB).
    */
   parallelWorkers?: number;
+  /**
+   * Called when a view ran out of shared memory with parallel workers and is refreshed again
+   * without them (see `isOutOfSharedMemory`): worth an error line, the refresh itself goes on.
+   */
+  onSerialFallback?: (view: string, error: Error) => void;
   /**
    * `statement_timeout` of each statement of the refresh (default '2h', several times the slowest
    * view). A view that runs past it fails the refresh, which is tried again at the next tick,
@@ -405,6 +421,7 @@ const NOTHING_DONE: Omit<RefreshResult, 'reason' | 'matchCount' | 'views'> = {
   matchesItemWpa: 0,
   patchesItemWpaRefilled: [],
   patchesFrozen: [],
+  serialFallbacks: [],
 };
 
 /**
@@ -610,6 +627,7 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
   const started = performance.now();
   const conn = await db.reserve();
   const views: Record<string, number> = {};
+  const serialFallbacks: string[] = [];
   try {
     const [lock] = await conn<
       { ok: boolean }[]
@@ -675,13 +693,32 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
           const t = performance.now();
           if (step.noNestedLoops) await conn.unsafe('SET enable_nestloop = off');
           if (step.serial) await conn.unsafe('SET max_parallel_workers_per_gather = 0');
-          try {
+          const refreshView = async () => {
             // A view created WITH NO DATA (0046_shard_traits.sql) is filled once without
             // CONCURRENTLY, which an empty view refuses.
             const concurrent = step.concurrent && (await isPopulated(conn, step.view));
             await conn.unsafe(
               `REFRESH MATERIALIZED VIEW ${concurrent ? 'CONCURRENTLY ' : ''}${step.view}`,
             );
+          };
+          try {
+            try {
+              await refreshView();
+            } catch (err) {
+              // The workers' shared hash tables did not fit in Postgres's /dev/shm (a plan that
+              // hashes a side far larger than the planner expected). The view is refreshed
+              // without workers rather than left as it is with every view after it: slower, and
+              // reported, since the plan is what needs fixing.
+              if (step.serial || workers === 0 || !isOutOfSharedMemory(err)) throw err;
+              options.onSerialFallback?.(step.view, err as Error);
+              serialFallbacks.push(step.view);
+              await conn.unsafe('SET max_parallel_workers_per_gather = 0');
+              try {
+                await refreshView();
+              } finally {
+                await conn.unsafe(`SET max_parallel_workers_per_gather = ${workers}`);
+              }
+            }
           } finally {
             if (step.noNestedLoops) await conn.unsafe('RESET enable_nestloop');
             if (step.serial) {
@@ -725,6 +762,7 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
           matchesItemWpa,
           patchesItemWpaRefilled,
           patchesFrozen,
+          serialFallbacks,
           views,
         });
         return {
@@ -742,6 +780,7 @@ export async function refreshStats(db: Db, options: RefreshOptions = {}): Promis
           matchesItemWpa,
           patchesItemWpaRefilled,
           patchesFrozen,
+          serialFallbacks,
         };
       } catch (err) {
         await conn`
