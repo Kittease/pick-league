@@ -727,5 +727,12 @@ d('PlatformWorker: ranked history of the app users (Postgres)', () => {
       { match_id: ids[1], position: null, control_wards_bought: null },
     ]);
     expect(await count(db, 'history_matches WHERE refetch_at IS NOT NULL')).toBe(0);
+
+    // Read again later, when Riot serves the match but no longer its timeline: the inputs stay.
+    riot.missingTimelines.add(ids[0]);
+    await db`UPDATE history_matches SET refetch_at = ${new Date(t)} WHERE match_id = ${ids[0]}`;
+    await worker.processHistory();
+    expect(await count(db, 'history_matches WHERE refetch_at IS NOT NULL')).toBe(0);
+    expect([...(await impactStatsOf(ids[0])).values()].every((s) => s !== null)).toBe(true);
   });
 });

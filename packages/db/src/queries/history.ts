@@ -148,7 +148,8 @@ export async function nextHistoryRefetch(
 
 /**
  * The end of a game's second fetch: the lane, the control wards bought and the impact score's
- * inputs of its players (none when Riot no longer serves the game). Never due again.
+ * inputs of its players (none when Riot no longer serves the game). Inputs stored earlier stay
+ * when this fetch brought none (a timeline Riot stopped serving). Never due again.
  */
 export async function finishHistoryRefetch(
   q: Queryable,
@@ -163,7 +164,7 @@ export async function finishHistoryRefetch(
       await tx`
         UPDATE history_participants
         SET position = ${p.position}, control_wards_bought = ${p.controlWardsBought},
-          impact_stats = ${impactJson(tx, p.impactStats)}
+          impact_stats = coalesce(${impactJson(tx, p.impactStats)}, impact_stats)
         WHERE match_id = ${matchId} AND participant_id = ${p.participantId}`;
     }
     await tx`UPDATE history_matches SET refetch_at = NULL WHERE match_id = ${matchId}`;
