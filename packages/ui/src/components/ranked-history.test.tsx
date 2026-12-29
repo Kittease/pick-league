@@ -31,6 +31,7 @@ function participant(id: number, over: Partial<HistoryParticipant> = {}): Histor
     teamId: id <= 5 ? 100 : 200,
     win: id <= 5,
     championId: 10 + id,
+    position: null,
     champLevel: 15,
     spell1Id: 4,
     spell2Id: 14,
@@ -48,6 +49,7 @@ function participant(id: number, over: Partial<HistoryParticipant> = {}): Histor
     wardsPlaced: 9,
     wardsKilled: 3,
     controlWardsPlaced: 2,
+    impact: null,
     rankAtGame:
       id === 2 ? { tier: 'GOLD', division: 2, lp: 54, wins: 27, losses: 23, winRate: 0.54 } : null,
     ...over,
@@ -627,6 +629,8 @@ const championGame = (n: number, over: Partial<HistoryChampionGame>): HistoryCha
   wardsKilled: 6,
   controlWardsBought: 4,
   lp: { delta: 20, run: `EUW1_${n}`, games: 1 },
+  impact: null,
+  opponentImpact: null,
   ...over,
 });
 

@@ -3,7 +3,8 @@
  * .../champions (every game from the player's side, for the champion stats): the ranked history of a player who uses the desktop app, public by Riot ID. Stored by the
  * worker (games from match-v5, rank snapshots, the lobby lookups made when the games started);
  * the LP of each game is computed here on every read from the snapshots (`lpTimeline`), so a late
- * snapshot or a late game fixes the past by itself. A few hundred rows at most per player. Each
+ * snapshot or a late game fixes the past by itself; the impact scores are computed here too
+ * (`impactScore`), from what the worker stored of each player. A few hundred rows at most per player. Each
  * answer says where the worker stands (`sync`); a page that reaches the end of the stored games
  * while the season backfill runs asks for the next season page.
  *
@@ -41,6 +42,7 @@ import {
   type HistoryChampionLp,
   type HistoryChampionsResponse,
   type HistoryGame,
+  type HistoryImpact,
   type HistoryLp,
   type HistoryParticipant,
   type HistoryPlayer,
@@ -53,6 +55,11 @@ import {
   type HistoryRegisterResponse,
   type HistoryResponse,
   type HistorySync,
+  type ImpactPlayer,
+  type ImpactScore,
+  impactInput,
+  impactRanks,
+  impactScore,
   LOBBY_NEW_RIOT_IDS_PER_IP_PER_DAY,
   type LpChange,
   type LpSnapshot,
@@ -167,10 +174,38 @@ function rankAtGame(p: HistoryParticipantRow, queueId: number): HistoryRankAtGam
   return { ...rank, winRate: games > 0 ? rank.wins / games : 0 };
 }
 
+/** A player's impact score against their lane opponent; null without the score's inputs. */
+function impactOf(
+  player: ImpactPlayer | null,
+  opponent: ImpactPlayer | null,
+  durationS: number,
+): ImpactScore | null {
+  const input = player && impactInput(player, opponent, durationS);
+  return input && impactScore(input);
+}
+
+/** The impact score and rank of each player of a game, in the order of `rows`. */
+function gameImpacts(
+  rows: readonly HistoryParticipantRow[],
+  game: HistoryGameRow,
+): (HistoryImpact | null)[] {
+  if (game.remake) return rows.map(() => null);
+  const scores = rows.map((p) => {
+    const opponent = rows.find((o) => o.teamId !== p.teamId && o.position === p.position);
+    return impactOf(p, opponent ?? null, game.durationS);
+  });
+  const ranks = impactRanks(scores.map((s) => s?.score ?? null));
+  return scores.map((s, i) => {
+    const rank = ranks[i] ?? null;
+    return s && rank !== null ? { ...s, rank } : null;
+  });
+}
+
 function toParticipant(
   p: HistoryParticipantRow,
   game: HistoryGameRow,
   me: string,
+  impact: HistoryImpact | null,
 ): HistoryParticipant {
   return {
     participantId: p.participantId,
@@ -180,6 +215,7 @@ function toParticipant(
     teamId: p.teamId,
     win: p.win,
     championId: p.championId,
+    position: p.position,
     champLevel: p.champLevel,
     spell1Id: p.spell1Id,
     spell2Id: p.spell2Id,
@@ -197,6 +233,7 @@ function toParticipant(
     wardsPlaced: p.wardsPlaced,
     wardsKilled: p.wardsKilled,
     controlWardsPlaced: p.controlWardsPlaced,
+    impact,
     rankAtGame: rankAtGame(p, game.queueId),
   };
 }
@@ -228,7 +265,9 @@ export async function history(
   }
 
   const games = page.flatMap((g): HistoryGame[] => {
-    const players = (byMatch.get(g.matchId) ?? []).map((p) => toParticipant(p, g, user.puuid));
+    const rows = byMatch.get(g.matchId) ?? [];
+    const impacts = gameImpacts(rows, g);
+    const players = rows.map((p, i) => toParticipant(p, g, user.puuid, impacts[i] ?? null));
     const me = players.find((p) => p.me);
     if (!me) return [];
     return [
@@ -329,12 +368,18 @@ export async function historyChampions(
   const games = await listHistoryOwnGames(db, user.puuid);
   return {
     player: playerInfo(user),
-    games: games.map(({ gameVersion, startedAt, teamId, impactStats, opponent, ...g }) => ({
-      ...g,
-      season: seasonOfVersion(gameVersion),
-      startedAt: startedAt.toISOString(),
-      lp: lp.get(g.matchId) ?? null,
-    })),
+    games: games.map(({ gameVersion, startedAt, teamId, impactStats, opponent, ...g }) => {
+      const me = { ...g, teamId, impactStats };
+      const theirs = opponent && { ...opponent, position: g.position };
+      return {
+        ...g,
+        season: seasonOfVersion(gameVersion),
+        startedAt: startedAt.toISOString(),
+        lp: lp.get(g.matchId) ?? null,
+        impact: impactOf(me, theirs, g.durationS),
+        opponentImpact: impactOf(theirs, me, g.durationS),
+      };
+    }),
     masteries: await getAppUserMasteries(db, user.puuid),
     sync: await syncOf(db, user.puuid, now),
   };

@@ -30,6 +30,8 @@ const game = (championId: number, over: Partial<HistoryChampionGame> = {}): Hist
     wardsKilled: 6,
     controlWardsBought: 4,
     lp: null,
+    impact: null,
+    opponentImpact: null,
     ...over,
   };
 };

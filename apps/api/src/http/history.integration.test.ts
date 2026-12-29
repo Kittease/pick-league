@@ -18,10 +18,14 @@ import {
 import {
   type ApiErrorResponse,
   type HistoryChampionsResponse,
+  type HistoryImpactStats,
   type HistoryRanksResponse,
   type HistoryResponse,
+  type ImpactInput,
+  type ImpactScore,
   POSITIONS,
 } from '@pick-league/shared';
+import impactExpected from '../../../../packages/shared/src/fixtures/impact-expected.json';
 import { silentLogger } from '../logger.ts';
 import { resetApiTestDb, withDatabase } from '../testing/seed.ts';
 import { createApp } from './app.ts';
@@ -88,6 +92,33 @@ function game(n: number, queueId: 420 | 440, win: boolean): ParsedHistoryMatch {
     }),
   };
 }
+
+/** The ten players of a scored game: what the worker stores of each, and their score and rank. */
+const SCORED = impactExpected.participants as {
+  participantId: number;
+  stats: HistoryImpactStats;
+  input: ImpactInput;
+  expected: ImpactScore & { rank: number };
+}[];
+
+/** Game n with the figures of the scored game (the user is its top laner). */
+function scoredGame(n: number): ParsedHistoryMatch {
+  const parsed = game(n, 420, true);
+  parsed.match.durationS = SCORED[0]?.input.durationS ?? 0;
+  for (const p of parsed.participants) {
+    const scored = SCORED.find((s) => s.participantId === p.participantId);
+    if (!scored) throw new Error(`no scored player ${p.participantId}`);
+    const { position, kills, deaths, assists, cs } = scored.input;
+    Object.assign(p, { position, kills, deaths, assists, cs, impactStats: scored.stats });
+  }
+  return parsed;
+}
+
+const scoreOf = (participantId: number): ImpactScore => {
+  const expected = SCORED.find((s) => s.participantId === participantId)?.expected;
+  if (!expected) throw new Error(`no scored player ${participantId}`);
+  return { score: expected.score, axes: expected.axes };
+};
 
 describe.skipIf(!URL_)('GET /history (Postgres)', () => {
   let db: Db;
@@ -355,6 +386,8 @@ describe.skipIf(!URL_)('GET /history (Postgres)', () => {
       wardsKilled: 3,
       controlWardsBought: 2,
       lp: { delta: 21, run: matchId(1), games: 1 },
+      impact: null,
+      opponentImpact: null,
     });
     const shared = { delta: -18, run: matchId(2), games: 2 };
     expect(json.games[2]?.lp).toEqual(shared);
@@ -373,5 +406,66 @@ describe.skipIf(!URL_)('GET /history (Postgres)', () => {
     expect((await get<HistoryChampionsResponse>(path)).json.masteries).toEqual([
       { championId: 11, level: 12, points: 123_456 },
     ]);
+  });
+
+  test('each player of a page has their impact score, axes and rank in the game', async () => {
+    await storeHistoryMatch(db, scoredGame(1), ME);
+    const { json } = await get<HistoryResponse>('/history/EUW1/Fake%20Me/TEST');
+    const [g] = json.games;
+    expect(g?.participants).toHaveLength(10);
+    for (const p of g?.participants ?? []) {
+      const rank = SCORED.find((s) => s.participantId === p.participantId)?.expected.rank ?? 0;
+      expect(p.impact).toEqual({ ...scoreOf(p.participantId), rank });
+      expect(p.position).toBe(POSITIONS[(p.participantId - 1) % 5] ?? null);
+    }
+    expect(g?.me.impact).toEqual({ ...scoreOf(1), rank: 1 });
+    // The score's inputs stay on the server.
+    expect(JSON.stringify(json)).not.toContain('impactStats');
+  });
+
+  test('no score for a remake, an unknown lane or a game without the inputs; the others are ranked', async () => {
+    const remake = scoredGame(1);
+    remake.match.remake = true;
+    await storeHistoryMatch(db, remake, ME);
+    await storeHistoryMatch(db, game(2, 420, true), ME);
+    const unknownLane = scoredGame(3);
+    // The best score of the game goes: everyone moves up.
+    const [me] = unknownLane.participants;
+    if (me) me.position = null;
+    await storeHistoryMatch(db, unknownLane, ME);
+
+    const { json } = await get<HistoryResponse>('/history/EUW1/Fake%20Me/TEST');
+    const [third, second, first] = json.games;
+    expect(first?.remake).toBe(true);
+    for (const g of [first, second]) {
+      expect(g?.participants).toHaveLength(10);
+      expect(g?.participants.every((p) => p.impact === null)).toBe(true);
+    }
+    expect(third?.me).toMatchObject({ position: null, impact: null });
+    const ranks = (third?.participants ?? []).slice(1).map((p) => p.impact?.rank ?? 0);
+    expect(ranks.toSorted((a, b) => a - b)[0]).toBe(1);
+    expect(ranks.every((r) => r >= 1 && r <= 9)).toBe(true);
+    // Their opponent has nobody to be ahead of.
+    expect(third?.participants[5]?.impact?.axes.early).not.toBe(scoreOf(6).axes.early);
+    // The other lanes do not change.
+    expect(third?.participants[2]?.impact).toMatchObject(scoreOf(3));
+  });
+
+  test("the champion stats have the user's score and their lane opponent's per game", async () => {
+    await storeHistoryMatch(db, scoredGame(1), ME);
+    await storeHistoryMatch(db, game(2, 420, true), ME);
+    const alone = scoredGame(3);
+    const opponent = alone.participants[5];
+    if (opponent) opponent.position = null;
+    await storeHistoryMatch(db, alone, ME);
+
+    const { json } = await get<HistoryChampionsResponse>('/history/EUW1/Fake%20Me/TEST/champions');
+    const [scored, unread, unopposed] = json.games;
+    expect(scored).toMatchObject({ impact: scoreOf(1), opponentImpact: scoreOf(6) });
+    expect(unread).toMatchObject({ impact: null, opponentImpact: null });
+    expect(unopposed?.impact?.score).toBeGreaterThan(0);
+    expect(unopposed?.opponentImpact).toBeNull();
+    expect(Object.keys(scored ?? {})).not.toContain('impactStats');
+    expect(Object.keys(scored ?? {})).not.toContain('opponent');
   });
 });

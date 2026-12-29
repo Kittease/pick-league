@@ -12,6 +12,7 @@
 
 import { z } from 'zod';
 import { POSITIONS, type Position, type SoloTier } from './domain.ts';
+import type { ImpactAxis, ImpactScore } from './impact-score.ts';
 import type { PatchId } from './patch.ts';
 import { PLATFORMS, type Platform } from './platform.ts';
 import type {
@@ -1674,6 +1675,15 @@ export interface HistoryLp {
   promotion: 'up' | 'down' | null;
 }
 
+/** A player's impact score in one game. */
+export interface HistoryImpact {
+  /** 0..100. */
+  score: number;
+  /** 1 = the best score of the game's players who have one. */
+  rank: number;
+  axes: Record<ImpactAxis, number>;
+}
+
 export interface HistoryParticipant {
   /** 1..10. */
   participantId: number;
@@ -1685,6 +1695,8 @@ export interface HistoryParticipant {
   teamId: number;
   win: boolean;
   championId: number;
+  /** Null when Riot could not tell the lane, or the game was not read for it yet. */
+  position: Position | null;
   champLevel: number;
   spell1Id: number;
   spell2Id: number;
@@ -1704,6 +1716,8 @@ export interface HistoryParticipant {
   wardsPlaced: number;
   wardsKilled: number;
   controlWardsPlaced: number;
+  /** Null in a remake, without a position, or when the game was not read for it. */
+  impact: HistoryImpact | null;
   /** Rank in the game's queue when the game started; null when no lookup read it. */
   rankAtGame: HistoryRankAtGame | null;
 }
@@ -1848,6 +1862,10 @@ export interface HistoryChampionGame {
   controlWardsBought: number | null;
   /** Null when the rank snapshots do not cover the game. */
   lp: HistoryChampionLp | null;
+  /** The player's impact score; null without a position, or when the game was not read for it. */
+  impact: ImpactScore | null;
+  /** Their lane opponent's; null without one, too. */
+  opponentImpact: ImpactScore | null;
 }
 
 export interface HistoryMasteryDto {
