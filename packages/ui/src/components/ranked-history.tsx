@@ -5,6 +5,7 @@ import {
   HISTORY_SYNC_POLL_MAX_MS,
   HISTORY_SYNC_POLL_MS,
   type HistoryGame,
+  type HistoryImpact,
   type HistoryParticipant,
   type HistoryPlayer,
   type HistoryQueue,
@@ -18,6 +19,7 @@ import { ChampionStatsView } from '@pick-league/ui/components/champion-stats';
 import { usePickLeagueData } from '@pick-league/ui/components/data-provider';
 import { GameIcon } from '@pick-league/ui/components/game-icon';
 import { Fetching } from '@pick-league/ui/components/history-fetching';
+import { ImpactPopover } from '@pick-league/ui/components/impact-radar';
 import { Notice } from '@pick-league/ui/components/notice';
 import {
   SegmentedControl,
@@ -35,6 +37,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@pick-league/ui/compone
 import { useApiCall } from '@pick-league/ui/hooks/use-api-call';
 import type { PickLeagueData } from '@pick-league/ui/lib/data';
 import { timeAgo } from '@pick-league/ui/lib/format';
+import { impactToneClass, ordinal } from '@pick-league/ui/lib/impact';
 import { RANKED_EMBLEMS } from '@pick-league/ui/lib/ranked-emblems';
 import {
   csPerMinute,
@@ -43,6 +46,7 @@ import {
   kdaRatio,
   kdaTone,
   killParticipation,
+  laneOpponent,
   lpBands,
   lpLine,
   type PendingGame,
@@ -62,7 +66,15 @@ import { cn } from '@pick-league/ui/lib/utils';
 import { Meter, MeterIndicator, MeterTrack } from '@ui-sdk/react/meter';
 import { Progress, ProgressIndicator, ProgressLabel, ProgressTrack } from '@ui-sdk/react/progress';
 import { ChevronDownIcon, LoaderCircleIcon } from 'lucide-react';
-import { type PointerEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  type PointerEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 
 /*
  * The ranked history of a player who uses the desktop app: rank cards with an LP graph for both
@@ -1005,7 +1017,7 @@ function GameList({
         )}
         {pages.games.map((g) => (
           <li key={g.matchId}>
-            <GameCard game={g} lookup={lookup} />
+            <GameCard game={g} lookup={lookup} own={own} />
           </li>
         ))}
       </ul>
@@ -1218,6 +1230,81 @@ function visionLabel(p: HistoryParticipant): string {
   return `Vision score ${p.visionScore}; ${p.wardsPlaced} wards placed, ${p.controlWardsPlaced} control wards placed, ${p.wardsKilled} wards destroyed`;
 }
 
+/** The button of a player's impact in a game, opening its radar against their lane opponent's. */
+function PlayerImpact({
+  p,
+  impact,
+  game,
+  lookup,
+  own,
+  label,
+  className,
+  children,
+}: {
+  p: HistoryParticipant;
+  impact: HistoryImpact;
+  game: HistoryGame;
+  lookup: StaticLookup | null;
+  own: boolean;
+  /** Before the figures in the button's name, where several players have one. */
+  label?: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  const score = Math.round(impact.score);
+  const rank = `${ordinal(impact.rank)} of ${game.participants.filter((x) => x.impact).length}`;
+  const opponent = laneOpponent(p, game.participants);
+  const champion = opponent && lookup?.champion(opponent.championId);
+  return (
+    <ImpactPopover
+      label={`${label ? `${label}: ` : ''}Impact ${score}, ${rank}: details`}
+      title={`Impact ${score} · ${rank}`}
+      main={{ label: p.me && own ? 'You' : riotName(p), axes: impact.axes }}
+      reference={
+        opponent?.impact
+          ? { label: `vs ${champion?.name ?? 'lane opponent'}`, axes: opponent.impact.axes }
+          : null
+      }
+      className={cn('tabular-nums', className)}
+    >
+      {children}
+    </ImpactPopover>
+  );
+}
+
+const rankTone = (rank: number) => (rank === 1 ? 'text-gold' : 'text-muted-foreground');
+
+/** `Impact 62 · 2nd` on the user's game card. */
+function CardImpact({
+  game,
+  lookup,
+  own,
+}: {
+  game: HistoryGame;
+  lookup: StaticLookup | null;
+  own: boolean;
+}) {
+  const impact = game.me.impact ?? null;
+  // No score: the line keeps its place, so the KDA sits at the same height in every card.
+  if (!impact) return <span aria-hidden="true" className="h-4" />;
+  return (
+    <PlayerImpact
+      p={game.me}
+      impact={impact}
+      game={game}
+      lookup={lookup}
+      own={own}
+      className="w-max text-left text-[11px] leading-4 text-muted-foreground"
+    >
+      Impact{' '}
+      <span className={cn('font-semibold', impactToneClass(impact.score))}>
+        {Math.round(impact.score)}
+      </span>{' '}
+      · <span className={rankTone(impact.rank)}>{ordinal(impact.rank)}</span>
+    </PlayerImpact>
+  );
+}
+
 /*
  * The game card's one column template per width of the card itself (it is its own container; the
  * placeholder of the game just played shares it): every card puts the same element at
@@ -1239,7 +1326,15 @@ const CARD_GRID = cn(
  * One ranked game: result, LP, champion, score, stats, items and the ten players, expanding into
  * both teams' tables.
  */
-function GameCard({ game, lookup }: { game: HistoryGame; lookup: StaticLookup | null }) {
+function GameCard({
+  game,
+  lookup,
+  own,
+}: {
+  game: HistoryGame;
+  lookup: StaticLookup | null;
+  own: boolean;
+}) {
   const me = game.me;
   const result = resultOf(game);
   const style = RESULT_STYLE[result];
@@ -1280,6 +1375,7 @@ function GameCard({ game, lookup }: { game: HistoryGame; lookup: StaticLookup | 
           <span className={cn('text-[11px] font-semibold tabular-nums', KDA_TONE[tone])}>
             {kdaRatio(me.kills, me.deaths, me.assists)} KDA
           </span>
+          <CardImpact game={game} lookup={lookup} own={own} />
         </div>
         <div className="flex min-w-0 flex-col justify-center pb-2 pl-2.5 text-[11px] leading-4 whitespace-nowrap text-muted-foreground tabular-nums [grid-area:stats] @min-[560px]:p-0">
           <span>
@@ -1321,9 +1417,9 @@ function GameCard({ game, lookup }: { game: HistoryGame; lookup: StaticLookup | 
         </CollapsibleTrigger>
       </div>
       <CollapsibleContent className="grid gap-2 border-t border-border bg-background/40 p-2 @min-[1320px]:grid-cols-2">
-        <TeamTable game={game} team={TEAMS[0]} lookup={lookup} />
+        <TeamTable game={game} team={TEAMS[0]} lookup={lookup} own={own} />
         <TeamTotals game={game} />
-        <TeamTable game={game} team={TEAMS[1]} lookup={lookup} />
+        <TeamTable game={game} team={TEAMS[1]} lookup={lookup} own={own} />
       </CollapsibleContent>
     </Collapsible>
   );
@@ -1580,7 +1676,7 @@ function RankAtGame({ rank }: { rank: HistoryParticipant['rankAtGame'] }) {
 /*
  * The fixed tracks of a team table, the same in both tables so their columns line up. Each table
  * is its own container: the items fit one row from 720 px, gold and wards show from 640 px, the
- * damage from 480 px.
+ * impact and the damage from 480 px (narrower, the impact is a third line of the KDA).
  */
 const WIDE_ONLY = 'hidden @min-[640px]:table-cell';
 /** Narrower than a desktop window makes it (a phone, on the web): room for the player's name. */
@@ -1590,10 +1686,12 @@ function TeamTable({
   game,
   team,
   lookup,
+  own,
 }: {
   game: HistoryGame;
   team: (typeof TEAMS)[number];
   lookup: StaticLookup | null;
+  own: boolean;
 }) {
   const players = game.participants.filter((p) => p.teamId === team.id);
   const first = players[0];
@@ -1627,6 +1725,7 @@ function TeamTable({
           <col className="w-[72px]" />
           <col />
           <col className="w-14 @min-[480px]:w-[72px]" />
+          <col className="hidden w-11 @min-[480px]:table-column" />
           <col className="hidden w-[104px] @min-[480px]:table-column" />
           <col className="hidden w-14 @min-[640px]:table-column" />
           <col className="w-14" />
@@ -1638,7 +1737,8 @@ function TeamTable({
             <th className={cn(th, 'text-left')}>Champion</th>
             <th className={cn(th, 'text-left')}>Player</th>
             <th className={cn(th, 'text-left')}>KDA</th>
-            <th className={cn(th, NOT_PHONE, 'text-left')}>Damage</th>
+            <th className={cn(th, NOT_PHONE, 'text-right')}>Impact</th>
+            <th className={cn(th, NOT_PHONE, 'pl-3 text-left')}>Damage</th>
             <th className={cn(th, WIDE_ONLY, 'text-right')}>Gold</th>
             <th className={cn(th, 'text-right')}>CS</th>
             <th className={cn(th, WIDE_ONLY, 'text-right')}>Wards</th>
@@ -1648,6 +1748,12 @@ function TeamTable({
         <tbody>
           {players.map((p) => {
             const tone = kdaTone(p.kills, p.deaths, p.assists);
+            const impact = p.impact ?? null;
+            const score = impact && (
+              <span className={cn('font-semibold', impactToneClass(impact.score))}>
+                {Math.round(impact.score)}
+              </span>
+            );
             return (
               <tr
                 key={p.participantId}
@@ -1680,8 +1786,45 @@ function TeamTable({
                   <span className={cn('block text-[10px] font-semibold', KDA_TONE[tone])}>
                     {kdaRatio(p.kills, p.deaths, p.assists)}
                   </span>
+                  <span className="block text-[10px] text-muted-foreground @min-[480px]:hidden">
+                    {impact ? (
+                      <PlayerImpact
+                        p={p}
+                        impact={impact}
+                        game={game}
+                        lookup={lookup}
+                        own={own}
+                        label={riotName(p)}
+                      >
+                        {score} ·{' '}
+                        <span className={rankTone(impact.rank)}>{ordinal(impact.rank)}</span>
+                      </PlayerImpact>
+                    ) : (
+                      '–'
+                    )}
+                  </span>
                 </td>
-                <td className={cn(NOT_PHONE, 'px-1')}>
+                <td className={cn(NOT_PHONE, 'px-1 text-right')}>
+                  {impact ? (
+                    <PlayerImpact
+                      p={p}
+                      impact={impact}
+                      game={game}
+                      lookup={lookup}
+                      own={own}
+                      label={riotName(p)}
+                      className="ml-auto flex flex-col items-end whitespace-nowrap"
+                    >
+                      {score}
+                      <span className={cn('text-[10px]', rankTone(impact.rank))}>
+                        {ordinal(impact.rank)}
+                      </span>
+                    </PlayerImpact>
+                  ) : (
+                    <span className="text-muted-foreground">–</span>
+                  )}
+                </td>
+                <td className={cn(NOT_PHONE, 'pr-1 pl-3')}>
                   <Meter
                     value={p.damageToChampions}
                     max={maxDamage}

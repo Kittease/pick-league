@@ -2,6 +2,7 @@ import {
   APEX_LADDER_LP,
   APEX_TIERS,
   type HistoryLp,
+  type HistoryParticipant,
   type HistoryPlayer,
   type HistoryQueue,
   type HistoryRank,
@@ -199,6 +200,17 @@ export function killParticipation(
   return teamKills > 0
     ? `${Math.round(((player.kills + player.assists) / teamKills) * 100)}%`
     : '0%';
+}
+
+/** Who the player met in lane: the other team's player of the same position, when both are known. */
+export function laneOpponent<P extends Pick<HistoryParticipant, 'teamId' | 'position'>>(
+  player: P,
+  participants: readonly P[],
+): P | null {
+  // It may be missing: an API older than the client does not send the position.
+  const position = player.position ?? null;
+  if (!position) return null;
+  return participants.find((p) => p.teamId !== player.teamId && p.position === position) ?? null;
 }
 
 /** `14.5k` (gold totals). */

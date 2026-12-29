@@ -220,6 +220,88 @@ test('a game expands into one table per team, with the ranks at the time and vis
   ).toBeTruthy();
 });
 
+const AXES = { fighting: 78, farming: 52, early: 61, vision: 34, objectives: 70 };
+
+test('the impact on the card and of every player, each with their radar', async () => {
+  const LANES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'] as const;
+  const participants = Array.from({ length: 10 }, (_, i) =>
+    participant(i + 1, {
+      position: LANES[i % 5] ?? null,
+      // Player 7 has no score: neither a figure nor a reference for player 2.
+      impact:
+        i === 6 ? null : { score: i === 0 ? 61.8 : 50 - i, rank: i === 0 ? 2 : 3, axes: AXES },
+    }),
+  );
+  const { data } = fakeData({
+    '420:': {
+      player: PLAYER,
+      games: [game(1, { me: participants[0] as HistoryParticipant, participants })],
+      nextBefore: null,
+      sync: DONE,
+    },
+  });
+  renderPage(data);
+  const games = await page().findByRole('list', { name: 'Games' });
+  const user = userEvent.setup();
+
+  const trigger = within(games).getByRole('button', { name: 'Impact 62, 2nd of 9: details' });
+  expect(trigger.textContent).toBe('Impact 62 · 2nd');
+  trigger.focus();
+  await user.keyboard('{Enter}');
+  const dialog = await page().findByRole('dialog', { name: 'Impact 62 · 2nd of 9' });
+  expect(
+    within(dialog).getByRole('img', {
+      name: 'Impact by axis: Fighting 78, Farming 52, Early game 61, Vision 34, Objectives 70',
+    }),
+  ).toBeTruthy();
+  expect(within(dialog).getByRole('columnheader', { name: 'You' })).toBeTruthy();
+  expect(within(dialog).getByRole('columnheader', { name: 'vs lane opponent' })).toBeTruthy();
+  await user.keyboard('{Escape}');
+
+  await user.click(within(games).getByRole('button', { name: 'Game details' }));
+  const blue = await page().findByRole('table', { name: 'Victory (Blue Team)' });
+  const red = page().getByRole('table', { name: 'Defeat (Red Team)' });
+  expect(within(blue).getByRole('columnheader', { name: 'Impact' })).toBeTruthy();
+  const cells = (table: HTMLElement, row: number) =>
+    within(within(table).getAllByRole('row')[row] as HTMLElement).getAllByRole('cell');
+  expect(cells(blue, 1)[3]?.textContent).toBe('622nd');
+  expect(cells(red, 2)[3]?.textContent).toBe('–');
+  expect(within(cells(red, 2)[3] as HTMLElement).queryByRole('button')).toBeNull();
+
+  // Player 2's lane opponent has no score: their radar stands alone.
+  await user.click(within(cells(blue, 2)[3] as HTMLElement).getByRole('button'));
+  const other = await page().findByRole('dialog', { name: 'Impact 49 · 3rd of 9' });
+  expect(within(other).getByRole('columnheader', { name: 'Fake Player 2' })).toBeTruthy();
+  expect(within(other).queryByRole('columnheader', { name: 'Difference' })).toBeNull();
+});
+
+test('a game without a score, or from an API that does not send it, says nothing of it', async () => {
+  const older = Array.from({ length: 10 }, (_, i) => {
+    const { impact, position, ...p } = participant(i + 1);
+    return p as HistoryParticipant;
+  });
+  const { data } = fakeData({
+    '420:': {
+      player: PLAYER,
+      games: [
+        game(1, { remake: true }),
+        game(2, { me: older[0] as HistoryParticipant, participants: older }),
+      ],
+      nextBefore: null,
+      sync: DONE,
+    },
+  });
+  renderPage(data);
+  const games = await page().findByRole('list', { name: 'Games' });
+  expect(games.textContent).not.toContain('Impact');
+  const user = userEvent.setup();
+  await user.click(
+    within(games).getAllByRole('button', { name: 'Game details' })[1] as HTMLElement,
+  );
+  const blue = await page().findByRole('table', { name: 'Victory (Blue Team)' });
+  expect(within(blue).queryByRole('button', { name: /Impact/ })).toBeNull();
+});
+
 test('the blue team is always first, also when the user played on the red side', async () => {
   // The user on red, and the participants listed red first: the order must not follow either.
   const participants = Array.from({ length: 10 }, (_, i) => {
@@ -473,6 +555,9 @@ function pendingData(listedFrom: number) {
   return { data, calls };
 }
 
+/** `PENDING`, ended as the test starts: the search for it stops some seconds after its end. */
+const justEnded = (): PendingGame => ({ ...PENDING, endedAt: Date.now() });
+
 function renderPending(data: PickLeagueData, pending: PendingGame, maxMs = 5_000) {
   render(
     <PickLeagueDataProvider value={data}>
@@ -496,7 +581,7 @@ const shown = () =>
 
 test('the game just played shows on top as a placeholder: the known players, blue first, hidden ones hidden', async () => {
   const { data } = pendingData(Number.POSITIVE_INFINITY);
-  renderPending(data, PENDING);
+  renderPending(data, justEnded());
   const card = await shown();
   const games = page().getByRole('list', { name: 'Games' });
   expect(games.firstElementChild?.contains(card)).toBe(true);
@@ -524,7 +609,7 @@ test('the game just played shows on top as a placeholder: the known players, blu
 
 test('the placeholder gives way to the real card once the history lists it, and the ranks are asked again', async () => {
   const { data, calls } = pendingData(4);
-  renderPending(data, PENDING);
+  renderPending(data, justEnded());
   await shown();
   const ranksBefore = calls.ranks;
   await waitFor(() => expect(placeholder() === null).toBe(true));
@@ -542,7 +627,7 @@ test('the placeholder gives way to the real card once the history lists it, and 
 
 test('a game the history never lists is dropped quietly at the cap', async () => {
   const { data, calls } = pendingData(Number.POSITIVE_INFINITY);
-  renderPending(data, { ...PENDING, endedAt: Date.now() }, 150);
+  renderPending(data, justEnded(), 150);
   await shown();
   await waitFor(() => expect(placeholder() === null).toBe(true));
   expect(document.querySelector('[role="status"]') === null).toBe(true);
@@ -556,7 +641,7 @@ test('a game the history never lists is dropped quietly at the cap', async () =>
 test('the placeholder shows in the list of its queue only', async () => {
   const user = userEvent.setup();
   const { data } = pendingData(Number.POSITIVE_INFINITY);
-  renderPending(data, PENDING);
+  renderPending(data, justEnded());
   await shown();
   await user.click(page().getByRole('radio', { name: 'Ranked Flex' }));
   await waitFor(() => expect(placeholder() === null).toBe(true));
