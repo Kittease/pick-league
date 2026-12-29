@@ -2,6 +2,7 @@ export * from './api-contract.ts';
 export * from './client-version.ts';
 export * from './ddragon.ts';
 export * from './domain.ts';
+export * from './impact-score.ts';
 export * from './legal.ts';
 export * from './lp-timeline.ts';
 export * from './metrics.ts';
