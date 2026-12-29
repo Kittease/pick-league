@@ -794,6 +794,95 @@ test('the Champions tab: one row per champion, filtered by queue, lane and seaso
   await waitFor(() => expect(asked.at(-1)).toEqual({ queue: '440' }));
 });
 
+const axesAt = (value: number, over: Partial<typeof AXES> = {}) => ({
+  score: value,
+  axes: {
+    fighting: value,
+    farming: value,
+    early: value,
+    vision: value,
+    objectives: value,
+    ...over,
+  },
+});
+
+async function openChampions(games: HistoryChampionGame[], sync: HistorySync = DONE) {
+  const { data } = fakeData({
+    '420:': { player: PLAYER, games: [game(1)], nextBefore: null, sync },
+  });
+  data.getRankedHistoryChampions = async () => ({
+    ok: true,
+    data: { player: PLAYER, games, masteries: null, sync },
+  });
+  renderPage(data);
+  const user = userEvent.setup();
+  await user.click(await page().findByRole('tab', { name: 'Champions' }));
+  const table = await page().findByRole('table', { name: 'Champion stats' });
+  return { user, table };
+}
+
+test('the impact profile and the average impact of each champion', async () => {
+  const opponentImpact = axesAt(50);
+  const { user, table } = await openChampions([
+    ...[1, 2, 3].map((n) =>
+      championGame(n, { impact: axesAt(60, { farming: 71, vision: 30 }), opponentImpact }),
+    ),
+    ...[4, 5].map((n) =>
+      championGame(n, {
+        win: false,
+        impact: axesAt(40, { farming: 51, vision: 30 }),
+        opponentImpact,
+      }),
+    ),
+    championGame(6, { championId: 12, position: 'TOP', impact: axesAt(80), opponentImpact }),
+    championGame(7, { championId: 13, position: 'TOP' }),
+  ]);
+  const profile = page().getByRole('region', { name: 'Impact profile' });
+  // Six games: (3 × 60 + 2 × 40 + 80) / 6.
+  expect(profile.textContent).toContain('Impact57over 6 gamesW 65 · L 40');
+  expect(within(profile).getByRole('columnheader', { name: 'You' })).toBeTruthy();
+  expect(within(profile).getByRole('columnheader', { name: 'Lane opponents' })).toBeTruthy();
+  expect(profile.textContent).toContain('Strongest: Farming (+16). To work on: Vision (−12).');
+
+  const names = () =>
+    within(table)
+      .getAllByRole('rowheader')
+      .map((h) => /Champion \d\d/.exec(h.textContent ?? '')?.[0]);
+  await user.click(within(table).getByRole('button', { name: 'Impact' }));
+  // Champion 13 has no score: last either way.
+  expect(names()).toEqual(['Champion 12', 'Champion 11', 'Champion 13']);
+  const cell = (row: number) =>
+    within(within(table).getAllByRole('row')[row] as HTMLElement).getAllByRole('cell')[3];
+  expect(cell(1)?.textContent).toBe('80W 80');
+  expect(cell(2)?.textContent).toBe('52W 60 · L 40');
+  expect(cell(3)?.textContent).toBe('–');
+  await user.click(within(table).getByRole('button', { name: 'Impact' }));
+  expect(names()).toEqual(['Champion 11', 'Champion 12', 'Champion 13']);
+
+  await user.click(
+    within(table).getByRole('button', { name: 'Impact 52 on Champion 11: details' }),
+  );
+  const dialog = await page().findByRole('dialog', { name: 'Impact 52 over 5 games' });
+  expect(within(dialog).getByRole('columnheader', { name: 'Champion 11' })).toBeTruthy();
+  expect(within(dialog).getByRole('columnheader', { name: 'Lane opponents' })).toBeTruthy();
+  await user.keyboard('{Escape}');
+
+  // The profile follows the lane: one scored game left.
+  await user.click(page().getByRole('radio', { name: 'Top' }));
+  expect(page().queryByRole('region', { name: 'Impact profile' })).toBeNull();
+  expect(page().getByText('Not enough scored games yet (1)')).toBeTruthy();
+});
+
+test('the profile waits for the scores while the games are being read', async () => {
+  const { impact, opponentImpact, ...old } = championGame(1, {});
+  const games = [old as HistoryChampionGame];
+  await openChampions(games, { state: 'season', games: 1, seasonGames: 40 });
+  expect(page().getByRole('progressbar', { name: 'Fetching the impact scores…' })).toBeTruthy();
+  document.body.innerHTML = '';
+  await openChampions(games);
+  expect(page().getByText('Not enough scored games yet (0)')).toBeTruthy();
+});
+
 test('a host without champion stats has no Champions tab', async () => {
   const { data } = fakeData({
     '420:': { player: PLAYER, games: [game(1)], nextBefore: null, sync: DONE },

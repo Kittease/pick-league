@@ -10,6 +10,7 @@ import {
 import { FilterSelect } from '@pick-league/ui/components/filter-select';
 import { GameIcon } from '@pick-league/ui/components/game-icon';
 import { Fetching } from '@pick-league/ui/components/history-fetching';
+import { ImpactPopover, ImpactRadar } from '@pick-league/ui/components/impact-radar';
 import { Notice } from '@pick-league/ui/components/notice';
 import {
   SegmentedControl,
@@ -20,12 +21,16 @@ import { useApiCall } from '@pick-league/ui/hooks/use-api-call';
 import {
   type ChampionSortKey,
   type ChampionStats,
+  type ChampionStatsFilters,
   championStats,
+  type ImpactAverage,
+  impactProfile,
   seasonsOf,
   sortChampionStats,
 } from '@pick-league/ui/lib/champion-stats';
 import type { PickLeagueData } from '@pick-league/ui/lib/data';
 import { compact, ROLE_LABEL } from '@pick-league/ui/lib/format';
+import { impactToneClass, profileSentence } from '@pick-league/ui/lib/impact';
 import { kdaRatio, kdaTone, signedLp, winRateText } from '@pick-league/ui/lib/ranked-history';
 import type { StaticLookup } from '@pick-league/ui/lib/static-lookup';
 import { cn } from '@pick-league/ui/lib/utils';
@@ -47,24 +52,31 @@ const seasonKey = (season: number) => `s${season}`;
 /** The control ward's item: its icon stands for those bought. */
 const CONTROL_WARD = 2055;
 
+/** Fewer games with a score than this say little of a player: no profile. */
+const PROFILE_GAMES = 5;
+
 /**
- * One grid for the header and every row, by the width of the view: seven columns; two lines of
- * four from 560 px (champion over two, win rate, LP; then mastery, KDA, farm, vision); three lines
- * on a phone (champion, mastery; win rate, LP; KDA, farm, vision).
+ * One grid for the header and every row, by the width of the view: eight columns; two lines of
+ * five from 560 px (champion over two, win rate, LP, impact; then mastery, KDA over two, farm,
+ * vision); three lines on a phone (champion, mastery; win rate, LP, impact; KDA, farm, vision).
  */
-const GRID =
-  'grid grid-cols-12 items-center gap-x-1.5 gap-y-2 px-3 @min-[560px]/champions:grid-cols-4 @min-[560px]/champions:gap-x-3 @min-[800px]/champions:grid-cols-[minmax(140px,1.5fr)_52px_minmax(84px,1fr)_minmax(152px,1.3fr)_minmax(108px,1fr)_minmax(68px,0.8fr)_minmax(132px,1fr)]';
+const GRID = cn(
+  'grid grid-cols-12 items-center gap-x-1.5 gap-y-2 px-3',
+  '@min-[560px]/champions:grid-cols-[minmax(56px,0.6fr)_minmax(0,1fr)_minmax(64px,0.9fr)_minmax(152px,1.2fr)_minmax(122px,1fr)] @min-[560px]/champions:gap-x-3',
+  '@min-[800px]/champions:grid-cols-[minmax(116px,1.5fr)_50px_minmax(68px,0.7fr)_minmax(152px,1.2fr)_minmax(64px,0.7fr)_minmax(86px,1fr)_minmax(58px,0.7fr)_minmax(122px,1fr)] @min-[800px]/champions:gap-x-1.5 @min-[880px]/champions:gap-x-3',
+);
 /** On the second line of the two-line layout. */
-const SECOND =
-  '@min-[560px]/champions:order-1 @min-[560px]/champions:col-span-1 @min-[800px]/champions:order-none';
+const SECOND = '@min-[560px]/champions:order-1 @min-[800px]/champions:order-none';
+const ONE = '@min-[560px]/champions:col-span-1';
 const CELL = {
   champion: 'col-span-9 @min-[560px]/champions:col-span-2 @min-[800px]/champions:col-span-1',
-  mastery: `col-span-3 ${SECOND}`,
-  winRate: 'col-span-6 @min-[560px]/champions:col-span-1',
-  lp: 'col-span-6 @min-[560px]/champions:col-span-1',
-  kda: `col-span-4 ${SECOND}`,
-  farm: `col-span-3 ${SECOND}`,
-  vision: `col-span-5 ${SECOND}`,
+  mastery: `col-span-3 ${ONE} ${SECOND}`,
+  winRate: `col-span-4 ${ONE}`,
+  lp: `col-span-4 ${ONE}`,
+  impact: `col-span-4 ${ONE}`,
+  kda: `col-span-4 @min-[560px]/champions:col-span-2 @min-[800px]/champions:col-span-1 ${SECOND}`,
+  farm: `col-span-3 ${ONE} ${SECOND}`,
+  vision: `col-span-5 ${ONE} ${SECOND}`,
 } as const;
 
 const COLUMNS: {
@@ -94,6 +106,12 @@ const COLUMNS: {
     ],
   },
   { cell: 'lp', sorts: [{ key: 'lp', label: 'LP', title: 'LP won or lost, and its trend' }] },
+  {
+    cell: 'impact',
+    sorts: [
+      { key: 'impact', label: 'Impact', title: 'Average impact score; in wins and in losses' },
+    ],
+  },
   {
     cell: 'kda',
     sorts: [
@@ -168,15 +186,16 @@ export function ChampionStatsView({
   const seasons = useMemo(() => (data ? seasonsOf(data.games) : []), [data]);
   const season = chosenSeason ?? (seasons[0] === undefined ? 'all' : seasonKey(seasons[0]));
   const year = seasons.find((s) => seasonKey(s) === season) ?? null;
+  const filters = useMemo<ChampionStatsFilters>(
+    () => ({ queue, position: lane === 'ALL' ? null : lane, season: year }),
+    [queue, lane, year],
+  );
   const rows = useMemo(() => {
     const nameOf = (id: number) => lookup?.champion(id)?.name ?? `Champion ${id}`;
-    const stats = championStats(data?.games ?? [], data?.masteries ?? null, {
-      queue,
-      position: lane === 'ALL' ? null : lane,
-      season: year,
-    });
+    const stats = championStats(data?.games ?? [], data?.masteries ?? null, filters);
     return sortChampionStats(stats, sort, nameOf);
-  }, [data, lookup, queue, lane, year, sort]);
+  }, [data, lookup, filters, sort]);
+  const profile = useMemo(() => impactProfile(data?.games ?? [], filters), [data, filters]);
 
   if (!data) {
     if (result.status === 'error' && result.code !== 'NOT_FOUND') {
@@ -246,6 +265,12 @@ export function ChampionStatsView({
         )
       ) : (
         <>
+          <ImpactProfile
+            profile={profile}
+            name={own ? 'You' : player.gameName}
+            // The scores come with the games' own reading, after the games themselves.
+            reading={(fetching || data.sync.state !== 'done') && !data.games.some((g) => g.impact)}
+          />
           <table
             aria-label="Champion stats"
             className="block min-w-0 border border-border bg-card text-xs tabular-nums"
@@ -277,6 +302,64 @@ export function ChampionStatsView({
         </>
       )}
     </div>
+  );
+}
+
+/** `W 59 · L 38`: the average impact in wins and in losses, a side without games left out. */
+function resultsText({ inWins, inLosses }: ImpactAverage): string {
+  return [
+    ...(inWins === null ? [] : [`W ${Math.round(inWins)}`]),
+    ...(inLosses === null ? [] : [`L ${Math.round(inLosses)}`]),
+  ].join(' · ');
+}
+
+const opponentsOf = (impact: ImpactAverage) =>
+  impact.opponentAxes && { label: 'Lane opponents', axes: impact.opponentAxes };
+
+/** The player's average impact over the games shown, axis by axis against their lane opponents. */
+function ImpactProfile({
+  profile,
+  name,
+  reading,
+}: {
+  profile: ImpactAverage | null;
+  name: string;
+  /** No game has a score yet, and some may still come. */
+  reading: boolean;
+}) {
+  if (!profile && reading) return <Fetching label="Fetching the impact scores…" />;
+  if (!profile || profile.games < PROFILE_GAMES) {
+    return (
+      <p className="border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
+        Not enough scored games yet ({profile?.games ?? 0})
+      </p>
+    );
+  }
+  const sentence = profileSentence(profile.axes, profile.opponentAxes);
+  return (
+    <section aria-label="Impact profile" className="border border-border bg-card p-3">
+      <ImpactRadar
+        main={{ label: name, axes: profile.axes }}
+        reference={opponentsOf(profile)}
+        size={220}
+        className="justify-center @min-[560px]/champions:flex-row @min-[560px]/champions:gap-6"
+        heading={
+          <p className="flex items-baseline gap-2 text-xs text-muted-foreground tabular-nums">
+            <span className="text-sm font-medium text-foreground">Impact</span>
+            <span
+              className={cn('text-2xl leading-7 font-semibold', impactToneClass(profile.average))}
+            >
+              {Math.round(profile.average)}
+            </span>
+            <span>over {profile.games} games</span>
+            <span title="Average in wins and in losses" className="ml-auto">
+              {resultsText(profile)}
+            </span>
+          </p>
+        }
+        note={sentence && <p className="text-xs">{sentence}</p>}
+      />
+    </section>
   );
 }
 
@@ -390,6 +473,26 @@ function ChampionRow({ stats: s, lookup }: { stats: ChampionStats; lookup: Stati
       </td>
       <td className={CELL.lp}>
         <LpCell stats={s} />
+      </td>
+      <td className={CELL.impact}>
+        {s.impact ? (
+          <ImpactPopover
+            label={`Impact ${Math.round(s.impact.average)} on ${name}: details`}
+            title={`Impact ${Math.round(s.impact.average)} over ${s.impact.games} ${s.impact.games === 1 ? 'game' : 'games'}`}
+            main={{ label: name, axes: s.impact.axes }}
+            reference={opponentsOf(s.impact)}
+            className="flex flex-col gap-0.5 text-left leading-tight"
+          >
+            <span className={cn('text-[13px] font-semibold', impactToneClass(s.impact.average))}>
+              {Math.round(s.impact.average)}
+            </span>
+            <span className="text-[10px] whitespace-nowrap text-muted-foreground">
+              {resultsText(s.impact)}
+            </span>
+          </ImpactPopover>
+        ) : (
+          <Unknown />
+        )}
       </td>
       <td className={CELL.kda}>
         <Figure

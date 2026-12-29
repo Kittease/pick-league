@@ -4,6 +4,7 @@ import type {
   HistoryQueue,
   Position,
 } from '@pick-league/shared';
+import { averageAxes, type ImpactAxes } from '@pick-league/ui/lib/impact';
 
 /** Pure view logic of the champion stats of the ranked history (`components/champion-stats.tsx`). */
 
@@ -13,6 +14,19 @@ export interface ChampionStatsFilters {
   position: Position | null;
   /** The year of the ranked season; null: all of them. */
   season: number | null;
+}
+
+/** The impact scores of some games, averaged. */
+export interface ImpactAverage {
+  average: number;
+  /** The games with a score: the others are left out of every average. */
+  games: number;
+  /** The averages in wins and in losses; null without such a game. */
+  inWins: number | null;
+  inLosses: number | null;
+  axes: ImpactAxes;
+  /** Their lane opponents' average, over the games where the opponent has a score. */
+  opponentAxes: ImpactAxes | null;
 }
 
 /** A player's figures on one champion over the games the filters keep. */
@@ -29,6 +43,8 @@ export interface ChampionStats {
    * alone; `trend` is the running total, from 0. Null without any.
    */
   lp: { delta: number; games: number; trend: number[] } | null;
+  /** Null when no game has a score. */
+  impact: ImpactAverage | null;
   /** Totals. */
   kills: number;
   deaths: number;
@@ -69,10 +85,50 @@ function lpOf(games: readonly HistoryChampionGame[]): ChampionStats['lp'] {
   return counted > 0 ? { delta: trend.at(-1) ?? 0, games: counted, trend } : null;
 }
 
+/** `impact` and `opponentImpact` may be missing: an API older than the client does not send them. */
+function impactOf(games: readonly HistoryChampionGame[]): ImpactAverage | null {
+  const scored = games.flatMap((g) => {
+    const impact = g.impact ?? null;
+    return impact ? [{ win: g.win, impact, opponent: g.opponentImpact ?? null }] : [];
+  });
+  const axes = averageAxes(scored.map((g) => g.impact.axes));
+  if (!axes) return null;
+  const average = (list: typeof scored) =>
+    list.length > 0 ? sum(list, (g) => g.impact.score) / list.length : null;
+  return {
+    average: sum(scored, (g) => g.impact.score) / scored.length,
+    games: scored.length,
+    inWins: average(scored.filter((g) => g.win)),
+    inLosses: average(scored.filter((g) => !g.win)),
+    axes,
+    opponentAxes: averageAxes(scored.flatMap((g) => (g.opponent ? [g.opponent.axes] : []))),
+  };
+}
+
 function mainPosition(games: readonly HistoryChampionGame[]): Position | null {
   const counts = new Map<Position, number>();
   for (const g of games) if (g.position) counts.set(g.position, (counts.get(g.position) ?? 0) + 1);
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
+function keptGames(
+  games: readonly HistoryChampionGame[],
+  { queue, position, season }: ChampionStatsFilters,
+): HistoryChampionGame[] {
+  return games.filter(
+    (g) =>
+      (queue === 'all' || String(g.queueId) === queue) &&
+      (position === null || g.position === position) &&
+      (season === null || g.season === season),
+  );
+}
+
+/** The player's impact over the games the filters keep; null when none has a score. */
+export function impactProfile(
+  games: readonly HistoryChampionGame[],
+  filters: ChampionStatsFilters,
+): ImpactAverage | null {
+  return impactOf(keptGames(games, filters));
 }
 
 /** One entry per champion played in the games the filters keep (`games`: oldest first). */
@@ -82,10 +138,7 @@ export function championStats(
   filters: ChampionStatsFilters,
 ): ChampionStats[] {
   const byChampion = new Map<number, HistoryChampionGame[]>();
-  for (const g of games) {
-    if (filters.queue !== 'all' && String(g.queueId) !== filters.queue) continue;
-    if (filters.position !== null && g.position !== filters.position) continue;
-    if (filters.season !== null && g.season !== filters.season) continue;
+  for (const g of keptGames(games, filters)) {
     const list = byChampion.get(g.championId);
     if (list) list.push(g);
     else byChampion.set(g.championId, [g]);
@@ -106,6 +159,7 @@ export function championStats(
       position: mainPosition(list),
       mastery: masteries?.find((m) => m.championId === championId) ?? null,
       lp: lpOf(list),
+      impact: impactOf(list),
       kills,
       deaths: sum(list, (g) => g.deaths),
       assists,
@@ -121,7 +175,7 @@ export function championStats(
 }
 
 export type ChampionSortKey =
-  'winRate' | 'name' | 'games' | 'mastery' | 'lp' | 'kda' | 'cs' | 'gold' | 'vision';
+  'winRate' | 'name' | 'games' | 'mastery' | 'lp' | 'impact' | 'kda' | 'cs' | 'gold' | 'vision';
 
 /** Even games added to a champion's record to rank it: 2 wins in 2 games do not beat 18 in 30. */
 const EVEN_GAMES = 10;
@@ -141,6 +195,8 @@ function sortValue(s: ChampionStats, key: Exclude<ChampionSortKey, 'name'>): num
       return s.mastery?.points ?? null;
     case 'lp':
       return s.lp?.delta ?? null;
+    case 'impact':
+      return s.impact?.average ?? null;
     case 'kda':
       return (s.kills + s.assists) / Math.max(s.deaths, 1);
     case 'cs':
